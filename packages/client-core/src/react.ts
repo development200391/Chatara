@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { messageOf } from "./api.ts";
+import { type Api, messageOf } from "./api.ts";
+import type { Friend } from "./contacts.ts";
+import { nameOf } from "./group.ts";
+import { parseOtherPhone } from "./people.ts";
 
 /** Menjalankan satu aksi ke server, lengkap dengan status sibuk dan pesan gagalnya. */
 export function useSubmit() {
@@ -21,6 +24,52 @@ export function useSubmit() {
 
   return { busy, error, setError, submit };
 }
+
+interface PeopleOptions {
+  api: Pick<Api, "findUser">;
+  ownPhone: string;
+  /** Yang sudah di dalam grup, jadi tidak perlu dipilih. */
+  memberIds?: string[];
+}
+
+/** Memilih orang untuk grup, dari `known` atau dicari lewat nomor HP. */
+export function usePeople(known: Friend[], { api, ownPhone, memberIds = [] }: PeopleOptions) {
+  const [found, setFound] = useState<Friend[]>([]);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [phone, setPhone] = useState("");
+  const { busy, error, setError, submit } = useSubmit();
+
+  const knownIds = new Set(known.map(({ user }) => user.id));
+  const people = [...found.filter(({ user }) => !knownIds.has(user.id)), ...known].filter(
+    ({ user }) => !memberIds.includes(user.id),
+  );
+
+  const addPhone = () =>
+    submit(async () => {
+      const wanted = parseOtherPhone(phone, ownPhone);
+      const listed = people.find(({ user }) => user.phone === wanted)?.user;
+      const user = listed ?? (await api.findUser(wanted));
+      if (memberIds.includes(user.id)) {
+        setError("Orang ini sudah ada di grup.");
+        return;
+      }
+      if (!listed) setFound([{ user, contactName: nameOf(user) }, ...found]);
+      setSelected((ids) => new Set(ids).add(user.id));
+      setPhone("");
+    });
+
+  function toggle(id: string) {
+    setSelected((ids) => {
+      const next = new Set(ids);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  return { people, selected, toggle, phone, setPhone, addPhone, busy, error };
+}
+
+export type People = ReturnType<typeof usePeople>;
 
 /** Hitung mundur sampai `time` (dalam milidetik), untuk tombol yang belum boleh ditekan. */
 export function useSecondsUntil(time: number) {

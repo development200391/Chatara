@@ -1,16 +1,16 @@
 import type { Message, MessagePage, MessagesQuery, NewMessage } from "@chatara/shared";
-import { and, asc, desc, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, lte } from "drizzle-orm";
 import type { Session } from "../auth/tokens.ts";
 import type { Database } from "../db/client.ts";
 import { conversationMembers, conversations, messages } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
-import { conversationNotFound, isMember } from "./conversations.ts";
+import { conversationNotFound } from "./conversations.ts";
 
 const PAGE_SIZE = 50;
 
 const idTaken = () => new ApiError(400, "invalid_request", "ID pesan sudah dipakai.");
 
-const messageColumns = {
+export const messageColumns = {
   id: messages.id,
   conversationId: messages.conversationId,
   seq: messages.seq,
@@ -23,7 +23,7 @@ const messageColumns = {
 
 type MessageRow = Omit<Message, "createdAt"> & { createdAt: Date };
 
-const toMessage = (row: MessageRow): Message => ({
+export const toMessage = (row: MessageRow): Message => ({
   ...row,
   createdAt: row.createdAt.toISOString(),
 });
@@ -46,11 +46,9 @@ export function saveMessage(db: Database, { userId, deviceId }: Session, input: 
     const [conversation] = await tx
       .select({ lastSeq: conversations.lastSeq })
       .from(conversations)
-      .innerJoin(conversationMembers, eq(conversationMembers.conversationId, conversations.id))
-      .where(and(eq(conversations.id, input.conversationId), isMember(userId)))
-      .for("update", { of: conversations });
-    if (!conversation) throw conversationNotFound();
-
+      .where(eq(conversations.id, input.conversationId))
+      .for("update");
+    // Dibaca setelah kuncinya didapat, supaya yang baru saja dikeluarkan tidak ikut terbaca.
     const members = await tx
       .select({ userId: conversationMembers.userId })
       .from(conversationMembers)
@@ -61,6 +59,7 @@ export function saveMessage(db: Database, { userId, deviceId }: Session, input: 
         ),
       );
     const memberIds = members.map((member) => member.userId);
+    if (!conversation || !memberIds.includes(userId)) throw conversationNotFound();
 
     const [existing] = await tx
       .select(messageColumns)
@@ -97,9 +96,14 @@ export async function listMessages(
   { after, before }: MessagesQuery,
 ): Promise<MessagePage> {
   const [member] = await db
-    .select({ joinedSeq: conversationMembers.joinedSeq })
+    .select({ joinedSeq: conversationMembers.joinedSeq, leftSeq: conversationMembers.leftSeq })
     .from(conversationMembers)
-    .where(and(eq(conversationMembers.conversationId, conversationId), isMember(userId)));
+    .where(
+      and(
+        eq(conversationMembers.conversationId, conversationId),
+        eq(conversationMembers.userId, userId),
+      ),
+    );
   if (!member) throw conversationNotFound();
 
   const rows = await db
@@ -108,8 +112,9 @@ export async function listMessages(
     .where(
       and(
         eq(messages.conversationId, conversationId),
-        // Pesan sebelum bergabung tidak boleh dilihat.
+        // Pesan sebelum bergabung dan setelah keluar tidak boleh dilihat.
         gt(messages.seq, Math.max(member.joinedSeq, after ?? 0)),
+        member.leftSeq === null ? undefined : lte(messages.seq, member.leftSeq),
         before === undefined ? undefined : lt(messages.seq, before),
       ),
     )

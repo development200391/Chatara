@@ -1,4 +1,5 @@
 import { formatPhone, normalizePhone, type User } from "@chatara/shared";
+import { compareNames } from "./group.ts";
 
 /** Satu orang di buku kontak HP. */
 export interface Contact {
@@ -26,11 +27,8 @@ export function namesByPhone(contacts: Contact[], ownPhone: string): Map<string,
   return names;
 }
 
-// Dibuat sekali. `localeCompare` membuatnya lagi di setiap perbandingan, dan di HP itu lambat.
-const { compare } = new Intl.Collator("id");
-
 /** Urut menurut nama di buku kontak. */
 export const friendsOf = (users: User[], names: Map<string, string>): Friend[] =>
   users
     .map((user) => ({ user, contactName: names.get(user.phone) || formatPhone(user.phone) }))
-    .sort((a, b) => compare(a.contactName, b.contactName));
+    .sort((a, b) => compareNames(a.contactName, b.contactName));

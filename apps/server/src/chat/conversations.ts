@@ -1,6 +1,6 @@
 import type { Conversation } from "@chatara/shared";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
-import type { Database } from "../db/client.ts";
+import type { Database, Transaction } from "../db/client.ts";
 import { conversationMembers, conversations, users } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
 import { userColumns } from "../users.ts";
@@ -9,8 +9,51 @@ import { userColumns } from "../users.ts";
 export const conversationNotFound = () =>
   new ApiError(404, "not_found", "Percakapan tidak ditemukan.");
 
-export const isMember = (userId: string) =>
-  and(eq(conversationMembers.userId, userId), isNull(conversationMembers.leftSeq));
+export const conversationColumns = {
+  id: conversations.id,
+  type: conversations.type,
+  title: conversations.title,
+  avatarKey: conversations.avatarKey,
+  lastSeq: conversations.lastSeq,
+};
+
+const memberColumns = {
+  conversationId: conversationMembers.conversationId,
+  role: conversationMembers.role,
+  joinedSeq: conversationMembers.joinedSeq,
+  leftSeq: conversationMembers.leftSeq,
+  leftTitle: conversationMembers.leftTitle,
+  user: userColumns,
+};
+
+/** Semua yang pernah menjadi anggota, termasuk yang sudah keluar. */
+export const findMembers = (db: Database | Transaction, conversationIds: string[]) =>
+  db
+    .select(memberColumns)
+    .from(conversationMembers)
+    .innerJoin(users, eq(users.id, conversationMembers.userId))
+    .where(inArray(conversationMembers.conversationId, conversationIds));
+
+export type MemberRow = Awaited<ReturnType<typeof findMembers>>[number];
+
+/** Percakapan seperti yang boleh dilihat `viewer`. Setelah keluar, isinya berhenti di sana. */
+export function viewOf(
+  conversation: Omit<Conversation, "joinedSeq" | "members">,
+  members: MemberRow[],
+  { joinedSeq, leftSeq, leftTitle }: MemberRow,
+): Conversation {
+  const hasLeft = leftSeq !== null;
+  return {
+    ...conversation,
+    ...(hasLeft && { title: leftTitle, lastSeq: leftSeq }),
+    joinedSeq,
+    members: members
+      // Yang tidak pernah menjadi anggota di waktu yang sama tidak ikut.
+      .filter((member) => (member.leftSeq ?? Number.POSITIVE_INFINITY) > joinedSeq)
+      .filter((member) => !hasLeft || member.joinedSeq < leftSeq)
+      .map(({ user, role, leftSeq }) => ({ ...user, role: leftSeq === null ? role : "left" })),
+  };
+}
 
 /** Percakapan milik pengguna ini. Yang belum ada pesannya hanya ikut kalau diminta lewat `id`. */
 export async function findConversations(
@@ -19,37 +62,24 @@ export async function findConversations(
   id?: string,
 ): Promise<Conversation[]> {
   const found = await db
-    .select({
-      id: conversations.id,
-      type: conversations.type,
-      title: conversations.title,
-      avatarKey: conversations.avatarKey,
-      lastSeq: conversations.lastSeq,
-    })
+    .select(conversationColumns)
     .from(conversations)
     .innerJoin(conversationMembers, eq(conversationMembers.conversationId, conversations.id))
-    .where(and(isMember(userId), id ? eq(conversations.id, id) : gt(conversations.lastSeq, 0)));
-  if (found.length === 0) return [];
-
-  const members = await db
-    .select({ conversationId: conversationMembers.conversationId, user: userColumns })
-    .from(conversationMembers)
-    .innerJoin(users, eq(users.id, conversationMembers.userId))
     .where(
       and(
-        inArray(
-          conversationMembers.conversationId,
-          found.map((conversation) => conversation.id),
-        ),
-        isNull(conversationMembers.leftSeq),
+        eq(conversationMembers.userId, userId),
+        id ? eq(conversations.id, id) : gt(conversations.lastSeq, 0),
       ),
     );
-  const byConversation = Map.groupBy(members, (member) => member.conversationId);
+  if (found.length === 0) return [];
 
-  return found.map((conversation) => ({
-    ...conversation,
-    members: byConversation.get(conversation.id)?.map((member) => member.user) ?? [],
-  }));
+  const ids = found.map((conversation) => conversation.id);
+  const byConversation = Map.groupBy(await findMembers(db, ids), (row) => row.conversationId);
+  return found.flatMap((conversation) => {
+    const members = byConversation.get(conversation.id) ?? [];
+    const viewer = members.find((member) => member.user.id === userId);
+    return viewer ? [viewOf(conversation, members, viewer)] : [];
+  });
 }
 
 /** Membuka chat 1-on-1, atau membuatnya kalau belum ada. */

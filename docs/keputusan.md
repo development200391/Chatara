@@ -2,6 +2,19 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Grup
+
+- **Setiap perubahan grup dicatat sebagai pesan `system`** dengan nomor urut seperti pesan biasa, contohnya "Rani menambahkan Doni". Jadi perangkat yang sedang offline mendapat catatannya lewat sinkron yang sama, tanpa jalur terpisah.
+- **Yang keluar tetap bisa membaca pesan lamanya**, tetapi hanya sampai saat ia keluar, dengan judul yang berlaku waktu itu. Kalau diajak lagi, pesan selama ia di luar tetap tidak terlihat.
+- **Grup selalu punya admin.** Kalau admin terakhir keluar, anggota yang paling lama bergabung menggantikannya. Satu-satunya admin tidak bisa mencabut perannya sendiri.
+- **ID grup dibuat di aplikasi**, sama seperti ID pesan. Menekan "Buat grup" lagi setelah sinyal putus tidak membuat grup kedua.
+- **Mengirim pesan dan mengubah anggota mengunci baris percakapan yang sama.** Tanpa ini, orang yang sedang dikeluarkan masih bisa menyelipkan satu pesan.
+- **Maksimal 256 anggota per grup, dan satu akun bisa mengajak 1.000 orang per hari.** Batas kedua mencegah satu akun menarik ribuan orang asing ke grup.
+- **Yang bisa dipilih: teman chat, dan di Android juga kontak yang memakai Chatara.** Orang lain dicari lewat nomor HP, seperti memulai chat biasa.
+- **Notifikasi grup memakai judul grup**, bukan nama pengirimnya. Semua pesan di satu chat memakai satu notifikasi, jadi nama pengirim terakhir saja bisa menyesatkan.
+
+Diukur dengan grup 50 anggota di komputer pengembangan: dengan 10 pesan per detik, setiap pesan sampai ke semua anggota dalam sekitar 14 milidetik. Kalau 48 orang mengirim di saat yang sama, semuanya selesai dalam 0,6 detik.
+
 ## 30 Desember 2026: Notifikasi di Android
 
 - **Pesan FCM hanya berisi data, dan aplikasi yang menampilkannya.** Dengan begitu setiap chat punya satu notifikasi yang isinya diperbarui, dan nanti isi pesan terenkripsi bisa dibuka di HP sebelum ditampilkan.

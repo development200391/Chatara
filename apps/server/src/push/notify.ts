@@ -3,7 +3,7 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { isUsable } from "../auth/sessions.ts";
 import type { Database } from "../db/client.ts";
-import { devices, users } from "../db/schema.ts";
+import { conversations, devices, users } from "../db/schema.ts";
 import type { PushSenders } from "./send.ts";
 
 interface NotifierOptions {
@@ -20,16 +20,19 @@ export function createNotifier({ db, senders, log }: NotifierOptions) {
     isWatching: (deviceId: string) => Promise<boolean>,
   ) {
     const recipients = memberIds.filter((id) => id !== senderId);
-    const [sender] = await db
-      .select({ name: users.name, phone: users.phone })
-      .from(users)
-      .where(eq(users.id, senderId));
+    const [source] = await db
+      .select({ title: conversations.title, name: users.name, phone: users.phone })
+      .from(conversations)
+      .innerJoin(users, eq(users.id, senderId))
+      .where(eq(conversations.id, conversationId));
     const targets = await db
       .select({ id: devices.id, pushToken: devices.pushToken })
       .from(devices)
       .where(and(inArray(devices.userId, recipients), isNotNull(devices.pushToken), isUsable()));
 
-    const notice = { conversationId, title: sender?.name ?? sender?.phone ?? "Chatara" };
+    // Judul grup, atau nama pengirim di chat 1-on-1.
+    const title = source?.title ?? source?.name ?? source?.phone ?? "Chatara";
+    const notice = { conversationId, title };
     await Promise.all(
       targets.map(async ({ id, pushToken }) => {
         try {

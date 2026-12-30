@@ -293,7 +293,13 @@ describe("cari teman", () => {
   test("findUser dan openChat mengirim alamat dan isi yang benar", async () => {
     const { api, server } = setup();
     await login(api);
-    const shown = { title: null, avatarKey: null, lastSeq: 0, members: [USER] };
+    const shown = {
+      title: null,
+      avatarKey: null,
+      lastSeq: 0,
+      joinedSeq: 0,
+      members: [{ ...USER, role: "member" }],
+    };
     const chat = { id: crypto.randomUUID(), type: "direct", ...shown };
     server.state.override = ({ path }) => (path === "/conversations" ? json(chat) : undefined);
 
@@ -303,6 +309,32 @@ describe("cari teman", () => {
       ["/users/lookup", { phone: USER.phone }],
       ["/conversations", { type: "direct", userId: USER.id }],
     ]);
+  });
+});
+
+describe("grup", () => {
+  test("kelima permintaan memakai metode, alamat, dan isi yang benar", async () => {
+    const { api, server } = setup();
+    await login(api);
+    const shown = { title: "Arisan", avatarKey: null, lastSeq: 0, joinedSeq: 0, members: [] };
+    const group = { id: "g1", type: "group" as const, ...shown };
+    server.state.override = () => json({ ...group, id: crypto.randomUUID() });
+
+    await api.createGroup({ id: "g1", title: "Arisan", memberIds: ["u1"] });
+    await api.renameGroup("g1", "Baru");
+    await api.addMembers("g1", ["u2"]);
+    await api.setRole("g1", "u2", "admin");
+    await api.removeMember("g1", "u2");
+
+    const sent = server.state.requests.slice(1);
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["POST", "/conversations", { type: "group", id: "g1", title: "Arisan", memberIds: ["u1"] }],
+      ["PATCH", "/conversations/g1", { title: "Baru" }],
+      ["POST", "/conversations/g1/members", { userIds: ["u2"] }],
+      ["PATCH", "/conversations/g1/members/u2", { role: "admin" }],
+      ["DELETE", "/conversations/g1/members/u2", undefined],
+    ]);
+    expect(sent.every((request) => request.token === server.state.token)).toBe(true);
   });
 });
 

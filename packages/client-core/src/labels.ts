@@ -1,12 +1,10 @@
-import { formatPhone, type User } from "@chatara/shared";
+import { describeEvent, nameOf, senderNameOf } from "./group.ts";
 import type { Chat, LocalConversation } from "./store.ts";
 import { unpackText } from "./text.ts";
 
-const nameOf = (user: User) => user.name ?? formatPhone(user.phone);
-
 /** Lawan bicara di chat 1-on-1. */
-export const partnerOf = (conversation: LocalConversation, ownId: string) =>
-  conversation.members.find((member) => member.id !== ownId);
+export const partnerOf = ({ type, members }: LocalConversation, ownId: string) =>
+  type === "direct" ? members.find((member) => member.id !== ownId) : undefined;
 
 export const titleOf = (conversation: LocalConversation, ownId: string) => {
   const partner = partnerOf(conversation, ownId);
@@ -21,6 +19,10 @@ export function previewOf({ conversation, last }: Chat, ownId: string): string {
   // Di perangkat baru, daftar chat datang lebih dulu daripada pesannya.
   if (!last) return conversation.lastSeq > 0 ? "Memuat pesan" : "Belum ada pesan";
   if (last.status === "failed") return "Gagal terkirim";
+  if (last.kind === "system") return describeEvent(last, conversation, ownId);
   const text = unpackText(last.payload) ?? "Pesan";
-  return last.senderId === ownId ? `Kamu: ${text}` : text;
+  if (last.senderId === ownId) return `Kamu: ${text}`;
+  return conversation.type === "group"
+    ? `${senderNameOf(conversation, last.senderId)}: ${text}`
+    : text;
 }

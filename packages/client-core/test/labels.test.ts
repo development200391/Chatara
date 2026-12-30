@@ -1,20 +1,21 @@
-import { formatPhone, type User } from "@chatara/shared";
+import { formatPhone, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
 import { initialOf, previewOf, titleOf } from "../src/labels.ts";
 import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
 
-const user = (id: string, name: string | null): User => ({
+const user = (id: string, name: string | null): Member => ({
   id,
   phone: "+6281234567890",
   name,
   about: null,
   avatarKey: null,
+  role: "member",
 });
 
 describe("titleOf", () => {
-  const withMembers = (...members: User[]) => ({
+  const withMembers = (...members: Member[]) => ({
     ...conversation(),
     members,
     hasOlder: false,
@@ -74,6 +75,17 @@ describe("previewOf", () => {
   test("pesan sendiri diawali Kamu", () => {
     expect(previewOf(from(USER), USER)).toBe("Kamu: Halo");
     expect(previewOf(from("budi"), USER)).toBe("Halo");
+  });
+
+  test("grup: nama pengirim di depan, pesan sistem jadi kalimat", () => {
+    const inGroup = (last: Chat["last"]): Chat => ({
+      conversation: { ...chat(last).conversation, type: "group", members: [user("budi", "Budi")] },
+      last,
+    });
+    expect(previewOf(inGroup(from("budi").last), USER)).toBe("Budi: Halo");
+    expect(previewOf(inGroup(from(USER).last), USER)).toBe("Kamu: Halo");
+    const left = { ...pending("p1"), kind: "system" as const, payload: '{"type":"left"}' };
+    expect(previewOf(inGroup({ ...left, senderId: "budi" }), USER)).toBe("Budi keluar");
   });
 
   test("isi tidak dikenal", () => {

@@ -50,6 +50,10 @@ function Screens() {
         <Stack.Screen name="index" options={{ title: "Chat" }} />
         <Stack.Screen name="chat/[id]" options={{ title: "" }} />
         <Stack.Screen name="new" options={{ title: "Chat baru" }} />
+        <Stack.Screen name="new-group" options={{ title: "Grup baru" }} />
+        <Stack.Screen name="group/[id]/index" options={{ title: "Info grup" }} />
+        <Stack.Screen name="group/[id]/title" options={{ title: "Ubah judul" }} />
+        <Stack.Screen name="group/[id]/people" options={{ title: "Tambah anggota" }} />
         <Stack.Screen name="account" options={{ title: "Akun" }} />
         <Stack.Screen name="profile" options={{ title: "Ubah profil" }} />
         <Stack.Screen name="devices" options={{ title: "Perangkat yang masuk" }} />

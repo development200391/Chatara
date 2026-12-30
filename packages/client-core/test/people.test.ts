@@ -1,0 +1,56 @@
+import type { Member, User } from "@chatara/shared";
+import { describe, expect, test } from "vitest";
+import { parseOtherPhone, peopleFrom } from "../src/people.ts";
+import type { Chat } from "../src/store.ts";
+import { conversation, USER } from "./storeContract.ts";
+
+const OWN = "+6281100000000";
+
+describe("parseOtherPhone", () => {
+  test("nomor dirapikan", () => {
+    expect(parseOtherPhone("0812-3456-7890", OWN)).toBe("+6281234567890");
+  });
+
+  test.each([
+    ["112", "Nomornya belum benar"],
+    ["0811 0000 0000", "Itu nomormu sendiri."],
+  ])("%s ditolak", (value, message) => {
+    expect(() => parseOtherPhone(value, OWN)).toThrow(message);
+  });
+});
+
+test("peopleFrom: tanpa dobel, nama kontak didahulukan, grup tidak ikut", () => {
+  const user = (id: string, name: string): Member => ({
+    id,
+    phone: OWN,
+    name,
+    about: null,
+    avatarKey: null,
+    role: "member",
+  });
+  const chat = (other: Member, type: "direct" | "group" = "direct"): Chat => ({
+    conversation: {
+      ...conversation(other.id),
+      type,
+      hasOlder: false,
+      members: [user(USER, "Ani"), other],
+    },
+    last: undefined,
+  });
+  const chats = [
+    chat(user("budi", "Budi")),
+    chat(user("sari", "Sari")),
+    chat(user("dodi", "Dodi"), "group"),
+  ];
+  const friend = (id: string, contactName: string) => ({
+    user: user(id, "Profil") as User,
+    contactName,
+  });
+
+  const people = peopleFrom(chats, [friend("budi", "Zaki"), friend("citra", "Citra")], USER);
+  expect(people.map((each) => [each.user.id, each.contactName])).toEqual([
+    ["citra", "Citra"],
+    ["sari", "Sari"],
+    ["budi", "Zaki"],
+  ]);
+});

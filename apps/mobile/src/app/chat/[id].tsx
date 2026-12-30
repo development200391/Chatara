@@ -1,9 +1,13 @@
 import {
+  currentMembers,
+  describeEvent,
   formatDay,
   formatTime,
   type LocalMessage,
   partnerOf,
   readRoom,
+  roleOf,
+  senderNameOf,
   TEXT_MAX,
   titleOf,
   unpackText,
@@ -11,12 +15,20 @@ import {
 import { useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { dismissNotificationAsync } from "expo-notifications";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, StyleSheet, TextInput, View } from "react-native";
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChat } from "../../chat/ChatProvider.tsx";
+import { MissingChat } from "../../chat/MissingChat.tsx";
 import type { SqliteStore } from "../../chat/store.ts";
 import { useStored } from "../../chat/useStored.ts";
 import { useSession } from "../../session.tsx";
@@ -24,7 +36,6 @@ import { fontFamily, useTheme } from "../../theme.ts";
 import { Avatar } from "../../ui/Avatar.tsx";
 import { bubble } from "../../ui/Bubble.tsx";
 import { Button } from "../../ui/Button.tsx";
-import { Late } from "../../ui/Late.tsx";
 import { Hint, Text } from "../../ui/Text.tsx";
 import { useActive } from "../../useActive.ts";
 
@@ -38,6 +49,7 @@ export default function ChatScreen() {
 
 function ChatRoom({ id, user }: { id: string; user: User }) {
   const chat = useChat();
+  const router = useRouter();
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const list = useRef<FlatList<LocalMessage>>(null);
@@ -56,17 +68,16 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
 
   if (!chat || !room || !messages) return null;
   const { conversation, hasMoreHere } = room;
-  if (!conversation) {
-    return (
-      <Late>
-        <Hint style={styles.missing}>Chat ini belum ada di HP ini.</Hint>
-      </Late>
-    );
-  }
+  if (!conversation) return <MissingChat />;
 
   const { client } = chat;
+  const isGroup = conversation.type === "group";
+  const hasLeft = roleOf(conversation, user.id) === "left";
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
+  const memberCount = hasLeft
+    ? "Bukan anggota lagi"
+    : `${currentMembers(conversation).length} anggota`;
 
   const loadOlder = () =>
     older.submit(async () => {
@@ -87,7 +98,11 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         options={{
           title,
           headerTitle: () => (
-            <ChatTitle title={title} phone={partner?.name ? partner.phone : undefined} />
+            <ChatTitle
+              title={title}
+              detail={isGroup ? memberCount : partner?.name && formatPhone(partner.phone)}
+              onPress={isGroup ? () => router.push(`/group/${id}`) : undefined}
+            />
           ),
         }}
       />
@@ -101,6 +116,8 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
             message={item}
             previous={messages[index + 1]}
             own={item.senderId === user.id}
+            sender={isGroup ? senderNameOf(conversation, item.senderId) : undefined}
+            event={item.kind === "system" ? describeEvent(item, conversation, user.id) : undefined}
             onResend={client.resend}
           />
         )}
@@ -120,29 +137,46 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         }
       />
       <View style={{ paddingBottom: insets.bottom }}>
-        <Composer
-          title={title}
-          onSend={async (text) => {
-            await client.send(id, text);
-            list.current?.scrollToOffset({ offset: 0 });
-          }}
-        />
+        {hasLeft ? (
+          <Hint style={styles.closed}>Kamu sudah bukan anggota grup ini.</Hint>
+        ) : (
+          <Composer
+            title={title}
+            onSend={async (text) => {
+              await client.send(id, text);
+              list.current?.scrollToOffset({ offset: 0 });
+            }}
+          />
+        )}
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-function ChatTitle({ title, phone }: { title: string; phone: string | undefined }) {
+interface ChatTitleProps {
+  title: string;
+  detail: string | null | undefined;
+  /** Hanya di grup, untuk membuka infonya. */
+  onPress: (() => void) | undefined;
+}
+
+function ChatTitle({ title, detail, onPress }: ChatTitleProps) {
   return (
-    <View style={styles.title}>
+    <Pressable
+      style={styles.title}
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress && "button"}
+      accessibilityHint={onPress && "Membuka info grup"}
+    >
       <Avatar name={title} />
       <View style={styles.fill}>
         <Text style={styles.name} numberOfLines={1}>
           {title}
         </Text>
-        {phone && <Hint numberOfLines={1}>{formatPhone(phone)}</Hint>}
+        {detail && <Hint numberOfLines={1}>{detail}</Hint>}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -151,6 +185,10 @@ interface MessageItemProps {
   /** Pesan tepat sebelumnya, untuk tahu kapan harinya berganti. */
   previous: LocalMessage | undefined;
   own: boolean;
+  /** Nama pengirim, hanya di grup. */
+  sender: string | undefined;
+  /** Kalimat untuk perubahan grup, sebagai ganti isi pesan. */
+  event: string | undefined;
   onResend: (id: string) => void;
 }
 
@@ -160,17 +198,34 @@ const statusText: Record<LocalMessage["status"], string> = {
   failed: "Gagal terkirim",
 };
 
-function MessageItem({ message, previous, own, onResend }: MessageItemProps) {
+function MessageItem({ message, previous, own, sender, event, onResend }: MessageItemProps) {
   const theme = useTheme();
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const time = formatTime(message.createdAt);
   const day = formatDay(message.createdAt);
   const isNewDay = !previous || formatDay(previous.createdAt) !== day;
+  // Pesan beruntun dari orang yang sama cukup diberi nama sekali.
+  const isNewSender =
+    isNewDay || previous.senderId !== message.senderId || previous.kind === "system";
+
+  if (event) {
+    return (
+      <View>
+        {isNewDay && <Hint style={styles.day}>{day}</Hint>}
+        <Hint style={styles.event}>{event}</Hint>
+      </View>
+    );
+  }
 
   return (
     <View>
       {isNewDay && <Hint style={styles.day}>{day}</Hint>}
       <View style={[styles.message, own ? styles.own : styles.other]}>
+        {sender && !own && isNewSender && (
+          <Hint style={styles.sender} numberOfLines={1}>
+            {sender}
+          </Hint>
+        )}
         <View
           style={[
             styles.bubble,
@@ -228,18 +283,20 @@ function Composer({ title, onSend }: { title: string; onSend: (text: string) => 
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  missing: { flex: 1, padding: 24, textAlign: "center", textAlignVertical: "center" },
   center: { alignItems: "center" },
   title: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
   name: { fontWeight: "700" },
   messages: { paddingHorizontal: 16, paddingVertical: 8 },
   day: { alignSelf: "center", marginTop: 12, marginBottom: 4 },
+  event: { alignSelf: "center", maxWidth: "85%", marginVertical: 6, textAlign: "center" },
   message: { maxWidth: "85%", marginVertical: 4 },
+  sender: { paddingHorizontal: 4, paddingBottom: 2, fontWeight: "600" },
   own: { alignSelf: "flex-end", alignItems: "flex-end" },
   other: { alignSelf: "flex-start", alignItems: "flex-start" },
   bubble: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 22 },
   ownText: { color: "#FFFFFF" },
   info: { paddingHorizontal: 4, fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] },
+  closed: { padding: 16, textAlign: "center" },
   composer: {
     flexDirection: "row",
     alignItems: "flex-end",

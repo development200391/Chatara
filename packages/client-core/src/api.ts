@@ -1,6 +1,5 @@
 import {
   CONTACTS_MAX,
-  type Conversation,
   conversationListSchema,
   conversationSchema,
   type Device,
@@ -20,6 +19,7 @@ import {
   type PushConfig,
   type PushTarget,
   pushConfigSchema,
+  type Role,
   tokensSchema,
   type UpdateProfile,
   type User,
@@ -30,7 +30,7 @@ import type { ChatApi } from "./client.ts";
 const TIMEOUT_MS = 15_000;
 
 /** Kegagalan yang pesannya boleh langsung ditampilkan ke pengguna. */
-class ApiFailure extends Error {
+export class ApiFailure extends Error {
   readonly code: ErrorCode | "offline";
 
   constructor(code: ErrorCode | "offline", message: string) {
@@ -162,6 +162,9 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     return send(method, path, body);
   }
 
+  const changeConversation = async (method: string, path: string, body?: unknown) =>
+    conversationSchema.parse(await sendAsUser(method, path, body));
+
   /** Permintaan yang dipakai `createChatClient` untuk mengirim dan menyinkronkan pesan. */
   const chat: ChatApi = {
     async accessToken(renew) {
@@ -274,10 +277,25 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     },
 
     /** Membuka chat 1-on-1, atau membuatnya kalau belum ada. */
-    async openChat(userId: string): Promise<Conversation> {
-      const body = { type: "direct", userId };
-      return conversationSchema.parse(await sendAsUser("POST", "/conversations", body));
-    },
+    openChat: (userId: string) =>
+      changeConversation("POST", "/conversations", { type: "direct", userId }),
+
+    /** Permintaan yang diulang dengan `id` yang sama tidak membuat grup kedua. */
+    createGroup: (group: { id: string; title: string; memberIds: string[] }) =>
+      changeConversation("POST", "/conversations", { type: "group", ...group }),
+
+    renameGroup: (id: string, title: string) =>
+      changeConversation("PATCH", `/conversations/${id}`, { title }),
+
+    addMembers: (id: string, userIds: string[]) =>
+      changeConversation("POST", `/conversations/${id}/members`, { userIds }),
+
+    setRole: (id: string, userId: string, role: Role) =>
+      changeConversation("PATCH", `/conversations/${id}/members/${userId}`, { role }),
+
+    /** Dengan ID sendiri berarti keluar dari grup. */
+    removeMember: (id: string, userId: string) =>
+      changeConversation("DELETE", `/conversations/${id}/members/${userId}`),
   };
 }
 

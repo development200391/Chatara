@@ -186,6 +186,15 @@ export function createChatClient({
     receive(message).catch(() => sync.run());
   });
 
+  socket.on("conversation:updated", ({ conversation, messages }) => {
+    inOrder(conversation.id, async () => {
+      await store.saveConversations([conversation]);
+      for (const message of messages) {
+        if (!(await store.receive(message))) return catchUp(conversation.id);
+      }
+    }).catch(() => sync.run());
+  });
+
   return {
     start() {
       socket.connect();
@@ -199,7 +208,7 @@ export function createChatClient({
       socket.disconnect();
     },
 
-    /** Untuk chat yang baru dibuka lewat pencarian nomor. */
+    /** Untuk percakapan yang baru dibuka, dibuat, atau diubah dari perangkat ini. */
     async addConversation(conversation: Conversation) {
       await store.saveConversations([conversation]);
       syncConversation(conversation).catch(() => sync.run());

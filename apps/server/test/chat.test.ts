@@ -215,7 +215,7 @@ describe.skipIf(!hasServices)("REST chat", () => {
     expect(outsider.json()).toEqual(unknown.json());
   });
 
-  test("joined_seq membatasi, left_seq 404", async () => {
+  test("joined_seq dan left_seq membatasi riwayat", async () => {
     const [a, b] = await pair();
     const { id } = await openChat(a.accessToken, b.user.id);
     await fill(id, a, 60);
@@ -233,8 +233,9 @@ describe.skipIf(!hasServices)("REST chat", () => {
         query,
       ).toEqual(seqs);
     }
-    await setMember(id, b.user.id, { leftSeq: 60 });
-    expectError(await history(b.accessToken, id), 404, "not_found");
+    await setMember(id, b.user.id, { leftSeq: 20 });
+    const left = messagePageSchema.parse((await history(b.accessToken, id)).json());
+    expect(left.messages.map((m) => m.seq)).toEqual(range(6, 20));
   });
 
   test("nama berisi NUL: 400", async () => {

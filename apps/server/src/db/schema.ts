@@ -67,6 +67,8 @@ export const conversationMembers = pgTable(
     joinedSeq: integer("joined_seq").notNull().default(0),
     /** Terisi kalau sudah keluar dari percakapan. */
     leftSeq: integer("left_seq"),
+    /** Judul grup saat keluar, karena judul setelahnya tidak boleh dilihat lagi. */
+    leftTitle: text("left_title"),
     lastDeliveredSeq: integer("last_delivered_seq").notNull().default(0),
     lastReadSeq: integer("last_read_seq").notNull().default(0),
     mutedUntil: timestamp("muted_until", { withTimezone: true }),

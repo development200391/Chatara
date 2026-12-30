@@ -5,7 +5,9 @@ import { AccountPage } from "./AccountPage.tsx";
 import { api } from "./api.ts";
 import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
+import { GroupPage } from "./GroupPage.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
+import { NewGroupPage } from "./NewGroupPage.tsx";
 import { usePush } from "./push.ts";
 import { useRoute } from "./route.ts";
 import { openStore } from "./store.ts";
@@ -23,7 +25,7 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
   if (!chat) return null;
 
   const { client, store } = chat;
-  const selectedId = route.page === "chat" ? route.id : undefined;
+  const selectedId = "id" in route ? route.id : undefined;
 
   return (
     <div className="chat-app" data-page={route.page}>
@@ -36,6 +38,16 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
         {route.page === "new" && (
           <div className="page">
             <NewChatPage client={client} store={store} user={user} />
+          </div>
+        )}
+        {route.page === "newGroup" && (
+          <div className="page">
+            <NewGroupPage client={client} store={store} user={user} />
+          </div>
+        )}
+        {route.page === "group" && (
+          <div className="page">
+            <GroupPage key={route.id} id={route.id} client={client} store={store} user={user} />
           </div>
         )}
         {route.page === "account" && (

@@ -353,6 +353,11 @@ a.button {
   font-size: 0.875rem;
 }
 
+a.summary {
+  color: inherit;
+  text-decoration: none;
+}
+
 .chats {
   flex: 1;
   margin: 0;
@@ -467,11 +472,19 @@ a.button {
   align-self: center;
 }
 
-.day {
+.day,
+.event {
   align-self: center;
   margin: 0.75rem 0 0.25rem;
   color: var(--text-soft);
   font-size: 0.875rem;
+}
+
+.event {
+  max-width: 85%;
+  margin: 0.25rem 0;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .message {
@@ -501,6 +514,16 @@ a.button {
   color: #ffffff;
 }
 
+.message > strong {
+  max-width: 100%;
+  padding: 0.25rem 0.25rem 0.125rem;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .message small {
   padding: 0.125rem 0.25rem 0;
   color: var(--text-soft);
@@ -525,6 +548,11 @@ a.button {
   padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
 }
 
+p.composer {
+  justify-content: center;
+  color: var(--text-soft);
+}
+
 .composer textarea {
   flex: 1;
   min-width: 0;
@@ -543,6 +571,76 @@ a.button {
   flex: none;
   width: auto;
   margin: 0;
+}
+
+/* Memilih orang, dan daftar anggota grup. */
+.people {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  border: 0;
+}
+
+.people legend {
+  margin-bottom: 0.5rem;
+}
+
+.people label,
+.member {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  border-radius: 0.875rem;
+}
+
+.people label {
+  cursor: pointer;
+}
+
+.people label:hover {
+  background: var(--pending);
+}
+
+.people input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--ask);
+}
+
+h2 {
+  margin: 1.5rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.members summary {
+  border-radius: 0.875rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.members summary:hover {
+  background: var(--pending);
+}
+
+/* Sejajar dengan nama, melewati lebar avatarnya. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  padding: 0 0 0.5rem 4rem;
+}
+
+.member > small {
+  color: var(--text-soft);
+  font-size: 0.875rem;
 }
 
 @media (min-width: 48.0625rem) {

@@ -60,6 +60,7 @@ async function fakeServer(pageSize = 50) {
       title: null,
       avatarKey: null,
       lastSeq: 0,
+      joinedSeq: 0,
       members: [],
     };
     chats.set(info.id, { info, messages: [] });
@@ -140,6 +141,11 @@ async function fakeServer(pageSize = 50) {
     /** Seperti server asli: satu per satu, supaya tiap klien bisa menjawab. */
     emit: (message: Message) => {
       for (const socket of state.sockets) socket.emit("message:new", message, answer);
+    },
+    update: (conversation: Conversation, messages: Message[]) => {
+      for (const socket of state.sockets) {
+        socket.emit("conversation:updated", { conversation, messages });
+      }
     },
     /** Jaringan putus: Socket.IO di klien menyambung lagi sendiri. */
     drop: () => {
@@ -498,6 +504,73 @@ async function passRetryDelay() {
   setup(server).client.start();
   await until(() => expect(server.state.tokens.length).toBeGreaterThanOrEqual(2));
 }
+
+describe("conversation:updated", () => {
+  /** Server dengan satu chat berisi satu pesan, dan klien yang sudah sinkron. */
+  async function joined() {
+    const server = await fakeServer();
+    const chat = server.open(1);
+    let failures = 0;
+    const me = setup({
+      ...server,
+      api: {
+        ...server.api,
+        async listMessages(conversationId, query) {
+          if (failures > 0) {
+            failures--;
+            throw new Error("server sibuk");
+          }
+          return server.api.listMessages(conversationId, query);
+        },
+      },
+    });
+    await me.connect();
+    await me.synced(chat.id, 1);
+    server.state.queries.length = 0;
+    const renamed = (lastSeq: number) => ({ ...chat, title: "Baru", lastSeq });
+    const fail = () => {
+      failures = 1;
+    };
+    return { server, chat, me, renamed, fail };
+  }
+
+  test("percakapan dan pesannya disimpan tanpa bertanya ke server", async () => {
+    const { server, chat, me, renamed } = await joined();
+    server.update(renamed(2), [server.add(chat.id)]);
+    await me.synced(chat.id, 2);
+    expect((await me.store.getConversation(chat.id))?.title).toBe("Baru");
+    expect(me.texts(chat.id)).toEqual(names(1, 2));
+    expect(server.state.queries).toEqual([]);
+  });
+
+  test("pesan melompat: yang terlewat diambil dari server", async () => {
+    const { server, chat, me, renamed } = await joined();
+    server.add(chat.id);
+    server.update(renamed(3), [server.add(chat.id)]);
+    await me.synced(chat.id, 3);
+    expect(me.texts(chat.id)).toEqual(names(1, 3));
+    expect(server.state.queries).toEqual([{ after: 1 }]);
+  });
+
+  test("grup yang belum dikenal di perangkat ikut muncul", async () => {
+    const { server, me } = await joined();
+    const group = { ...server.open(), type: "group" as const, title: "Arisan" };
+    const message = server.add(group.id);
+    server.update({ ...group, lastSeq: 1 }, [message]);
+    await me.synced(group.id, 1);
+    expect(await me.store.getConversation(group.id)).toMatchObject({ title: "Arisan" });
+    expect(me.texts(group.id)).toEqual(["pesan 1"]);
+  });
+
+  test("gagal mengambil: pulih lewat sinkron ulang", async () => {
+    const { server, chat, me, renamed, fail } = await joined();
+    fail();
+    server.add(chat.id);
+    server.update(renamed(3), [server.add(chat.id)]);
+    await me.synced(chat.id, 3);
+    expect(me.texts(chat.id)).toEqual(names(1, 3));
+  });
+});
 
 describe("sinkron banyak percakapan", () => {
   /** 12 percakapan berisi satu pesan. `before` berjalan di setiap permintaan pesan. */

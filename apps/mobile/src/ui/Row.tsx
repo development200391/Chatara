@@ -9,7 +9,9 @@ interface RowProps {
   title: string;
   detail: string;
   /** Tulisan kecil di pojok kanan atas. */
-  time?: string | undefined;
+  note?: string | undefined;
+  /** Diisi kalau barisnya untuk dipilih, bukan untuk dibuka. */
+  selected?: boolean;
   disabled?: boolean;
   onPress: (id: string) => void;
 }
@@ -18,11 +20,20 @@ interface RowProps {
  * Satu orang atau satu chat di dalam daftar. Tidak digambar ulang selama isinya sama, karena
  * daftar chat dibaca lagi setiap ada pesan masuk.
  */
-export const Row = memo(function Row({ id, title, detail, time, disabled, onPress }: RowProps) {
+export const Row = memo(function Row({
+  id,
+  title,
+  detail,
+  note,
+  selected,
+  disabled,
+  onPress,
+}: RowProps) {
   const theme = useTheme();
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={selected === undefined ? "button" : "checkbox"}
+      accessibilityState={selected === undefined ? undefined : { checked: selected }}
       android_ripple={{ color: theme.pending }}
       disabled={disabled}
       onPress={() => onPress(id)}
@@ -35,7 +46,18 @@ export const Row = memo(function Row({ id, title, detail, time, disabled, onPres
         </Text>
         <Hint numberOfLines={1}>{detail}</Hint>
       </View>
-      {time && <Hint style={styles.time}>{time}</Hint>}
+      {note && <Hint style={styles.note}>{note}</Hint>}
+      {selected !== undefined && (
+        <View
+          style={[
+            styles.check,
+            { borderColor: theme.line },
+            selected && { borderColor: theme.ask, backgroundColor: theme.ask },
+          ]}
+        >
+          {selected && <Text style={styles.checkMark}>✓</Text>}
+        </View>
+      )}
     </Pressable>
   );
 });
@@ -51,5 +73,14 @@ const styles = StyleSheet.create({
   },
   summary: { flex: 1 },
   title: { fontWeight: "600" },
-  time: { alignSelf: "flex-start", marginTop: 2 },
+  note: { alignSelf: "flex-start", marginTop: 2 },
+  check: {
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderRadius: 13,
+  },
+  checkMark: { color: "#FFFFFF", fontSize: 14, lineHeight: 20, fontWeight: "700" },
 });

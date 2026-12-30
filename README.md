@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 2 sedang dikerjakan.** Login dan chat 1-on-1 sudah jalan di web dan Android, termasuk saat offline. Versi web bisa dipasang, dan notifikasi sudah masuk di keduanya. Yang tersisa mencobanya di HP Android dan iPhone sungguhan, lihat [Tahap 2](#tahap-2-aplikasi-android-dan-notifikasi).
+> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, dan grup sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya foto, video, dan file, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -226,6 +226,7 @@ Chatara/
 | `conversation_id`, `user_id` | Kunci utama gabungan |
 | `role` | `member` atau `admin` |
 | `joined_seq`, `left_seq` | Batas pesan yang boleh dilihat anggota |
+| `left_title` | Judul grup saat anggota keluar. Judul sesudahnya tidak ia ketahui |
 | `last_delivered_seq`, `last_read_seq` | Dasar centang dua dan centang terbaca |
 | `muted_until` | Bisukan notifikasi |
 
@@ -271,9 +272,11 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | PUT, DELETE | `/v1/push` | Nyalakan dan matikan notifikasi untuk perangkat ini |
 | POST | `/v1/users/lookup` | Cari pengguna lewat nomor HP |
 | POST | `/v1/contacts/match` | Cari kontak yang memakai Chatara, maksimal 500 nomor |
-| GET, POST | `/v1/conversations` | Daftar dan buat percakapan |
+| GET, POST | `/v1/conversations` | Daftar percakapan, mulai chat, dan buat grup |
+| PATCH | `/v1/conversations/:id` | Ubah judul grup |
 | GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
-| POST, DELETE | `/v1/conversations/:id/members` | Tambah dan keluarkan anggota grup |
+| POST | `/v1/conversations/:id/members` | Tambah anggota grup |
+| PATCH, DELETE | `/v1/conversations/:id/members/:userId` | Atur admin, dan keluarkan anggota. Dengan ID sendiri berarti keluar dari grup |
 | POST | `/v1/uploads` | Minta alamat unggah file sementara |
 
 ### Event Socket.IO
@@ -286,7 +289,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `receipt:read` | Dua arah | Pesan sudah dibaca hingga `seq` tertentu |
 | `typing` | Dua arah | Sedang mengetik, tidak disimpan |
 | `presence` | Server ke aplikasi | Online atau terakhir dilihat |
-| `conversation:updated` | Server ke aplikasi | Judul, foto, atau anggota berubah |
+| `conversation:updated` | Server ke aplikasi | Grup baru, atau judul dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system` |
 | `call:offer`, `call:answer`, `call:ice`, `call:end` | Dua arah | Sinyal untuk memulai dan mengakhiri panggilan |
 
 Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak data yang tidak cocok dengan skemanya.
@@ -299,7 +302,8 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah lewat alamat sementara, dengan batas ukuran dan jenis file yang dicek ulang di server.
-- **Notifikasi:** hanya berisi nama pengirim dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
+- **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
+- **Notifikasi:** hanya berisi nama pengirim atau judul grup dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
 - **Desktop:** `contextIsolation` aktif, `nodeIntegration` mati, dan navigasi ke alamat luar diblokir.
 - **Rahasia:** file `.env` dan kunci dari Firebase tidak pernah masuk Git.
 
@@ -434,8 +438,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 |---|---|---|
 | 0 | Persiapan | Sedang dikerjakan |
 | 1 | Login dan chat 1-on-1 di web | Selesai |
-| 2 | Aplikasi Android dan notifikasi | Sedang dikerjakan |
-| 3 | Grup, media, dan status pesan | Belum |
+| 2 | Aplikasi Android dan notifikasi | Selesai di emulator, belum dicoba di HP dan iPhone sungguhan |
+| 3 | Grup, media, dan status pesan | Sedang dikerjakan |
 | 4 | Aplikasi desktop | Belum |
 | 5 | Telepon dan video call | Belum |
 | 6 | Enkripsi end-to-end | Belum |
@@ -499,15 +503,15 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 ### Tahap 3: Grup, media, dan status pesan
 
 **Grup**
-- [ ] Buat grup, ubah judul dan foto
-- [ ] Tambah dan keluarkan anggota, atur admin
-- [ ] Anggota baru tidak bisa melihat pesan sebelum bergabung
+- [x] Buat grup dan ubah judulnya
+- [x] Tambah dan keluarkan anggota, atur admin
+- [x] Anggota baru tidak bisa melihat pesan sebelum bergabung
 
 **Media**
 - [ ] Unggah langsung ke penyimpanan file, dengan persentase
 - [ ] Kompres foto dan buat gambar kecil sebelum dikirim
 - [ ] Kirim video, file, dan pesan suara
-- [ ] Foto profil
+- [ ] Foto profil dan foto grup
 
 **Status dan interaksi**
 - [ ] Centang satu, dua, dan terbaca, termasuk untuk grup

@@ -1,6 +1,11 @@
-import { type ChatClient, type LocalStore, openDirect } from "@chatara/client-core";
+import {
+  type ChatClient,
+  type LocalStore,
+  openDirect,
+  parseOtherPhone,
+} from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
-import { normalizePhone, type User } from "@chatara/shared";
+import type { User } from "@chatara/shared";
 import { type SubmitEvent, useState } from "react";
 import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
@@ -14,20 +19,12 @@ interface NewChatPageProps {
 
 export function NewChatPage({ client, store, user }: NewChatPageProps) {
   const [value, setValue] = useState("");
-  const { busy, error, setError, submit } = useSubmit();
+  const { busy, error, submit } = useSubmit();
 
   function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
-    const phone = normalizePhone(value);
-    if (!phone) {
-      setError("Nomornya belum benar. Contoh: 0812 3456 7890.");
-      return;
-    }
-    if (phone === user.phone) {
-      setError("Itu nomormu sendiri.");
-      return;
-    }
     submit(async () => {
+      const phone = parseOtherPhone(value, user.phone);
       const id = await openDirect({ api, client, store, ownId: user.id, phone });
       replaceWith(paths.chat(id));
     });
@@ -53,6 +50,9 @@ export function NewChatPage({ client, store, user }: NewChatPageProps) {
       <button type="submit" className="button" disabled={busy}>
         {busy ? "Mencari" : "Mulai chat"}
       </button>
+      <a className="button button-quiet" href={paths.newGroup}>
+        Buat grup
+      </a>
     </form>
   );
 }

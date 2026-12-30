@@ -8,13 +8,41 @@ import { userSchema } from "./user.ts";
 /** Batas isi pesan setelah dikemas, dalam karakter. */
 export const PAYLOAD_MAX = 32_768;
 
+/** Termasuk yang membuat grupnya. */
+export const GROUP_MAX = 256;
+export const TITLE_MAX = 50;
+
 const seqSchema = z.number().int().min(0);
 
 export const lookupUserSchema = z.object({ phone: phoneSchema });
 
-export const openConversationSchema = z.object({
-  type: z.literal("direct"),
-  userId: idSchema,
+const titleSchema = withoutNull(z.string().trim().min(1).max(TITLE_MAX));
+const userIdsSchema = z
+  .array(idSchema)
+  .min(1)
+  .max(GROUP_MAX - 1)
+  .transform((ids) => [...new Set(ids)]);
+
+export const openConversationSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("direct"), userId: idSchema }),
+  z.object({
+    type: z.literal("group"),
+    /** Dibuat di perangkat, supaya permintaan yang diulang tidak membuat dua grup. */
+    id: clientIdSchema,
+    title: titleSchema,
+    memberIds: userIdsSchema,
+  }),
+]);
+
+export const updateGroupSchema = z.object({ title: titleSchema });
+export const addMembersSchema = z.object({ userIds: userIdsSchema });
+
+const roleSchema = z.enum(["member", "admin"]);
+export const updateMemberSchema = z.object({ role: roleSchema });
+
+export const memberSchema = userSchema.extend({
+  /** Yang sudah keluar tetap ikut, supaya nama di pesan lamanya bisa ditampilkan. */
+  role: z.enum([...roleSchema.options, "left"]),
 });
 
 export const conversationSchema = z.object({
@@ -24,8 +52,10 @@ export const conversationSchema = z.object({
   avatarKey: z.string().nullable(),
   /** Nomor urut pesan terakhir di server. */
   lastSeq: seqSchema,
+  /** Pesan sampai nomor ini dikirim sebelum pengguna bergabung, jadi tidak bisa dilihat. */
+  joinedSeq: seqSchema,
   /** Termasuk diri sendiri. */
-  members: z.array(userSchema),
+  members: z.array(memberSchema),
 });
 
 export const conversationListSchema = z.array(conversationSchema);
@@ -53,6 +83,19 @@ export const messageSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+/**
+ * Isi pesan berjenis `system`: apa yang berubah di grup. Ditulis oleh server, dan pengirimnya
+ * adalah yang melakukan perubahan itu.
+ */
+export const groupEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("created"), title: z.string() }),
+  z.object({ type: z.literal("renamed"), title: z.string() }),
+  z.object({ type: z.literal("added"), userIds: z.array(z.uuid()) }),
+  z.object({ type: z.literal("removed"), userId: z.uuid() }),
+  z.object({ type: z.literal("left") }),
+  z.object({ type: z.literal("role"), userId: z.uuid(), role: roleSchema }),
+]);
+
 const cursorSchema = z.coerce.number().int().min(0).max(2_147_483_647).optional();
 
 /** `after` untuk sinkron, `before` untuk pesan lama. Tanpa keduanya: pesan terbaru. */
@@ -73,6 +116,9 @@ export const sendReplySchema = z.discriminatedUnion("ok", [
 ]);
 
 export type Conversation = z.infer<typeof conversationSchema>;
+export type Member = z.infer<typeof memberSchema>;
+export type Role = z.infer<typeof roleSchema>;
+export type GroupEvent = z.infer<typeof groupEventSchema>;
 export type NewMessage = z.infer<typeof newMessageSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type MessagesQuery = z.infer<typeof messagesQuerySchema>;
@@ -88,4 +134,6 @@ export interface ClientEvents {
 export interface ServerEvents {
   /** Dibalas apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
   "message:new": (message: Message, reply: (status: { visible: boolean }) => void) => void;
+  /** Grup berubah. `messages` adalah catatan perubahannya di dalam chat. */
+  "conversation:updated": (update: { conversation: Conversation; messages: Message[] }) => void;
 }

@@ -1,11 +1,15 @@
 import {
   type ChatClient,
+  currentMembers,
+  describeEvent,
   formatDay,
   formatTime,
   type LocalMessage,
   type LocalStore,
   partnerOf,
   readRoom,
+  roleOf,
+  senderNameOf,
   TEXT_MAX,
   titleOf,
   unpackText,
@@ -15,6 +19,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
 import { focusOnMount } from "./Field.tsx";
+import { MissingChat } from "./MissingChat.tsx";
 import { closeNotifications } from "./push.ts";
 import { paths } from "./route.ts";
 
@@ -52,17 +57,10 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
 
   if (!room) return null;
   const { conversation, messages } = room;
-  if (!conversation) {
-    return (
-      <div className="empty is-late">
-        <p>Chat ini belum ada di perangkat ini.</p>
-        <a className="link" href={paths.list}>
-          Kembali ke daftar chat
-        </a>
-      </div>
-    );
-  }
+  if (!conversation) return <MissingChat />;
 
+  const isGroup = conversation.type === "group";
+  const hasLeft = roleOf(conversation, user.id) === "left";
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
   const sentCount = messages.filter((message) => message.status === "sent").length;
@@ -74,10 +72,19 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
           Kembali
         </a>
         <Avatar name={title} />
-        <span className="summary">
-          <strong>{title}</strong>
-          {partner?.name && <small>{formatPhone(partner.phone)}</small>}
-        </span>
+        {isGroup ? (
+          <a className="summary" href={paths.group(id)}>
+            <strong>{title}</strong>
+            <small>
+              {hasLeft ? "Bukan anggota lagi" : `${currentMembers(conversation).length} anggota`}
+            </small>
+          </a>
+        ) : (
+          <span className="summary">
+            <strong>{title}</strong>
+            {partner?.name && <small>{formatPhone(partner.phone)}</small>}
+          </span>
+        )}
       </header>
 
       <div className="scroller" ref={scroller}>
@@ -88,29 +95,45 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
           {messages.map((message, index) => {
             const day = formatDay(message.createdAt);
             const previous = messages[index - 1];
+            const isNewDay = !previous || formatDay(previous.createdAt) !== day;
+            const own = message.senderId === user.id;
+            // Pesan beruntun dari orang yang sama cukup diberi nama sekali.
+            const isNewSender =
+              isNewDay || previous.senderId !== message.senderId || previous.kind === "system";
             return (
               <Fragment key={message.id}>
-                {(!previous || formatDay(previous.createdAt) !== day) && (
-                  <p className="day">{day}</p>
+                {isNewDay && <p className="day">{day}</p>}
+                {message.kind === "system" ? (
+                  <p className="event">{describeEvent(message, conversation, user.id)}</p>
+                ) : (
+                  <MessageBubble
+                    message={message}
+                    own={own}
+                    sender={
+                      isGroup && !own && isNewSender
+                        ? senderNameOf(conversation, message.senderId)
+                        : undefined
+                    }
+                    onResend={() => client.resend(message.id)}
+                  />
                 )}
-                <MessageBubble
-                  message={message}
-                  own={message.senderId === user.id}
-                  onResend={() => client.resend(message.id)}
-                />
               </Fragment>
             );
           })}
         </div>
       </div>
 
-      <Composer
-        title={title}
-        onSend={async (text) => {
-          await client.send(id, text);
-          scroller.current?.scrollTo({ top: 0 });
-        }}
-      />
+      {hasLeft ? (
+        <p className="composer">Kamu sudah bukan anggota grup ini.</p>
+      ) : (
+        <Composer
+          title={title}
+          onSend={async (text) => {
+            await client.send(id, text);
+            scroller.current?.scrollTo({ top: 0 });
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -144,14 +167,17 @@ function OlderButton({ onLoad }: { onLoad: () => Promise<void> }) {
 interface MessageBubbleProps {
   message: LocalMessage;
   own: boolean;
+  /** Nama pengirim, hanya di grup. */
+  sender: string | undefined;
   onResend: () => void;
 }
 
-function MessageBubble({ message, own, onResend }: MessageBubbleProps) {
+function MessageBubble({ message, own, sender, onResend }: MessageBubbleProps) {
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
 
   return (
     <article className={own ? "message is-own" : "message"}>
+      {sender && <strong>{sender}</strong>}
       <p className="bubble">{text ?? <em>Pesan ini belum didukung. Muat ulang halamannya.</em>}</p>
       <small>
         <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>

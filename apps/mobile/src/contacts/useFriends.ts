@@ -8,6 +8,8 @@ import { findFriends } from "./friends.ts";
 /** `blocked` berarti Android tidak mau bertanya lagi, jadi izinnya harus lewat pengaturan. */
 type Access = "granted" | "ask" | "blocked";
 
+export type Contacts = ReturnType<typeof useFriends>;
+
 /** Teman dari buku kontak HP. Dicari sendiri begitu izinnya ada. */
 export function useFriends({ phone }: User) {
   const [access, setAccess] = useState<Access>();

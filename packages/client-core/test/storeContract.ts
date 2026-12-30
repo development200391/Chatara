@@ -1,4 +1,4 @@
-import type { Conversation, Message } from "@chatara/shared";
+import type { Conversation, Member, Message } from "@chatara/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { LocalMessage, LocalStore } from "../src/store.ts";
 
@@ -12,6 +12,7 @@ export const conversation = (id = A, lastSeq = 0): Conversation => ({
   title: null,
   avatarKey: null,
   lastSeq,
+  joinedSeq: 0,
   members: [],
 });
 
@@ -86,6 +87,45 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       await store.saveConversations([conversation(A, 5)]);
       await store.saveConversations([conversation(A, 0)]);
       expect(await bounds()).toEqual([undefined, undefined, 5, false]);
+    });
+  });
+
+  describe("grup", () => {
+    const member = (id: string, role: Member["role"] = "member"): Member => ({
+      id,
+      phone: "+6281200000001",
+      name: id,
+      about: null,
+      avatarKey: null,
+      role,
+    });
+    const rolesOf = async () =>
+      (await store.getConversation(A))?.members.map((each) => [each.id, each.role]);
+
+    test("masuk lagi: pesan selama di luar tidak ditunggu, yang lama tetap ada", async () => {
+      await store.saveConversations([conversation()]);
+      await store.receive(message(1));
+      await store.receive(message(2));
+      await store.saveConversations([{ ...conversation(A, 10), joinedSeq: 9 }]);
+      expect(await bounds()).toEqual([1, 9, 10, false]);
+      expect(await store.receive(message(10))).toBe(true);
+      expect(await seqs()).toEqual([1, 2, 10]);
+    });
+
+    test("anggota yang hilang dari server tetap ada sebagai left", async () => {
+      const members = [member(USER, "admin"), member("budi")];
+      await store.saveConversations([{ ...conversation(), members }]);
+      await store.saveConversations([{ ...conversation(), members: [member(USER, "admin")] }]);
+      expect(await rolesOf()).toEqual([
+        [USER, "admin"],
+        ["budi", "left"],
+      ]);
+      // Masuk lagi: peran mengikuti server.
+      await store.saveConversations([{ ...conversation(), members }]);
+      expect(await rolesOf()).toEqual([
+        [USER, "admin"],
+        ["budi", "member"],
+      ]);
     });
   });
 
@@ -313,8 +353,16 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
           name: 'Ani "🌸" O\'Neil',
           about: null,
           avatarKey: null,
+          role: "admin" as const,
         },
-        { id: "budi", phone: "+6281200000002", name: null, about: "baris\nbaru", avatarKey: null },
+        {
+          id: "budi",
+          phone: "+6281200000002",
+          name: null,
+          about: "baris\nbaru",
+          avatarKey: null,
+          role: "left" as const,
+        },
       ];
       const saved: Conversation = { ...conversation(), title: text, members };
       await store.saveConversations([saved]);

@@ -2,6 +2,8 @@ import { createWorker } from "@chatara/client-core";
 import { useEffect, useState } from "react";
 import type { SqliteStore } from "./store.ts";
 
+export const listChats = (store: SqliteStore) => store.listChats();
+
 /**
  * Hasil `query` dari penyimpanan, diperbarui setiap ada perubahan. `undefined` selama belum
  * dibaca. `query` harus tetap sama di antara render, jadi bungkus dengan `useCallback`.

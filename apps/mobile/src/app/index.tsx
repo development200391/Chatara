@@ -4,8 +4,7 @@ import { useCallback } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChat } from "../chat/ChatProvider.tsx";
-import type { SqliteStore } from "../chat/store.ts";
-import { useStored } from "../chat/useStored.ts";
+import { listChats, useStored } from "../chat/useStored.ts";
 import { PushBanner } from "../push/PushBanner.tsx";
 import { useSession } from "../session.tsx";
 import { kunyit, malam } from "../theme.ts";
@@ -13,8 +12,6 @@ import { Button } from "../ui/Button.tsx";
 import { Late } from "../ui/Late.tsx";
 import { Row } from "../ui/Row.tsx";
 import { Hint } from "../ui/Text.tsx";
-
-const listChats = (store: SqliteStore) => store.listChats();
 
 export default function ChatListScreen() {
   const router = useRouter();
@@ -66,7 +63,7 @@ function ChatRow({ chat, onOpen }: { chat: Chat; onOpen: (id: string) => void })
       id={conversation.id}
       title={titleOf(conversation, ownId)}
       detail={previewOf(chat, ownId)}
-      time={last && formatShort(last.createdAt)}
+      note={last && formatShort(last.createdAt)}
       onPress={onOpen}
     />
   );

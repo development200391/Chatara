@@ -16,10 +16,28 @@ export function mergeConversation(
   known: LocalConversation | undefined,
   conversation: Conversation,
 ): LocalConversation {
+  if (!known) {
+    return {
+      hasOlder: false,
+      ...(conversation.lastSeq === 0 && { syncedSeq: 0 }),
+      ...conversation,
+    };
+  }
+  const ids = new Set(conversation.members.map((member) => member.id));
+  const former = known.members.filter((member) => !ids.has(member.id));
   return {
-    ...(known ?? { hasOlder: false, ...(conversation.lastSeq === 0 && { syncedSeq: 0 }) }),
+    ...known,
+    // Pesan selama berada di luar grup tidak pernah dikirim, jadi tidak ditunggu.
+    ...(known.syncedSeq !== undefined && {
+      syncedSeq: Math.max(known.syncedSeq, conversation.joinedSeq),
+    }),
     ...conversation,
-    lastSeq: Math.max(conversation.lastSeq, known?.lastSeq ?? 0),
+    lastSeq: Math.max(conversation.lastSeq, known.lastSeq),
+    // Namanya masih dipakai di pesan lama yang ada di perangkat ini.
+    members: [
+      ...conversation.members,
+      ...former.map((member) => ({ ...member, role: "left" as const })),
+    ],
   };
 }
 

@@ -13,7 +13,8 @@ const user = (id: string, phone: string): User => ({
   about: null,
   avatarKey: null,
 });
-const members = [user(USER, "+6281100000000"), user("budi", PHONE)];
+const member = (id: string, phone: string) => ({ ...user(id, phone), role: "member" as const });
+const members = [member(USER, "+6281100000000"), member("budi", PHONE)];
 const opened: Conversation = { ...conversation("baru"), members };
 
 async function setup(...saved: Conversation[]) {
@@ -47,7 +48,7 @@ describe("openDirect", () => {
   });
 
   test("grup berisi orang itu dan chat dengan orang lain tidak dipakai", async () => {
-    const other = [members[0] as User, user("sari", "+6285712345678")];
+    const other = [member(USER, "+6281100000000"), member("sari", "+6285712345678")];
     const me = await setup(
       { ...conversation("grup"), type: "group", members },
       { ...conversation("sari"), members: other },
