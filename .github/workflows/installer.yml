@@ -19,7 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        # Mesin Intel, karena antrean mesin Apple Silicon di GitHub sedang penuh. Installer untuk
+        # keduanya tetap dibuat, tetapi yang dicoba dibuka hanya yang cocok dengan mesinnya.
+        os: [windows-latest, macos-26-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -63,7 +65,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: apps/desktop
         run: |
-          hdiutil attach -nobrowse -mountpoint /tmp/chatara release/*-mac-arm64.dmg
+          hdiutil attach -nobrowse -mountpoint /tmp/chatara "$(ls release/*-mac-$(node -p process.arch).dmg)"
           cp -R /tmp/chatara/Chatara.app /Applications/
           node smoke.ts /Applications/Chatara.app/Contents/MacOS/Chatara
 
