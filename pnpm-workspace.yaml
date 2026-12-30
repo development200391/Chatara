@@ -5,3 +5,7 @@ packages:
 # Paket yang boleh menjalankan skrip saat dipasang
 allowBuilds:
   esbuild: true
+
+# Paket ditaruh langsung di node_modules, seperti npm. Dengan cara bawaan pnpm, path saat
+# build Android di Windows melebihi 260 karakter.
+nodeLinker: hoisted

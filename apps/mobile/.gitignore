@@ -1,0 +1,5 @@
+# Dibuat ulang oleh Expo dari app.json
+/android
+/ios
+.expo/
+expo-env.d.ts

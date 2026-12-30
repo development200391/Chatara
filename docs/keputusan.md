@@ -2,6 +2,15 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Build Android di Windows
+
+Windows membatasi panjang path 260 karakter, dan build C++ React Native mudah melewatinya. Dua pengaturan mengatasinya tanpa mengubah Windows:
+
+- **`nodeLinker: hoisted` di `pnpm-workspace.yaml`.** Paket ditaruh langsung di `node_modules`, tidak di dalam `node_modules/.pnpm`. Ini saran resmi Expo. Konsekuensinya, paket yang lupa ditulis di `package.json` tetap bisa dipakai tanpa ada peringatan.
+- **`apps/mobile/plugins/withShortObjectPaths.js`.** Expo mematikan pemendekan path otomatis milik CMake, dan plugin ini menyalakannya lagi.
+
+`react-native-gesture-handler`, `react-native-reanimated`, dan `react-native-worklets` ikut terpasang karena Expo Router, tetapi belum dipakai. Ketiganya dikeluarkan dari build lewat `expo.autolinking.exclude` di `apps/mobile/package.json`, supaya build lebih ringan. **Hapus dari daftar itu begitu salah satunya dipakai**, karena tanpa itu aplikasinya akan error saat dibuka.
+
 ## 30 Desember 2026: Repo publik, enkripsi memakai vodozemac
 
 - **Repo tetap publik**, karena Chatara juga dipakai sebagai portofolio. Belum ada file `LICENSE`, jadi kodenya boleh dilihat tetapi tidak boleh dipakai. Lisensinya ditentukan sebelum rilis.

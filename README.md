@@ -101,7 +101,7 @@ Semua bagian ditulis dengan **TypeScript**, supaya tipe data dan logika bisa dip
 | Zod | 4.6 |
 | Vitest | 5.1 |
 
-Versi React Native dan React di aplikasi mobile mengikuti yang ditentukan Expo SDK. Jangan dinaikkan manual, pakai `npx expo install`.
+Versi React Native dan React di aplikasi mobile mengikuti yang ditentukan Expo SDK. Jangan dinaikkan manual, pakai `npx expo install`. Versi React di web harus sama persis dengan di mobile, supaya hanya ada satu React di repo ini.
 
 </details>
 
@@ -171,7 +171,7 @@ Chatara/
 ├── apps/
 │   ├── server/          REST API dan Socket.IO, nanti juga notifikasi
 │   ├── web/             Aplikasi web (React + Vite)
-│   ├── mobile/          Aplikasi Android (Expo), dibuat di Tahap 2
+│   ├── mobile/          Aplikasi Android (Expo)
 │   └── desktop/         Pembungkus Electron untuk versi web, dibuat di Tahap 4
 ├── packages/
 │   ├── shared/          Tipe data dan skema Zod yang dipakai semua aplikasi
@@ -312,7 +312,7 @@ Enkripsinya tidak dibuat sendiri, tetapi memakai [vodozemac](https://docs.rs/vod
 - pnpm, pasang dengan `npm install -g pnpm`
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/), untuk PostgreSQL dan Redis
 - Git
-- Android Studio, baru dibutuhkan di Tahap 2
+- [Android Studio](https://developer.android.com/studio), hanya untuk aplikasi Android
 
 ### Langkah
 
@@ -358,6 +358,30 @@ Buka http://localhost:5173. Kalau berhasil, tampil halaman **"Masuk atau daftar"
 
 Selama pengembangan, kode OTP hanya dicetak di terminal server. Tidak perlu berlangganan layanan SMS dulu.
 
+### Aplikasi Android
+
+Nyalakan emulator dari Android Studio, biarkan `pnpm dev` tetap berjalan, lalu di terminal lain:
+
+```bash
+pnpm --filter @chatara/mobile android
+```
+
+Perintah ini membuat aplikasinya, memasangnya di emulator, lalu menjalankannya. Yang pertama bisa makan waktu belasan menit karena mengunduh banyak pustaka. Setelah itu, perubahan kode langsung tampil tanpa build ulang. Build ulang hanya perlu kalau `app.json` atau paket yang dipasang berubah.
+
+- Variabel `ANDROID_HOME` harus menunjuk ke folder Android SDK, dan `JAVA_HOME` ke JDK 17 atau 21.
+- Folder `apps/mobile/android` dibuat otomatis dari `app.json`, jadi jangan diubah manual.
+- Kalau build berhenti dengan pesan `insufficient memory`, tutup aplikasi lain, termasuk emulatornya, lalu ulangi. Yang sudah selesai tidak diulang.
+- Kalau di Windows muncul `Unable to resolve "@chatara/shared"`, buka foldernya dengan huruf drive besar, misalnya `cd D:\Projek\Chatara`, bukan `d:\`.
+
+Untuk HP sungguhan, aktifkan USB debugging, sambungkan lewat kabel, lalu:
+
+```bash
+adb reverse tcp:4000 tcp:4000
+$env:EXPO_PUBLIC_API_URL="http://localhost:4000"        # Windows
+export EXPO_PUBLIC_API_URL=http://localhost:4000        # macOS / Linux
+pnpm --filter @chatara/mobile android
+```
+
 ### Variabel di `.env`
 
 | Nama | Keterangan |
@@ -380,7 +404,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 |---|---|---|
 | 0 | Persiapan | Sedang dikerjakan |
 | 1 | Login dan chat 1-on-1 di web | Selesai |
-| 2 | Aplikasi Android dan notifikasi | Belum |
+| 2 | Aplikasi Android dan notifikasi | Sedang dikerjakan |
 | 3 | Grup, media, dan status pesan | Belum |
 | 4 | Aplikasi desktop | Belum |
 | 5 | Telepon dan video call | Belum |
@@ -429,7 +453,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 ### Tahap 2: Aplikasi Android dan notifikasi
 
-- [ ] Buat `apps/mobile` dengan Expo dan development build (bukan Expo Go)
+- [x] Buat `apps/mobile` dengan Expo dan development build (bukan Expo Go)
 - [ ] Pakai ulang `packages/client-core` dengan penyimpanan SQLite
 - [ ] Layar login, daftar chat, chat, dan profil
 - [ ] Izin kontak, dan cari teman dari kontak
@@ -437,7 +461,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [ ] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
 - [ ] Ketuk notifikasi langsung membuka chat yang benar
 - [ ] Login web lewat scan QR dari HP
-- [ ] Pasang ikon dan splash dari `assets/logo/png`
+- [x] Pasang ikon dan splash dari `assets/logo/png`
 
 **Selesai kalau:** notifikasi masuk saat aplikasi ditutup di HP Android sungguhan, juga di iPhone yang memasang versi web di layar utama, dan chat yang sama terlihat identik di semuanya.
 
@@ -592,7 +616,7 @@ Teks di atas Kunyit memakai warna Malam, bukan putih, supaya mudah dibaca. Tulis
 | `png/icon-play-store-512.png` | Cadangan, kalau nanti masuk Google Play |
 | `png/android-foreground-1024.png`, `png/android-monochrome-1024.png` | Ikon adaptif Android, dengan warna latar `#5A1846` |
 | `png/icon-web-192.png`, `png/icon-rounded-512.png` | Aplikasi web |
-| `png/splash-1024.png` | Layar pembuka |
+| `png/splash-1024.png`, `png/splash-dark-1024.png` | Layar pembuka di mode terang dan gelap |
 
 ## Lisensi
 

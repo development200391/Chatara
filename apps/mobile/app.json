@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Chatara",
+    "slug": "chatara",
+    "scheme": "chatara",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "icon": "../../assets/logo/png/icon-1024.png",
+    "userInterfaceStyle": "automatic",
+    "platforms": ["android"],
+    "android": {
+      "package": "id.chatara.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#5A1846",
+        "foregroundImage": "../../assets/logo/png/android-foreground-1024.png",
+        "monochromeImage": "../../assets/logo/png/android-monochrome-1024.png"
+      }
+    },
+    "plugins": [
+      "./plugins/withShortObjectPaths.js",
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "../../assets/logo/png/splash-1024.png",
+          "imageWidth": 140,
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "image": "../../assets/logo/png/splash-dark-1024.png",
+            "backgroundColor": "#1F0A1A"
+          }
+        }
+      ]
+    ]
+  }
+}
