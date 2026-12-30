@@ -15,6 +15,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://chatara:chatara_lokal@127.0.0.1:5433/chatara
       REDIS_URL: redis://127.0.0.1:6380
+      JWT_SECRET: hanya-untuk-komputer-lokal-bukan-produksi
 
     steps:
       - uses: actions/checkout@v7

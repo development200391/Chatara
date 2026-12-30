@@ -1,6 +1,8 @@
 import type { Health, ServiceStatus } from "@chatara/shared";
 import Fastify, { type FastifyServerOptions } from "fastify";
 import packageJson from "../package.json" with { type: "json" };
+import { type AuthOptions, authRoutes } from "./auth/routes.ts";
+import { handleError } from "./errors.ts";
 
 export interface HealthChecks {
   database: () => Promise<unknown>;
@@ -9,6 +11,8 @@ export interface HealthChecks {
 
 interface AppOptions {
   checks: HealthChecks;
+  /** Tanpa ini, hanya /health yang tersedia. */
+  auth?: AuthOptions;
   logger?: FastifyServerOptions["logger"];
 }
 
@@ -21,8 +25,9 @@ async function statusOf(check: () => Promise<unknown>): Promise<ServiceStatus> {
   }
 }
 
-export function buildApp({ checks, logger = false }: AppOptions) {
+export function buildApp({ checks, auth, logger = false }: AppOptions) {
   const app = Fastify({ logger });
+  app.setErrorHandler(handleError);
 
   app.get("/health", { logLevel: "warn" }, async (_request, reply) => {
     const [database, redis] = await Promise.all([
@@ -39,6 +44,8 @@ export function buildApp({ checks, logger = false }: AppOptions) {
     };
     return reply.code(healthy ? 200 : 503).send(body);
   });
+
+  if (auth) app.register(authRoutes, { ...auth, prefix: "/v1/auth" });
 
   return app;
 }

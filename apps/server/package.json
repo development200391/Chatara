@@ -13,9 +13,11 @@
   },
   "dependencies": {
     "@chatara/shared": "workspace:*",
+    "@fastify/cookie": "^11.1.6",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "ioredis": "^6.2.0",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   },

@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 0, hampir selesai.** Kerangka projek sudah jalan: server, web, dan database saling terhubung. Fitur chat belum ada, dimulai di [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
+> **Status: Tahap 1, sedang dikerjakan.** Login dengan kode OTP sudah ada di server. Halaman login dan fitur chat belum ada, lihat [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
 
 ## Daftar isi
 
@@ -383,7 +383,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | Tahap | Isi | Status |
 |---|---|---|
 | 0 | Persiapan | Sedang dikerjakan |
-| 1 | Login dan chat 1-on-1 di web | Belum |
+| 1 | Login dan chat 1-on-1 di web | Sedang dikerjakan |
 | 2 | Aplikasi Android dan notifikasi | Belum |
 | 3 | Grup, media, dan status pesan | Belum |
 | 4 | Aplikasi desktop | Belum |
@@ -411,8 +411,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 ### Tahap 1: Login dan chat 1-on-1 di web
 
 **Login dan profil**
-- [ ] Tabel `users` dan `devices`
-- [ ] Minta dan verifikasi OTP, lengkap dengan pembatas percobaan
+- [x] Tabel `users` dan `devices`
+- [x] Minta dan verifikasi OTP, lengkap dengan pembatas percobaan
 - [ ] Token akses dan token refresh
 - [ ] Halaman login dan isi profil
 - [ ] Daftar perangkat dan tombol keluarkan perangkat

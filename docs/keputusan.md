@@ -2,6 +2,14 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Login dengan OTP
+
+- **Kode OTP disimpan sebagai HMAC memakai `JWT_SECRET`, bukan hash biasa.** Kode 6 angka hanya punya sejuta kemungkinan, jadi hash biasa bisa ditebak dalam sekejap kalau isi Redis bocor.
+- **Pengecekan kode dan pembatas permintaan memakai skrip Lua di Redis.** Setiap skrip jalan utuh tanpa disela, jadi banyak tebakan yang datang bersamaan tetap terhitung semua.
+- **Batas permintaan kode:** 1 kali per 60 detik dan 5 kali per jam untuk satu nomor, 30 kali per jam untuk satu IP. Batas IP dibuat longgar karena banyak pengguna data seluler berbagi satu IP.
+- **ID pengguna dan perangkat dibuat PostgreSQL** lewat `uuidv7()`, bawaan sejak versi 18. ID pesan tetap dibuat di perangkat pengirim.
+- **Di belakang proxy, `trustProxy` di Fastify harus diatur.** Tanpa itu semua pengguna terlihat datang dari satu IP dan berbagi batas yang sama.
+
 ## 30 Desember 2026: Drizzle, bukan Prisma
 
 Rancangan awal memakai Prisma. Diganti sebelum ada kode yang memakainya, karena:
