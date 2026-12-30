@@ -1,4 +1,4 @@
-import { type ChatClient, createChatClient } from "@chatara/client-core";
+import { type ChatClient, createChatClient, type LocalStore } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useEffect, useState } from "react";
 import { AccountPage } from "./AccountPage.tsx";
@@ -7,7 +7,7 @@ import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
 import { useRoute } from "./route.ts";
-import { openStore, type WebStore } from "./store.ts";
+import { openStore } from "./store.ts";
 
 interface ChatAppProps {
   user: User;
@@ -47,7 +47,7 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
 }
 
 function useChat(userId: string) {
-  const [chat, setChat] = useState<{ client: ChatClient; store: WebStore }>();
+  const [chat, setChat] = useState<{ client: ChatClient; store: LocalStore }>();
   const [online, setOnline] = useState(false);
 
   useEffect(() => {

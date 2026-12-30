@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { ChatProvider } from "../chat/ChatProvider.tsx";
 import { SessionProvider, useSession } from "../session.tsx";
 import { fontFamily, useTheme } from "../theme.ts";
 
@@ -10,7 +11,9 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   return (
     <SessionProvider>
-      <Screens />
+      <ChatProvider>
+        <Screens />
+      </ChatProvider>
       <StatusBar style="auto" />
     </SessionProvider>
   );
@@ -38,7 +41,10 @@ function Screens() {
       }}
     >
       <Stack.Protected guard={Boolean(user?.name)}>
-        <Stack.Screen name="index" options={{ title: "Akun" }} />
+        <Stack.Screen name="index" options={{ title: "Chat" }} />
+        <Stack.Screen name="chat/[id]" options={{ title: "" }} />
+        <Stack.Screen name="new" options={{ title: "Chat baru" }} />
+        <Stack.Screen name="account" options={{ title: "Akun" }} />
         <Stack.Screen name="profile" options={{ title: "Ubah profil" }} />
         <Stack.Screen name="devices" options={{ title: "Perangkat yang masuk" }} />
       </Stack.Protected>

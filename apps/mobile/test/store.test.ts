@@ -1,0 +1,201 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  A,
+  B,
+  boundsOf,
+  conversation,
+  message,
+  page,
+  pending,
+  testStore,
+} from "../../../packages/client-core/test/storeContract.ts";
+import { createSqliteStore, type Database } from "../src/chat/store.ts";
+import { nodeDatabase } from "./nodeDatabase.ts";
+
+const opened: Database[] = [];
+const folders: string[] = [];
+
+function open(path?: string) {
+  const db = nodeDatabase(path);
+  opened.push(db);
+  return db;
+}
+
+function close(db: Database) {
+  opened.splice(opened.indexOf(db), 1);
+  db.closeSync();
+}
+
+function tempFile() {
+  const folder = mkdtempSync(join(tmpdir(), "chatara-"));
+  folders.push(folder);
+  return join(folder, "chat.db");
+}
+
+afterEach(() => {
+  for (const db of opened.splice(0)) db.closeSync();
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+testStore(() => createSqliteStore(open()));
+
+const version = (db: Database) =>
+  db.getAllSync<{ user_version: number }>("PRAGMA user_version", [])[0]?.user_version;
+
+describe("berkas database", () => {
+  test("data tetap ada setelah ditutup dan dibuka lagi", async () => {
+    const path = tempFile();
+    const first = open(path);
+    const before = createSqliteStore(first);
+    await before.saveConversations([conversation()]);
+    await before.receive(message(1));
+    await before.addPending(pending("p1"));
+    const list = await before.listMessages(A, 10);
+    close(first);
+
+    const after = createSqliteStore(open(path));
+    expect(await after.listMessages(A, 10)).toEqual(list);
+    expect(await boundsOf(after)).toEqual([1, 1, 1, false]);
+  });
+
+  test("membuka dua kali tidak mengulang migrasi", async () => {
+    const path = tempFile();
+    const first = open(path);
+    createSqliteStore(first);
+    expect(version(first)).toBe(1);
+    close(first);
+
+    const second = open(path);
+    const exec = vi.spyOn(second, "execSync");
+    createSqliteStore(second);
+    expect(exec.mock.calls).toEqual([["PRAGMA journal_mode = WAL"]]);
+    expect(version(second)).toBe(1);
+  });
+
+  test("migrasi yang gagal tidak menyisakan tabel", () => {
+    const db = open();
+    const failing: Database = {
+      ...db,
+      execSync(source) {
+        if (source.startsWith("PRAGMA user_version =")) throw new Error("disk penuh");
+        db.execSync(source);
+      },
+    };
+    expect(() => createSqliteStore(failing)).toThrow("disk penuh");
+    expect(version(db)).toBe(0);
+    expect(db.getAllSync("SELECT name FROM sqlite_master", [])).toEqual([]);
+  });
+});
+
+test("subscribe dipanggil setelah setiap perubahan, sampai berhenti", async () => {
+  const store = createSqliteStore(open());
+  const listener = vi.fn();
+  const unsubscribe = store.subscribe(listener);
+  const changes = [
+    () => store.saveConversations([conversation(A, 3)]),
+    () => store.saveNewer(A, page([2, 3], true)),
+    () => store.saveOlder(A, page([1])),
+    () => store.receive(message(4)),
+    () => store.addPending(pending("p1")),
+    () => store.setStatus("p1", "failed"),
+  ];
+  for (const [index, change] of changes.entries()) {
+    await change();
+    expect(listener).toHaveBeenCalledTimes(index + 1);
+  }
+
+  // Yang ditolak atau sudah ada tidak mengubah apa pun.
+  await store.receive(message(9));
+  await store.saveOlder(A, page([1]));
+  await expect(store.addPending(pending("p1"))).rejects.toThrow();
+  expect(listener).toHaveBeenCalledTimes(changes.length);
+
+  unsubscribe();
+  await store.addPending(pending("p2"));
+  expect(listener).toHaveBeenCalledTimes(changes.length);
+});
+
+describe("kesalahan di tengah transaksi", () => {
+  // `payload` NOT NULL, jadi pesan ini gagal disimpan.
+  const broken = (seq: number) => ({ ...message(seq), payload: null as unknown as string });
+
+  test("halaman pesan tidak tersimpan sebagian", async () => {
+    const store = createSqliteStore(open());
+    await store.saveConversations([conversation(A, 3)]);
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    const half = { messages: [message(1), broken(2)], hasMore: false };
+    await expect(store.saveNewer(A, half)).rejects.toThrow("NOT NULL");
+    expect(await store.listMessages(A, 10)).toEqual([]);
+    expect(await boundsOf(store)).toEqual([undefined, undefined, 3, false]);
+    expect(listener).not.toHaveBeenCalled();
+
+    // Transaksinya sudah ditutup, jadi perubahan berikutnya tetap bisa.
+    await store.saveNewer(A, page([1, 2, 3]));
+    expect(await boundsOf(store)).toEqual([1, 3, 3, false]);
+  });
+
+  test("pesan ikut batal kalau percakapannya gagal disimpan", async () => {
+    const db = open();
+    const store = createSqliteStore(db);
+    await store.saveConversations([conversation()]);
+    db.execSync(`CREATE TRIGGER gagal BEFORE INSERT ON conversations
+      BEGIN SELECT RAISE(ABORT, 'disk penuh'); END`);
+    await expect(store.receive(message(1))).rejects.toThrow("disk penuh");
+    expect(await store.listMessages(A, 10)).toEqual([]);
+  });
+
+  test("daftar percakapan tidak tersimpan sebagian", async () => {
+    const db = open();
+    const store = createSqliteStore(db);
+    db.execSync(`CREATE TRIGGER gagal BEFORE INSERT ON conversations WHEN NEW.id = '${B}'
+      BEGIN SELECT RAISE(ABORT, 'disk penuh'); END`);
+    const both = [conversation(), conversation(B)];
+    await expect(store.saveConversations(both)).rejects.toThrow("disk penuh");
+    expect(await store.listChats()).toEqual([]);
+  });
+});
+
+describe("indeks", () => {
+  /** Rencana SQLite untuk setiap SELECT ke tabel messages yang dijalankan `task`. */
+  async function plansOf(task: (store: ReturnType<typeof createSqliteStore>) => Promise<unknown>) {
+    const db = open();
+    const queries: [string, (string | number | null)[]][] = [];
+    const store = createSqliteStore({
+      ...db,
+      getAllSync<Row>(source: string, params: (string | number | null)[]) {
+        queries.push([source, params]);
+        return db.getAllSync<Row>(source, params);
+      },
+    });
+    await store.saveConversations([conversation()]);
+    queries.length = 0;
+    await task(store);
+    return queries
+      .filter(([source]) => source.includes("FROM messages"))
+      .map(([source, params]) => ({
+        source,
+        plan: db
+          .getAllSync<{ detail: string }>(`EXPLAIN QUERY PLAN ${source}`, params)
+          .map((row) => row.detail)
+          .join("\n"),
+      }));
+  }
+
+  test.each([
+    ["listMessages", "seq >= ?", (store) => store.listMessages(A, 10)],
+    ["pesan terakhir di listChats", "ORDER BY seq DESC", (store) => store.listChats()],
+  ] satisfies [string, string, Parameters<typeof plansOf>[0]][])(
+    "%s memakai messages_by_seq",
+    async (_name, part, task) => {
+      const found = (await plansOf(task)).filter(({ source }) => source.includes(part));
+      expect(found).toHaveLength(1);
+      expect(found[0]?.plan).toContain("INDEX messages_by_seq (conversationId=?");
+      expect(found[0]?.plan).not.toContain("SCAN messages");
+    },
+  );
+});

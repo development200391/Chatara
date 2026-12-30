@@ -454,9 +454,9 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 ### Tahap 2: Aplikasi Android dan notifikasi
 
 - [x] Buat `apps/mobile` dengan Expo dan development build (bukan Expo Go)
-- [ ] Pakai ulang `packages/client-core` dengan penyimpanan SQLite
+- [x] Pakai ulang `packages/client-core` dengan penyimpanan SQLite
 - [x] Layar login, profil, dan daftar perangkat
-- [ ] Layar daftar chat dan chat
+- [x] Layar daftar chat dan chat
 - [ ] Izin kontak, dan cari teman dari kontak
 - [ ] Notifikasi FCM untuk Android
 - [ ] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
@@ -557,7 +557,7 @@ Chatara tidak dipublikasikan di Google Play dan App Store. Cara memasangnya:
 
 | Jenis | Alat | Yang diuji |
 |---|---|---|
-| Unit | Vitest | Logika di `shared` dan `client-core`, penyimpanan di web |
+| Unit | Vitest | Logika di `shared` dan `client-core`, penyimpanan di web dan mobile |
 | Integrasi | Vitest + PostgreSQL di Docker | API, hak akses, dan nomor urut |
 | End-to-end web | Playwright | Dua browser saling chat |
 | End-to-end mobile | Maestro | Login, kirim pesan, buka notifikasi |

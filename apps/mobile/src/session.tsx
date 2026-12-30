@@ -11,10 +11,16 @@ import {
 import { api } from "./api.ts";
 import { savedUser } from "./storage.ts";
 
-interface Session {
+interface SessionState {
   /** `undefined` selama masih dicek, `null` kalau belum login. */
   user: User | null | undefined;
-  setUser: (user: User | null) => void;
+  /** Yang baru saja keluar, supaya datanya di HP ini dihapus. */
+  signedOutId?: string | undefined;
+}
+
+interface Session extends SessionState {
+  setUser: (user: User) => void;
+  signOut: () => void;
 }
 
 const SessionContext = createContext<Session | undefined>(undefined);
@@ -25,30 +31,39 @@ export function useSession(): Session {
   return session;
 }
 
-export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setCurrent] = useState<User | null>();
+// Kalau gagal disimpan, aplikasi tetap jalan. Hanya tidak bisa dibuka saat offline.
+const remember = (user: User | null) => savedUser.write(user).catch(() => {});
 
-  const setUser = useCallback((next: User | null) => {
-    setCurrent(next);
-    // Kalau gagal disimpan, aplikasi tetap jalan. Hanya tidak bisa dibuka saat offline.
-    savedUser.write(next).catch(() => {});
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<SessionState>({ user: undefined });
+
+  const setUser = useCallback((user: User) => {
+    setState({ user });
+    remember(user);
+  }, []);
+
+  const signOut = useCallback(() => {
+    setState(({ user, signedOutId }) => ({ user: null, signedOutId: user?.id ?? signedOutId }));
+    remember(null);
   }, []);
 
   useEffect(() => {
     async function restore() {
       const saved = await savedUser.read();
-      if (saved) setCurrent(saved);
+      if (saved) setState({ user: saved });
       try {
-        setUser(await api.restoreSession());
+        const user = await api.restoreSession();
+        if (user) setUser(user);
+        else signOut();
       } catch {
         // Sedang offline. Yang sudah pernah masuk tetap bisa membuka aplikasinya.
-        if (!saved) setCurrent(null);
+        if (!saved) setState({ user: null });
       }
     }
-    api.onSessionEnd(() => setUser(null));
+    api.onSessionEnd(signOut);
     restore();
-  }, [setUser]);
+  }, [setUser, signOut]);
 
-  const session = useMemo(() => ({ user, setUser }), [user, setUser]);
+  const session = useMemo(() => ({ ...state, setUser, signOut }), [state, setUser, signOut]);
   return <SessionContext value={session}>{children}</SessionContext>;
 }

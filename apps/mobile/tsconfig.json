@@ -1,4 +1,7 @@
 {
   "extends": ["../../tsconfig.base.json", "expo/tsconfig.base"],
-  "include": ["src"]
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "test"]
 }

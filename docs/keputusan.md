@@ -2,6 +2,12 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Chat di aplikasi Android
+
+- **Aturan sinkron ditulis sekali** di `packages/client-core/src/rules.ts`. IndexedDB dan SQLite hanya menyimpan hasilnya, dan keduanya diuji dengan kumpulan tes yang sama.
+- **Perintah SQLite dijalankan langsung (sync).** Dengan cara async, perintah lain bisa menyelinap ke tengah transaksi. Yang dibaca hanya puluhan pesan, jadi tampilannya tidak tersendat.
+- **Satu database per akun, dihapus saat keluar.** Pengguna diperingatkan dulu kalau masih ada pesan yang belum terkirim.
+
 ## 30 Desember 2026: Login di aplikasi Android
 
 - **Kode untuk menghubungi server dipakai bersama** lewat `createApi` di `packages/client-core`. Bedanya hanya tempat token refresh: cookie di web, SecureStore di Android.

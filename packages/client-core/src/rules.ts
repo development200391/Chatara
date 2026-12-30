@@ -1,0 +1,88 @@
+import type { Conversation, Message, MessagePage } from "@chatara/shared";
+import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
+
+// Aturan sinkron yang sama untuk IndexedDB dan SQLite. Isinya hanya perhitungan,
+// jadi penyimpanannya tinggal menjalankan hasilnya di dalam satu transaksi.
+
+/** Harus disimpan utuh atau tidak sama sekali. */
+export interface Change {
+  conversation: LocalConversation;
+  messages: LocalMessage[];
+}
+
+const asSent = (message: Message): LocalMessage => ({ ...message, status: "sent" });
+
+export function mergeConversation(
+  known: LocalConversation | undefined,
+  conversation: Conversation,
+): LocalConversation {
+  return {
+    ...(known ?? { hasOlder: false, ...(conversation.lastSeq === 0 && { syncedSeq: 0 }) }),
+    ...conversation,
+    lastSeq: Math.max(conversation.lastSeq, known?.lastSeq ?? 0),
+  };
+}
+
+/** `undefined` kalau ada pesan sebelumnya yang belum diterima. */
+export function receiveMessage(
+  known: LocalConversation | undefined,
+  message: Message,
+): Change | undefined {
+  if (known?.syncedSeq === undefined || message.seq > known.syncedSeq + 1) return undefined;
+  return {
+    conversation: {
+      ...known,
+      firstSeq: known.firstSeq ?? message.seq,
+      syncedSeq: Math.max(known.syncedSeq, message.seq),
+      lastSeq: Math.max(known.lastSeq, message.seq),
+    },
+    messages: [asSent(message)],
+  };
+}
+
+export function addNewerPage(known: LocalConversation | undefined, page: MessagePage): Change {
+  if (!known) throw new Error("Percakapan belum dikenal");
+  const first = page.messages[0]?.seq;
+  const last = page.messages.at(-1)?.seq ?? 0;
+  if (known.syncedSeq !== undefined && first !== undefined && first > known.syncedSeq + 1) {
+    throw new Error("Ada pesan yang terlewat");
+  }
+  return {
+    conversation: {
+      ...known,
+      firstSeq: known.firstSeq ?? first,
+      syncedSeq: Math.max(known.syncedSeq ?? 0, last),
+      lastSeq: Math.max(known.lastSeq, last),
+      hasOlder: known.syncedSeq === undefined ? page.hasMore : known.hasOlder,
+    },
+    messages: page.messages.map(asSent),
+  };
+}
+
+/** `undefined` kalau halamannya sudah ada, contohnya sudah diambil tab lain. */
+export function addOlderPage(
+  known: LocalConversation | undefined,
+  page: MessagePage,
+): Change | undefined {
+  const first = page.messages[0]?.seq ?? 0;
+  if (known?.firstSeq === undefined || first >= known.firstSeq) return undefined;
+  return {
+    conversation: {
+      ...known,
+      hasOlder: page.hasMore,
+      ...(first > 0 && { firstSeq: first }),
+    },
+    messages: page.messages.map(asSent),
+  };
+}
+
+/** Pesan terakhir di daftar chat. Yang belum terkirim dipilih kalau ditulis belakangan. */
+export function latestOf(sent: LocalMessage | undefined, unsent: LocalMessage | undefined) {
+  if (!sent || !unsent) return sent ?? unsent;
+  return unsent.createdAt >= sent.createdAt ? unsent : sent;
+}
+
+export function newestFirst(chats: Chat[]): Chat[] {
+  const timeOf = (chat: Chat) => chat.last?.createdAt ?? "";
+  return [...chats].sort((a, b) => timeOf(b).localeCompare(timeOf(a)));
+}

@@ -1,24 +1,15 @@
-import { type LocalMessage, unpackText } from "@chatara/client-core";
+import { formatShort, type LocalStore, previewOf, titleOf } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
-import { formatShort } from "./dates.ts";
+import { Avatar } from "./Avatar.tsx";
 import { Logo } from "./Page.tsx";
-import { Avatar, titleOf } from "./people.tsx";
 import { paths } from "./route.ts";
-import type { WebStore } from "./store.ts";
 
 interface ChatListProps {
-  store: WebStore;
+  store: LocalStore;
   user: User;
   selectedId: string | undefined;
   online: boolean;
-}
-
-function preview(message: LocalMessage | undefined, ownId: string) {
-  if (!message) return "Belum ada pesan";
-  if (message.status === "failed") return "Gagal terkirim";
-  const text = unpackText(message.payload) ?? "Pesan";
-  return message.senderId === ownId ? `Kamu: ${text}` : text;
 }
 
 export function ChatList({ store, user, selectedId, online }: ChatListProps) {
@@ -49,7 +40,7 @@ export function ChatList({ store, user, selectedId, online }: ChatListProps) {
                 <Avatar name={title} />
                 <span className="summary">
                   <strong>{title}</strong>
-                  <small>{preview(last, user.id)}</small>
+                  <small>{previewOf(last, user.id)}</small>
                 </span>
                 {last && <time dateTime={last.createdAt}>{formatShort(last.createdAt)}</time>}
               </a>

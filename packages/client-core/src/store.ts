@@ -52,3 +52,20 @@ export interface ChatStore {
   /** Tidak mengubah pesan yang sudah terkirim. */
   setStatus(id: string, status: "pending" | "failed"): Promise<void>;
 }
+
+export interface Chat {
+  conversation: LocalConversation;
+  /** Pesan terbaru di perangkat ini, termasuk yang belum terkirim. */
+  last: LocalMessage | undefined;
+}
+
+/** Yang dibaca tampilan dari penyimpanan di perangkat. */
+export interface LocalStore extends ChatStore {
+  /** Semua percakapan, yang terbaru di atas. */
+  listChats(): Promise<Chat[]>;
+  /** Pesan terbaru sebanyak `limit`, lalu yang belum terkirim. Urut dari yang paling lama. */
+  listMessages(conversationId: string, limit: number): Promise<LocalMessage[]>;
+  /** Pesan yang akan hilang kalau penyimpanannya dihapus, termasuk yang gagal terkirim. */
+  countUnsent(): Promise<number>;
+  close(): void;
+}

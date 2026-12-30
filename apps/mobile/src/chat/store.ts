@@ -1,0 +1,209 @@
+import {
+  addNewerPage,
+  addOlderPage,
+  type Change,
+  type LocalConversation,
+  type LocalMessage,
+  type LocalStore,
+  latestOf,
+  mergeConversation,
+  newestFirst,
+  receiveMessage,
+} from "@chatara/client-core";
+
+type Value = string | number | null;
+
+/** Bagian dari `expo-sqlite` yang dipakai di sini. Di tes digantikan SQLite milik Node. */
+export interface Database {
+  execSync(source: string): void;
+  runSync(source: string, params: Value[]): unknown;
+  getAllSync<Row>(source: string, params: Value[]): Row[];
+  withTransactionSync(task: () => void): void;
+  closeSync(): void;
+}
+
+export interface SqliteStore extends LocalStore {
+  /** Dipanggil setiap ada yang berubah. Hasilnya fungsi untuk berhenti. */
+  subscribe(callback: () => void): () => void;
+}
+
+interface MessageRow extends Omit<LocalMessage, "seq"> {
+  seq: number | null;
+}
+
+/** Yang baru ditambahkan di akhir, dan yang sudah ada tidak boleh diubah. */
+const migrations = [
+  `CREATE TABLE conversations (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+   CREATE TABLE messages (
+     id TEXT PRIMARY KEY,
+     conversationId TEXT NOT NULL,
+     seq INTEGER,
+     senderId TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     enc INTEGER NOT NULL,
+     payload TEXT NOT NULL,
+     createdAt TEXT NOT NULL,
+     status TEXT NOT NULL
+   );
+   CREATE INDEX messages_by_seq ON messages (conversationId, seq);
+   CREATE INDEX messages_unsent ON messages (id) WHERE status <> 'sent';`,
+];
+
+function migrate(db: Database) {
+  db.execSync("PRAGMA journal_mode = WAL");
+  const version = db.getAllSync<{ user_version: number }>("PRAGMA user_version", [])[0];
+  const pending = migrations.slice(version?.user_version ?? 0);
+  if (pending.length === 0) return;
+  db.withTransactionSync(() => {
+    for (const migration of pending) db.execSync(migration);
+    db.execSync(`PRAGMA user_version = ${migrations.length}`);
+  });
+}
+
+const toMessage = ({ seq, ...message }: MessageRow): LocalMessage =>
+  seq === null ? message : { ...message, seq };
+
+/**
+ * Penyimpanan chat di SQLite. Semua perintahnya langsung (sync), jadi satu transaksi
+ * tidak pernah tercampur perintah lain. Datanya sedikit, jadi tampilan tidak tersendat.
+ */
+export function createSqliteStore(db: Database): SqliteStore {
+  migrate(db);
+
+  const listeners = new Set<() => void>();
+  /** Menjalankan perubahan dalam satu transaksi, lalu memberi tahu tampilan. */
+  function write(task: () => void) {
+    db.withTransactionSync(task);
+    for (const listener of listeners) listener();
+  }
+
+  function findConversation(id: string): LocalConversation | undefined {
+    const [row] = db.getAllSync<{ data: string }>("SELECT data FROM conversations WHERE id = ?", [
+      id,
+    ]);
+    return row && JSON.parse(row.data);
+  }
+
+  function putConversation(conversation: LocalConversation) {
+    db.runSync("INSERT OR REPLACE INTO conversations (id, data) VALUES (?, ?)", [
+      conversation.id,
+      JSON.stringify(conversation),
+    ]);
+  }
+
+  function insertMessage(message: LocalMessage, orReplace = "") {
+    const { id, conversationId, seq = null, senderId, kind, enc, payload } = message;
+    db.runSync(
+      `INSERT ${orReplace} INTO messages
+         (id, conversationId, seq, senderId, kind, enc, payload, createdAt, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, conversationId, seq, senderId, kind, enc, payload, message.createdAt, message.status],
+    );
+  }
+
+  function save(change: Change) {
+    write(() => {
+      for (const message of change.messages) insertMessage(message, "OR REPLACE");
+      putConversation(change.conversation);
+    });
+  }
+
+  const listMessages = (condition: string, params: Value[]) =>
+    db.getAllSync<MessageRow>(`SELECT * FROM messages WHERE ${condition}`, params).map(toMessage);
+
+  return {
+    async saveConversations(conversations) {
+      write(() => {
+        for (const conversation of conversations) {
+          putConversation(mergeConversation(findConversation(conversation.id), conversation));
+        }
+      });
+    },
+
+    async getConversation(id) {
+      return findConversation(id);
+    },
+
+    async receive(message) {
+      const change = receiveMessage(findConversation(message.conversationId), message);
+      if (change) save(change);
+      return change !== undefined;
+    },
+
+    async saveNewer(conversationId, page) {
+      save(addNewerPage(findConversation(conversationId), page));
+    },
+
+    async saveOlder(conversationId, page) {
+      const change = addOlderPage(findConversation(conversationId), page);
+      if (change) save(change);
+    },
+
+    async addPending(message) {
+      write(() => insertMessage(message));
+    },
+
+    async listPending() {
+      return listMessages("status = 'pending' ORDER BY id", []);
+    },
+
+    async setStatus(id, status) {
+      write(() => {
+        db.runSync("UPDATE messages SET status = ? WHERE id = ? AND status <> 'sent'", [
+          status,
+          id,
+        ]);
+      });
+    },
+
+    async countUnsent() {
+      return listMessages("status <> 'sent'", []).length;
+    },
+
+    async listChats() {
+      const conversations = db
+        .getAllSync<{ data: string }>("SELECT data FROM conversations", [])
+        .map((row): LocalConversation => JSON.parse(row.data));
+      const byConversation = (messages: LocalMessage[]) =>
+        new Map(messages.map((message) => [message.conversationId, message]));
+      const sent = byConversation(
+        listMessages(
+          `id IN (SELECT (
+             SELECT id FROM messages
+             WHERE conversationId = conversations.id AND seq IS NOT NULL
+             ORDER BY seq DESC LIMIT 1
+           ) FROM conversations)`,
+          [],
+        ),
+      );
+      // Map menyimpan yang terakhir, jadi yang tersisa adalah yang paling baru ditulis.
+      const unsent = byConversation(listMessages("status <> 'sent' ORDER BY id", []));
+      return newestFirst(
+        conversations.map((conversation) => ({
+          conversation,
+          last: latestOf(sent.get(conversation.id), unsent.get(conversation.id)),
+        })),
+      );
+    },
+
+    async listMessages(conversationId, limit) {
+      const firstSeq = findConversation(conversationId)?.firstSeq ?? 0;
+      const sent = listMessages("conversationId = ? AND seq >= ? ORDER BY seq DESC LIMIT ?", [
+        conversationId,
+        firstSeq,
+        limit,
+      ]);
+      const unsent = listMessages("conversationId = ? AND status <> 'sent' ORDER BY id", [
+        conversationId,
+      ]);
+      return [...sent.reverse(), ...unsent];
+    },
+
+    close: () => db.closeSync(),
+
+    subscribe(callback) {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+  };
+}

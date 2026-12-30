@@ -1,0 +1,77 @@
+import { formatPhone, type User } from "@chatara/shared";
+import { describe, expect, test } from "vitest";
+import { initialOf, previewOf, titleOf } from "../src/labels.ts";
+import { packText } from "../src/text.ts";
+import { conversation, pending, USER } from "./storeContract.ts";
+
+const user = (id: string, name: string | null): User => ({
+  id,
+  phone: "+6281234567890",
+  name,
+  about: null,
+  avatarKey: null,
+});
+
+describe("titleOf", () => {
+  const withMembers = (...members: User[]) => ({
+    ...conversation(),
+    members,
+    hasOlder: false,
+  });
+
+  test("nama lawan bicara", () => {
+    const chat = withMembers(user(USER, "Ani"), user("budi", "Budi"));
+    expect(titleOf(chat, USER)).toBe("Budi");
+  });
+
+  test("tanpa nama memakai nomor", () => {
+    const chat = withMembers(user(USER, "Ani"), user("budi", null));
+    expect(titleOf(chat, USER)).toBe(formatPhone("+6281234567890"));
+  });
+
+  test("tanpa lawan bicara", () => {
+    expect(titleOf(withMembers(user(USER, "Ani")), USER)).toBe("Chat");
+  });
+
+  test("judul grup", () => {
+    const chat = withMembers(user(USER, "Ani"), user("budi", "Budi"));
+    expect(titleOf({ ...chat, type: "group", title: "Keluarga" }, USER)).toBe("Keluarga");
+  });
+});
+
+test.each([
+  ["budi", "B"],
+  ["🌸 ani", "A"],
+  ["élan", "É"],
+  ["+62 812-3456", "#"],
+  ["🌸", "#"],
+  ["", "#"],
+])("initialOf(%j) = %s", (name, initial) => {
+  expect(initialOf(name)).toBe(initial);
+});
+
+describe("previewOf", () => {
+  const from = (senderId: string, payload = packText("Halo")) => ({
+    ...pending("p1"),
+    senderId,
+    payload,
+  });
+
+  test("belum ada pesan", () => {
+    expect(previewOf(undefined, USER)).toBe("Belum ada pesan");
+  });
+
+  test("gagal terkirim", () => {
+    expect(previewOf({ ...from(USER), status: "failed" }, USER)).toBe("Gagal terkirim");
+  });
+
+  test("pesan sendiri diawali Kamu", () => {
+    expect(previewOf(from(USER), USER)).toBe("Kamu: Halo");
+    expect(previewOf(from("budi"), USER)).toBe("Halo");
+  });
+
+  test("isi tidak dikenal", () => {
+    expect(previewOf(from("budi", "bukan JSON"), USER)).toBe("Pesan");
+    expect(previewOf(from(USER, '{"foto":1}'), USER)).toBe("Kamu: Pesan");
+  });
+});

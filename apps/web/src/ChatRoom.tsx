@@ -1,19 +1,28 @@
-import { type ChatClient, type LocalMessage, TEXT_MAX, unpackText } from "@chatara/client-core";
+import {
+  type ChatClient,
+  formatDay,
+  formatTime,
+  type LocalMessage,
+  type LocalStore,
+  partnerOf,
+  readRoom,
+  TEXT_MAX,
+  titleOf,
+  unpackText,
+} from "@chatara/client-core";
 import { formatPhone, type User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import { formatDay, formatTime } from "./dates.ts";
+import { Avatar } from "./Avatar.tsx";
 import { focusOnMount } from "./Field.tsx";
-import { Avatar, partnerOf, titleOf } from "./people.tsx";
 import { paths } from "./route.ts";
-import type { WebStore } from "./store.ts";
 
 const PAGE_SIZE = 50;
 
 interface ChatRoomProps {
   id: string;
   client: ChatClient;
-  store: WebStore;
+  store: LocalStore;
   user: User;
 }
 
@@ -21,23 +30,19 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // `null` kalau percakapannya tidak ada di perangkat ini.
-  const conversation = useLiveQuery(
-    async () => (await store.getConversation(id)) ?? null,
-    [store, id],
-  );
-  // `limit` ikut disimpan, karena hasil yang lama masih dipakai selama yang baru diambil.
-  const shown = useLiveQuery(
-    async () => ({ limit, messages: await store.listMessages(id, limit) }),
-    [store, id, limit],
-  );
+  // Hasil yang lama masih dipakai selama yang baru diambil, jadi batasnya dibaca dari hasilnya.
+  const room = useLiveQuery(() => readRoom(store, id, limit), [store, id, limit]);
+  const { limit: shownLimit = limit, hasMoreHere = false } = room ?? {};
 
   const loadOlder = useCallback(async () => {
-    await client.loadOlder(id);
-    setLimit((value) => value + PAGE_SIZE);
-  }, [client, id]);
+    // Yang sudah ada di perangkat ini tidak perlu jaringan.
+    if (!hasMoreHere) await client.loadOlder(id);
+    setLimit(shownLimit + PAGE_SIZE);
+  }, [client, id, hasMoreHere, shownLimit]);
 
-  if (conversation === null) {
+  if (!room) return null;
+  const { conversation, messages } = room;
+  if (!conversation) {
     return (
       <div className="empty">
         <p>Chat ini belum ada di perangkat ini.</p>
@@ -47,9 +52,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
       </div>
     );
   }
-  if (!conversation || !shown) return null;
 
-  const { messages } = shown;
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
   const sentCount = messages.filter((message) => message.status === "sent").length;
@@ -69,7 +72,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
 
       <div className="scroller" ref={scroller}>
         <div className="messages" role="log">
-          {(conversation.hasOlder || sentCount === shown.limit) && (
+          {(conversation.hasOlder || hasMoreHere) && (
             <OlderButton key={sentCount} onLoad={loadOlder} />
           )}
           {messages.map((message, index) => {
