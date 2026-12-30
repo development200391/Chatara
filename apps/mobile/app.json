@@ -10,6 +10,7 @@
     "platforms": ["android"],
     "android": {
       "package": "id.chatara.app",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#5A1846",
         "foregroundImage": "../../assets/logo/png/android-foreground-1024.png",
@@ -18,7 +19,34 @@
     },
     "plugins": [
       "./plugins/withShortObjectPaths.js",
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Plus Jakarta Sans",
+                "fontDefinitions": [
+                  {
+                    "path": "../../node_modules/@expo-google-fonts/plus-jakarta-sans/400Regular/PlusJakartaSans_400Regular.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "../../node_modules/@expo-google-fonts/plus-jakarta-sans/600SemiBold/PlusJakartaSans_600SemiBold.ttf",
+                    "weight": 600
+                  },
+                  {
+                    "path": "../../node_modules/@expo-google-fonts/plus-jakarta-sans/700Bold/PlusJakartaSans_700Bold.ttf",
+                    "weight": 700
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
       "expo-router",
+      "expo-secure-store",
       "expo-status-bar",
       [
         "expo-splash-screen",

@@ -1,8 +1,8 @@
+import { useSecondsUntil, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, normalizePhone, type User } from "@chatara/shared";
-import { type SubmitEvent, useEffect, useState } from "react";
-import { requestOtp, verifyOtp } from "./api.ts";
+import { type SubmitEvent, useState } from "react";
+import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
-import { useSubmit } from "./useSubmit.ts";
 
 const PHONE_QUESTION = "Nomor HP kamu berapa?";
 const CODE_LENGTH = 6;
@@ -14,7 +14,7 @@ interface Sent {
 }
 
 async function sendCode(phone: string): Promise<Sent> {
-  const { resendIn } = await requestOtp(phone);
+  const { resendIn } = await api.requestOtp(phone);
   return { phone, resendAt: Date.now() + resendIn * 1000 };
 }
 
@@ -110,7 +110,7 @@ function CodeStep({ sent, onResent, onBack, onLogin }: CodeStepProps) {
     }
     submit(async () => {
       try {
-        onLogin(await verifyOtp(sent.phone, value));
+        onLogin(await api.verifyOtp(sent.phone, value));
       } catch (reason) {
         setCode("");
         throw reason;
@@ -168,19 +168,4 @@ function CodeStep({ sent, onResent, onBack, onLogin }: CodeStepProps) {
       </button>
     </form>
   );
-}
-
-function useSecondsUntil(time: number) {
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => {
-      setNow(Date.now());
-      if (Date.now() >= time) clearInterval(timer);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [time]);
-
-  return Math.max(0, Math.ceil((time - now) / 1000));
 }

@@ -175,7 +175,7 @@ Chatara/
 │   └── desktop/         Pembungkus Electron untuk versi web, dibuat di Tahap 4
 ├── packages/
 │   ├── shared/          Tipe data dan skema Zod yang dipakai semua aplikasi
-│   └── client-core/     Antrean kirim, sinkronisasi, koneksi socket
+│   └── client-core/     Login, antrean kirim, sinkronisasi, koneksi socket
 ├── infra/
 │   └── docker-compose.yml   PostgreSQL dan Redis untuk komputer lokal
 ├── assets/logo/         Logo dan ikon aplikasi
@@ -187,7 +187,7 @@ Chatara/
 └── turbo.json           Urutan menjalankan tugas di semua aplikasi
 ```
 
-`packages/client-core` adalah bagian terpenting. Logika kirim dan sinkron ditulis sekali di sini, lalu dipakai mobile, web, dan desktop. Yang berbeda per platform hanya penyimpanan lokalnya.
+`packages/client-core` adalah bagian terpenting. Logika login, kirim, dan sinkron ditulis sekali di sini, lalu dipakai mobile, web, dan desktop. Yang berbeda per platform hanya penyimpanan lokalnya.
 
 ## Rancangan database
 
@@ -455,7 +455,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 - [x] Buat `apps/mobile` dengan Expo dan development build (bukan Expo Go)
 - [ ] Pakai ulang `packages/client-core` dengan penyimpanan SQLite
-- [ ] Layar login, daftar chat, chat, dan profil
+- [x] Layar login, profil, dan daftar perangkat
+- [ ] Layar daftar chat dan chat
 - [ ] Izin kontak, dan cari teman dari kontak
 - [ ] Notifikasi FCM untuk Android
 - [ ] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
@@ -617,6 +618,7 @@ Teks di atas Kunyit memakai warna Malam, bukan putih, supaya mudah dibaca. Tulis
 | `png/android-foreground-1024.png`, `png/android-monochrome-1024.png` | Ikon adaptif Android, dengan warna latar `#5A1846` |
 | `png/icon-web-192.png`, `png/icon-rounded-512.png` | Aplikasi web |
 | `png/splash-1024.png`, `png/splash-dark-1024.png` | Layar pembuka di mode terang dan gelap |
+| `png/logo-light-704.png`, `png/logo-dark-704.png` | Logo lengkap di aplikasi Android |
 
 ## Lisensi
 

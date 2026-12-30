@@ -9,12 +9,16 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@chatara/client-core": "workspace:*",
     "@chatara/shared": "workspace:*",
+    "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
     "expo": "~58.1.5",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.23",
+    "expo-font": "~58.0.12",
     "expo-linking": "~58.0.18",
     "expo-router": "~58.1.2",
+    "expo-secure-store": "~58.0.4",
     "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",

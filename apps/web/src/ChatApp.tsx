@@ -2,7 +2,7 @@ import { type ChatClient, createChatClient } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useEffect, useState } from "react";
 import { AccountPage } from "./AccountPage.tsx";
-import { chatApi } from "./api.ts";
+import { api } from "./api.ts";
 import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
@@ -52,7 +52,7 @@ function useChat(userId: string) {
 
   useEffect(() => {
     const store = openStore(userId);
-    const client = createChatClient({ userId, api: chatApi, store, onOnlineChange: setOnline });
+    const client = createChatClient({ userId, api: api.chat, store, onOnlineChange: setOnline });
     client.start();
     setChat({ client, store });
     return () => {

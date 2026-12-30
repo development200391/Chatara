@@ -15,5 +15,20 @@
   },
   "linter": {
     "enabled": true
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/mobile/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noReactNativeRawText": {
+              "level": "error",
+              "options": { "skip": ["Title", "Hint", "Bubble"] }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -1,32 +1,45 @@
-import { StyleSheet, Text, useColorScheme, View } from "react-native";
-import { useHealth } from "../useHealth.ts";
+import { useSubmit } from "@chatara/client-core/react";
+import { formatPhone } from "@chatara/shared";
+import { useRouter } from "expo-router";
+import { StyleSheet, View } from "react-native";
+import { api } from "../api.ts";
+import { useSession } from "../session.tsx";
+import { Bubble } from "../ui/Bubble.tsx";
+import { Button } from "../ui/Button.tsx";
+import { Screen } from "../ui/Screen.tsx";
+import { Hint, Title } from "../ui/Text.tsx";
 
-const answers = {
-  ok: "Terhubung ke server",
-  degraded: "Server jalan, tetapi database atau Redis belum menyala",
-  down: "Tidak bisa terhubung ke server",
-};
+export default function AccountScreen() {
+  const { user, setUser } = useSession();
+  const router = useRouter();
+  const { busy, error, submit } = useSubmit();
+  if (!user) return null;
 
-/** Sementara, sampai ada halaman login: memastikan aplikasi bisa menghubungi server. */
-export default function HomeScreen() {
-  const health = useHealth();
-  const dark = useColorScheme() === "dark";
-  const color = dark ? "#FFFFFF" : "#1F0A1A";
+  async function handleLogout() {
+    await api.logout();
+    setUser(null);
+  }
 
   return (
-    <View style={[styles.screen, { backgroundColor: dark ? "#1F0A1A" : "#FFFFFF" }]}>
-      <Text style={[styles.title, { color }]}>Chatara</Text>
-      {health !== undefined && (
-        <Text style={[styles.status, { color }]} accessibilityLiveRegion="polite">
-          {answers[health?.status ?? "down"]}
-        </Text>
-      )}
-    </View>
+    <Screen>
+      <Title>{user.name}</Title>
+      <View style={styles.row}>
+        <Bubble from="answer">{formatPhone(user.phone)}</Bubble>
+        {user.about && <Bubble from="answer">{user.about}</Bubble>}
+      </View>
+      {error && <Hint isError>{error}</Hint>}
+      <Button title="Ubah profil" onPress={() => router.push("/profile")} disabled={busy} />
+      <Button
+        kind="quiet"
+        title="Perangkat yang masuk"
+        onPress={() => router.push("/devices")}
+        disabled={busy}
+      />
+      <Button kind="quiet" title="Keluar" onPress={() => submit(handleLogout)} disabled={busy} />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 },
-  title: { fontSize: 32, fontWeight: "700" },
-  status: { fontSize: 16, textAlign: "center" },
+  row: { gap: 10, marginTop: 24, marginBottom: 20 },
 });

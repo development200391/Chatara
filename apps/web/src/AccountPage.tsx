@@ -1,11 +1,11 @@
+import { useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useState } from "react";
-import { logout } from "./api.ts";
+import { api } from "./api.ts";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
 import { paths } from "./route.ts";
 import { countUnsent } from "./store.ts";
-import { useSubmit } from "./useSubmit.ts";
 
 interface AccountPageProps {
   user: User;
@@ -35,7 +35,7 @@ export function AccountPage({ user, onChange, onLogout }: AccountPageProps) {
     const unsent = await countUnsent(user.id);
     const warning = `${unsent} pesan belum terkirim dan akan hilang. Tetap keluar?`;
     if (unsent > 0 && !confirm(warning)) return;
-    await logout();
+    await api.logout();
     onLogout();
   }
 

@@ -1,6 +1,7 @@
+import { messageOf } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useCallback, useEffect, useState } from "react";
-import { messageOf, onSessionEnd, restoreSession } from "./api.ts";
+import { api } from "./api.ts";
 import { ChatApp } from "./ChatApp.tsx";
 import { LoginPage } from "./LoginPage.tsx";
 import { Page } from "./Page.tsx";
@@ -30,7 +31,7 @@ function Session() {
 
   const restore = useCallback(() => {
     setError(undefined);
-    restoreSession().then(setUser, (reason) => setError(messageOf(reason)));
+    api.restoreSession().then(setUser, (reason) => setError(messageOf(reason)));
   }, []);
 
   const signOut = useCallback(() => {
@@ -40,7 +41,7 @@ function Session() {
   }, []);
 
   useEffect(() => {
-    onSessionEnd(signOut);
+    api.onSessionEnd(signOut);
     restore();
   }, [restore, signOut]);
 

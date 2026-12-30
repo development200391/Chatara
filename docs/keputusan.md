@@ -2,6 +2,13 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Login di aplikasi Android
+
+- **Kode untuk menghubungi server dipakai bersama** lewat `createApi` di `packages/client-core`. Bedanya hanya tempat token refresh: cookie di web, SecureStore di Android.
+- **Profil sendiri ikut disimpan di HP**, jadi aplikasi langsung terbuka walau sedang offline. Status loginnya dicek ke server di belakang layar.
+- **Permintaan yang tidak dijawab dalam 15 detik dianggap gagal.** React Native tidak punya batas waktu bawaan, jadi tanpa ini tombolnya bisa menunggu selamanya.
+- **Data aplikasi tidak ikut cadangan otomatis Google** (`allowBackup: false`), karena nanti isinya riwayat chat. Cadangan sendiri yang terenkripsi ada di Tahap 6.
+
 ## 30 Desember 2026: Build Android di Windows
 
 Windows membatasi panjang path 260 karakter, dan build C++ React Native mudah melewatinya. Dua pengaturan mengatasinya tanpa mengubah Windows:

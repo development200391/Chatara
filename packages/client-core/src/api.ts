@@ -1,0 +1,222 @@
+import {
+  type Conversation,
+  conversationListSchema,
+  conversationSchema,
+  type Device,
+  deviceListSchema,
+  type ErrorCode,
+  errorSchema,
+  loginResultSchema,
+  messagePageSchema,
+  type OtpSent,
+  otpSentSchema,
+  type Platform,
+  tokensSchema,
+  type UpdateProfile,
+  type User,
+  userSchema,
+} from "@chatara/shared";
+import type { ChatApi } from "./client.ts";
+
+const TIMEOUT_MS = 15_000;
+
+/** Kegagalan yang pesannya boleh langsung ditampilkan ke pengguna. */
+class ApiFailure extends Error {
+  readonly code: ErrorCode | "offline";
+
+  constructor(code: ErrorCode | "offline", message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export const messageOf = (error: unknown) =>
+  error instanceof ApiFailure ? error.message : "Terjadi kesalahan. Coba lagi.";
+
+const isUnauthorized = (error: unknown) =>
+  error instanceof ApiFailure && error.code === "unauthorized";
+
+const unauthorized = () =>
+  new ApiFailure("unauthorized", "Sesi sudah berakhir. Silakan masuk lagi.");
+
+const offline = () =>
+  new ApiFailure("offline", "Tidak bisa terhubung ke server. Cek internetmu, lalu coba lagi.");
+
+/** Tempat menyimpan token refresh di perangkat. */
+export interface TokenStorage {
+  read(): Promise<string | null>;
+  /** `null` berarti dihapus. */
+  write(token: string | null): Promise<void>;
+}
+
+interface ApiOptions {
+  /** Alamat server. Tanpa ini, dipakai alamat halaman web ini sendiri. */
+  url?: string;
+  device: { platform: Platform; name: string };
+  /** Tidak dipakai di web, karena tokennya ada di cookie httpOnly. */
+  refreshTokens?: TokenStorage;
+}
+
+/** Semua permintaan ke server, termasuk memperpanjang login. */
+export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
+  // Hanya di memori. Yang bertahan setelah aplikasi ditutup adalah token refresh.
+  let accessToken: string | undefined;
+  let refreshing: Promise<void> | undefined;
+  let sessionEnded = () => {};
+
+  async function send(method: string, path: string, body?: unknown): Promise<unknown> {
+    const headers = new Headers();
+    if (accessToken) headers.set("authorization", `Bearer ${accessToken}`);
+    if (body !== undefined) headers.set("content-type", "application/json");
+
+    // React Native tidak punya batas waktu sendiri, jadi sinyal jelek bisa menggantung selamanya.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    let ok: boolean;
+    let data: unknown;
+    try {
+      const { signal } = controller;
+      const init = { method, headers, body: JSON.stringify(body), signal };
+      const response = await fetch(`${url}/v1${path}`, init);
+      if (response.status === 204) return undefined;
+      ok = response.ok;
+      data = await response.json();
+    } catch {
+      // Termasuk jawaban yang bukan JSON, contohnya dari proxy karena servernya mati.
+      throw offline();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (ok) return data;
+
+    const failure = errorSchema.safeParse(data);
+    if (!failure.success) throw offline();
+    throw new ApiFailure(failure.data.error, failure.data.message);
+  }
+
+  /** Isi permintaan yang membawa token refresh. Di web kosong, karena cookie terkirim sendiri. */
+  async function refreshBody() {
+    const refreshToken = await refreshTokens?.read();
+    return refreshToken ? { refreshToken } : undefined;
+  }
+
+  async function refresh() {
+    const body = await refreshBody();
+    if (refreshTokens && !body) throw unauthorized();
+    const tokens = tokensSchema.parse(await send("POST", "/auth/refresh", body));
+    if (tokens.refreshToken) await refreshTokens?.write(tokens.refreshToken);
+    accessToken = tokens.accessToken;
+  }
+
+  async function forgetTokens() {
+    accessToken = undefined;
+    await refreshTokens?.write(null);
+  }
+
+  async function renewSession() {
+    // Permintaan yang bersamaan menunggu perpanjangan yang sama.
+    refreshing ??= refresh().finally(() => {
+      refreshing = undefined;
+    });
+    try {
+      await refreshing;
+    } catch (error) {
+      if (isUnauthorized(error)) {
+        await forgetTokens();
+        sessionEnded();
+      }
+      throw error;
+    }
+  }
+
+  /** Untuk alamat yang butuh login. Token akses yang habis diperbarui otomatis. */
+  async function sendAsUser(method: string, path: string, body?: unknown): Promise<unknown> {
+    if (accessToken) {
+      try {
+        return await send(method, path, body);
+      } catch (error) {
+        if (!isUnauthorized(error)) throw error;
+      }
+    }
+    await renewSession();
+    return send(method, path, body);
+  }
+
+  /** Permintaan yang dipakai `createChatClient` untuk mengirim dan menyinkronkan pesan. */
+  const chat: ChatApi = {
+    async accessToken(renew) {
+      if (renew || !accessToken) await renewSession();
+      if (!accessToken) throw offline();
+      return accessToken;
+    },
+    async listConversations() {
+      return conversationListSchema.parse(await sendAsUser("GET", "/conversations"));
+    },
+    async listMessages(conversationId, query) {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) params.set(name, String(value));
+      const path = `/conversations/${conversationId}/messages?${params}`;
+      return messagePageSchema.parse(await sendAsUser("GET", path));
+    },
+  };
+
+  return {
+    chat,
+
+    /** Dipanggil saat sesi berakhir di tengah jalan, contohnya dikeluarkan dari perangkat lain. */
+    onSessionEnd(callback: () => void) {
+      sessionEnded = callback;
+    },
+
+    /** Masuk lagi dengan token dari kunjungan sebelumnya. `null` kalau belum login. */
+    async restoreSession(): Promise<User | null> {
+      try {
+        return userSchema.parse(await sendAsUser("GET", "/me"));
+      } catch (error) {
+        if (isUnauthorized(error)) return null;
+        throw error;
+      }
+    },
+
+    async requestOtp(phone: string): Promise<OtpSent> {
+      return otpSentSchema.parse(await send("POST", "/auth/otp", { phone }));
+    },
+
+    async verifyOtp(phone: string, code: string): Promise<User> {
+      const result = loginResultSchema.parse(
+        await send("POST", "/auth/verify", { phone, code, device }),
+      );
+      if (result.refreshToken) await refreshTokens?.write(result.refreshToken);
+      accessToken = result.accessToken;
+      return result.user;
+    },
+
+    async logout() {
+      // Ditunggu dulu, supaya token hasil perpanjangan tidak tersimpan lagi setelah keluar.
+      await refreshing?.catch(() => {});
+      await send("POST", "/auth/logout", await refreshBody());
+      await forgetTokens();
+    },
+
+    async updateProfile(profile: UpdateProfile): Promise<User> {
+      return userSchema.parse(await sendAsUser("PATCH", "/me", profile));
+    },
+
+    async listDevices(): Promise<Device[]> {
+      return deviceListSchema.parse(await sendAsUser("GET", "/devices"));
+    },
+
+    async removeDevice(id: string) {
+      await sendAsUser("DELETE", `/devices/${id}`);
+    },
+
+    /** Membuka chat dengan pemilik nomor ini. */
+    async openChat(phone: string): Promise<Conversation> {
+      const user = userSchema.parse(await sendAsUser("POST", "/users/lookup", { phone }));
+      const body = { type: "direct", userId: user.id };
+      return conversationSchema.parse(await sendAsUser("POST", "/conversations", body));
+    },
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;

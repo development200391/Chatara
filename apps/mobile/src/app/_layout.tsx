@@ -1,11 +1,53 @@
 import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
+import { SessionProvider, useSession } from "../session.tsx";
+import { fontFamily, useTheme } from "../theme.ts";
+
+SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   return (
-    <>
-      <Stack screenOptions={{ headerShown: false }} />
+    <SessionProvider>
+      <Screens />
       <StatusBar style="auto" />
-    </>
+    </SessionProvider>
+  );
+}
+
+/** Halaman yang boleh dibuka ditentukan dari status login. Perpindahannya otomatis. */
+function Screens() {
+  const { user } = useSession();
+  const { bg, text } = useTheme();
+  const isReady = user !== undefined;
+
+  useEffect(() => {
+    if (isReady) SplashScreen.hide();
+  }, [isReady]);
+
+  if (!isReady) return null;
+  return (
+    <Stack
+      screenOptions={{
+        contentStyle: { backgroundColor: bg },
+        headerStyle: { backgroundColor: bg },
+        headerTintColor: text,
+        headerTitleStyle: { fontFamily, fontWeight: "700" },
+        headerShadowVisible: false,
+      }}
+    >
+      <Stack.Protected guard={Boolean(user?.name)}>
+        <Stack.Screen name="index" options={{ title: "Akun" }} />
+        <Stack.Screen name="profile" options={{ title: "Ubah profil" }} />
+        <Stack.Screen name="devices" options={{ title: "Perangkat yang masuk" }} />
+      </Stack.Protected>
+      <Stack.Protected guard={user !== null && !user.name}>
+        <Stack.Screen name="welcome" options={{ headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={user === null}>
+        <Stack.Screen name="login" options={{ headerShown: false }} />
+      </Stack.Protected>
+    </Stack>
   );
 }

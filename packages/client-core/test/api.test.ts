@@ -1,0 +1,254 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { createApi, messageOf, type TokenStorage } from "../src/api.ts";
+
+const OFFLINE = "Tidak bisa terhubung ke server. Cek internetmu, lalu coba lagi.";
+const USER = {
+  id: crypto.randomUUID(),
+  phone: "+6281234567890",
+  name: "Budi",
+  about: null,
+  avatarKey: null,
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+interface Request {
+  path: string;
+  body: unknown;
+  token: string | null;
+}
+
+const json = (data: unknown, status = 200) => Response.json(data, { status });
+const rejected = () => json({ error: "unauthorized", message: "Sesi sudah berakhir." }, 401);
+
+/** Server palsu. `token` adalah token akses yang sedang diterima. */
+function fakeServer(mobile: boolean) {
+  const state = {
+    token: "",
+    issued: 0,
+    offline: false,
+    requests: [] as Request[],
+    /** Mengganti jawaban bawaan untuk satu permintaan. */
+    override: (_request: Request): Response | Promise<Response> | undefined => undefined,
+  };
+  const issue = () => {
+    state.issued++;
+    state.token = `akses-${state.issued}`;
+    const refreshToken = mobile ? `refresh-${state.issued}` : undefined;
+    return { accessToken: state.token, refreshToken };
+  };
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (state.offline) throw new TypeError("fetch failed");
+    const request: Request = {
+      path: url.replace("/v1", ""),
+      body: init.body === undefined ? undefined : JSON.parse(init.body as string),
+      token: new Headers(init.headers).get("authorization")?.replace("Bearer ", "") ?? null,
+    };
+    state.requests.push(request);
+    const custom = state.override(request);
+    if (custom) return custom;
+    if (request.path === "/auth/verify") {
+      return json({ ...issue(), user: USER, deviceId: crypto.randomUUID() });
+    }
+    if (request.path === "/auth/refresh") return json(issue());
+    if (request.path === "/auth/logout") return new Response(null, { status: 204 });
+    if (request.token !== state.token) return rejected();
+    return json(request.path === "/devices" ? [] : USER);
+  });
+  const paths = () => state.requests.map((request) => request.path);
+  const count = (path: string) => paths().filter((item) => item === path).length;
+  const last = (path: string) => state.requests.findLast((request) => request.path === path);
+  return { state, paths, count, last };
+}
+
+function memoryTokens(initial: string | null = null) {
+  const saved = { token: initial };
+  const storage: TokenStorage = {
+    read: async () => saved.token,
+    write: async (token) => {
+      saved.token = token;
+    },
+  };
+  return { saved, storage };
+}
+
+/** Aplikasi mobile kalau `tokens` diisi, web kalau tidak. */
+function setup(tokens?: ReturnType<typeof memoryTokens>) {
+  const server = fakeServer(tokens !== undefined);
+  const api = createApi({
+    device: { platform: tokens ? "android" : "web", name: "Uji" },
+    ...(tokens && { refreshTokens: tokens.storage }),
+  });
+  const onEnd = vi.fn();
+  api.onSessionEnd(onEnd);
+  return { api, server, onEnd };
+}
+
+const login = (api: ReturnType<typeof createApi>) => api.verifyOtp(USER.phone, "123456");
+
+/** Jawaban yang ditahan sampai dilepas. */
+function held() {
+  let release = (_response: Response) => {};
+  const response = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  return { response, release };
+}
+
+const failure = (promise: Promise<unknown>) =>
+  promise.then(
+    () => expect.unreachable("seharusnya gagal"),
+    (error: unknown) => messageOf(error),
+  );
+
+describe("token refresh", () => {
+  test("mobile menyimpan token, mengirimnya, lalu menyimpan penggantinya", async () => {
+    const tokens = memoryTokens();
+    const { api, server } = setup(tokens);
+    await login(api);
+    expect(tokens.saved.token).toBe("refresh-1");
+
+    server.state.token = "kedaluwarsa";
+    await api.listDevices();
+    expect(server.last("/auth/refresh")?.body).toEqual({ refreshToken: "refresh-1" });
+    expect(tokens.saved.token).toBe("refresh-2");
+  });
+
+  test("mobile tanpa token tersimpan tidak menghubungi server", async () => {
+    const { api, server } = setup(memoryTokens());
+    await expect(api.restoreSession()).resolves.toBeNull();
+    expect(server.paths()).toEqual([]);
+  });
+
+  test("web tidak mengirim body saat memperpanjang dan keluar", async () => {
+    const { api, server } = setup();
+    await expect(api.restoreSession()).resolves.toEqual(USER);
+    await api.logout();
+    expect(server.last("/auth/refresh")?.body).toBeUndefined();
+    expect(server.last("/auth/logout")?.body).toBeUndefined();
+  });
+});
+
+describe("perpanjangan login", () => {
+  test("token akses yang ditolak diperpanjang, lalu permintaannya diulang sekali", async () => {
+    const { api, server } = setup();
+    await login(api);
+    server.state.token = "kedaluwarsa";
+
+    await expect(api.listDevices()).resolves.toEqual([]);
+    expect(server.paths().slice(1)).toEqual(["/devices", "/auth/refresh", "/devices"]);
+  });
+
+  test("tidak diulang terus kalau token baru juga ditolak", async () => {
+    const { api, server } = setup();
+    await login(api);
+    server.state.override = ({ path }) => (path === "/devices" ? rejected() : undefined);
+
+    await failure(api.listDevices());
+    expect(server.count("/devices")).toBe(2);
+    expect(server.count("/auth/refresh")).toBe(1);
+  });
+
+  test("permintaan bersamaan hanya memperpanjang sekali", async () => {
+    const { api, server } = setup(memoryTokens("refresh-0"));
+    await Promise.all([api.listDevices(), api.listDevices(), api.chat.accessToken(true)]);
+    expect(server.count("/auth/refresh")).toBe(1);
+  });
+
+  test("ditolak server: token dihapus dan sesi diakhiri", async () => {
+    const tokens = memoryTokens("refresh-0");
+    const { api, server, onEnd } = setup(tokens);
+    server.state.override = rejected;
+
+    await expect(api.restoreSession()).resolves.toBeNull();
+    expect(tokens.saved.token).toBeNull();
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  test("offline: token tetap ada dan sesi tidak diakhiri", async () => {
+    const tokens = memoryTokens("refresh-0");
+    const { api, server, onEnd } = setup(tokens);
+    server.state.offline = true;
+
+    await expect(failure(api.restoreSession())).resolves.toBe(OFFLINE);
+    expect(tokens.saved.token).toBe("refresh-0");
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+});
+
+describe("keluar", () => {
+  test("token refresh dikirim, lalu dihapus", async () => {
+    const tokens = memoryTokens();
+    const { api, server } = setup(tokens);
+    await login(api);
+    await api.logout();
+    expect(server.last("/auth/logout")?.body).toEqual({ refreshToken: "refresh-1" });
+    expect(tokens.saved.token).toBeNull();
+  });
+
+  test("saat offline gagal dan token tetap ada", async () => {
+    const tokens = memoryTokens();
+    const { api, server } = setup(tokens);
+    await login(api);
+    server.state.offline = true;
+
+    await expect(failure(api.logout())).resolves.toBe(OFFLINE);
+    expect(tokens.saved.token).toBe("refresh-1");
+  });
+
+  test("saat sedang memperpanjang tidak meninggalkan token", async () => {
+    const tokens = memoryTokens("refresh-0");
+    const { api, server } = setup(tokens);
+    const refresh = held();
+    server.state.override = ({ path }) => (path === "/auth/refresh" ? refresh.response : undefined);
+    const restoring = api.restoreSession();
+    await vi.waitFor(() => expect(server.count("/auth/refresh")).toBe(1));
+
+    const leaving = api.logout();
+    refresh.release(json({ accessToken: "akses-x", refreshToken: "refresh-x" }));
+    await Promise.allSettled([restoring, leaving]);
+    await leaving;
+    expect(server.last("/auth/logout")?.body).toEqual({ refreshToken: "refresh-x" });
+    expect(tokens.saved.token).toBeNull();
+  });
+});
+
+describe("kegagalan", () => {
+  test("server yang tidak menjawab dianggap offline setelah 15 detik", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, { signal }: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    const api = createApi({ device: { platform: "web", name: "Uji" } });
+    const done = vi.fn();
+    const message = failure(api.requestOtp(USER.phone)).finally(done);
+
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(message).resolves.toBe(OFFLINE);
+  });
+
+  test.each([200, 502])("jawaban bukan JSON (%i) dianggap offline", async (status) => {
+    const { api, server } = setup();
+    server.state.override = () => new Response("<html>Bad Gateway</html>", { status });
+    await expect(failure(api.requestOtp(USER.phone))).resolves.toBe(OFFLINE);
+  });
+
+  test("pesan dari server diteruskan apa adanya", async () => {
+    const { api, server } = setup();
+    server.state.override = () => json({ error: "otp_wrong", message: "Kode salah." }, 401);
+    await expect(failure(login(api))).resolves.toBe("Kode salah.");
+  });
+
+  test("error biasa memakai pesan umum", () => {
+    expect(messageOf(new Error("boom"))).toBe("Terjadi kesalahan. Coba lagi.");
+  });
+});

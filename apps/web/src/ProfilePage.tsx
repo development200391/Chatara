@@ -1,8 +1,8 @@
+import { useSubmit } from "@chatara/client-core/react";
 import { ABOUT_MAX, NAME_MAX, type User } from "@chatara/shared";
 import { type SubmitEvent, useState } from "react";
-import { updateProfile } from "./api.ts";
+import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
-import { useSubmit } from "./useSubmit.ts";
 
 interface ProfilePageProps {
   user: User;
@@ -22,7 +22,7 @@ export function ProfilePage({ user, onSaved, onCancel }: ProfilePageProps) {
       setError("Namanya belum diisi.");
       return;
     }
-    submit(async () => onSaved(await updateProfile({ name, about: about.trim() || null })));
+    submit(async () => onSaved(await api.updateProfile({ name, about: about.trim() || null })));
   }
 
   return (

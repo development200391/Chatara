@@ -1,10 +1,10 @@
 import type { ChatClient } from "@chatara/client-core";
+import { useSubmit } from "@chatara/client-core/react";
 import { normalizePhone } from "@chatara/shared";
 import { type SubmitEvent, useState } from "react";
-import { openChat } from "./api.ts";
+import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
 import { paths, replaceWith } from "./route.ts";
-import { useSubmit } from "./useSubmit.ts";
 
 export function NewChatPage({ client, ownPhone }: { client: ChatClient; ownPhone: string }) {
   const [value, setValue] = useState("");
@@ -22,7 +22,7 @@ export function NewChatPage({ client, ownPhone }: { client: ChatClient; ownPhone
       return;
     }
     submit(async () => {
-      const conversation = await openChat(phone);
+      const conversation = await api.openChat(phone);
       await client.addConversation(conversation);
       replaceWith(paths.chat(conversation.id));
     });
