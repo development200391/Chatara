@@ -1,23 +1,29 @@
 import {
+  type LoginResult,
   type OtpSent,
+  refreshSchema,
   requestOtpSchema,
-  type Session,
-  type User,
+  type Tokens,
   verifyOtpSchema,
 } from "@chatara/shared";
 import cookie from "@fastify/cookie";
-import { sql } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import type { Database } from "../db/client.ts";
-import { devices, users } from "../db/schema.ts";
 import { ApiError, parseBody } from "../errors.ts";
 import { hit, type RateLimit } from "../rateLimit.ts";
+import { unauthorized } from "./guard.ts";
 import { issueOtp, OTP_TTL_SECONDS, verifyOtp } from "./otp.ts";
+import { createSession, refreshSession, revokeSession, SESSION_TTL_SECONDS } from "./sessions.ts";
 import { createRefreshToken, hashRefreshToken, signAccessToken } from "./tokens.ts";
 
 export const REFRESH_COOKIE = "chatara_refresh";
-const REFRESH_COOKIE_TTL_SECONDS = 30 * 24 * 60 * 60;
+const REFRESH_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "strict",
+  path: "/v1/auth",
+} as const;
 
 const RESEND_SECONDS = 60;
 const HOUR = 60 * 60;
@@ -37,6 +43,19 @@ const otpLimits = (ip: string, phone: string): RateLimit[] => [
   { key: `otp:resend:${phone}`, max: 1, windowSeconds: RESEND_SECONDS },
   { key: `otp:phone:${phone}`, max: 5, windowSeconds: HOUR },
 ];
+
+const setRefreshCookie = (reply: FastifyReply, token: string) =>
+  reply.setCookie(REFRESH_COOKIE, token, {
+    ...REFRESH_COOKIE_OPTIONS,
+    maxAge: SESSION_TTL_SECONDS,
+  });
+
+/** Web mengirim token refresh lewat cookie, aplikasi lain lewat isi permintaan. */
+function readRefreshToken(request: FastifyRequest) {
+  const cookieToken = request.cookies[REFRESH_COOKIE];
+  const token = cookieToken ?? refreshSchema.safeParse(request.body).data?.refreshToken;
+  return { token, fromCookie: cookieToken !== undefined };
+}
 
 export async function authRoutes(
   app: FastifyInstance,
@@ -63,7 +82,7 @@ export async function authRoutes(
     return { expiresIn: OTP_TTL_SECONDS, resendIn: RESEND_SECONDS };
   });
 
-  app.post("/verify", async (request, reply): Promise<Session> => {
+  app.post("/verify", async (request, reply): Promise<LoginResult> => {
     const { phone, code, device } = parseBody(verifyOtpSchema, request.body);
 
     const result = await verifyOtp(redis, jwtSecret, phone, code);
@@ -77,46 +96,31 @@ export async function authRoutes(
       ...device,
       refreshTokenHash: hashRefreshToken(refreshToken),
     });
-    const accessToken = await signAccessToken(jwtSecret, user.id, deviceId);
+    const accessToken = await signAccessToken(jwtSecret, { userId: user.id, deviceId });
 
     if (device.platform !== "web") return { user, deviceId, accessToken, refreshToken };
 
-    reply.setCookie(REFRESH_COOKIE, refreshToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "strict",
-      path: "/v1/auth",
-      maxAge: REFRESH_COOKIE_TTL_SECONDS,
-    });
+    setRefreshCookie(reply, refreshToken);
     return { user, deviceId, accessToken };
   });
-}
 
-type NewDevice = Omit<typeof devices.$inferInsert, "userId">;
+  app.post("/refresh", async (request, reply): Promise<Tokens> => {
+    const { token, fromCookie } = readRefreshToken(request);
+    const session = token ? await refreshSession(db, jwtSecret, token) : undefined;
+    if (!session) throw unauthorized();
 
-/** Masuk ke akun dengan nomor ini, atau membuatnya kalau belum ada, lalu mencatat perangkatnya. */
-function createSession(db: Database, phone: string, device: NewDevice) {
-  return db.transaction(async (tx): Promise<{ user: User; deviceId: string }> => {
-    const [user] = await tx
-      .insert(users)
-      .values({ phone })
-      // Mengisi nilai yang sama, supaya baris yang sudah ada ikut dikembalikan.
-      .onConflictDoUpdate({ target: users.phone, set: { phone: sql`excluded.phone` } })
-      .returning({
-        id: users.id,
-        phone: users.phone,
-        name: users.name,
-        about: users.about,
-        avatarKey: users.avatarKey,
-      });
-    if (!user) throw new Error("Pengguna gagal disimpan");
+    const { refreshToken } = session;
+    const accessToken = await signAccessToken(jwtSecret, session);
+    if (!fromCookie) return { accessToken, refreshToken };
 
-    const [saved] = await tx
-      .insert(devices)
-      .values({ ...device, userId: user.id })
-      .returning({ id: devices.id });
-    if (!saved) throw new Error("Perangkat gagal disimpan");
+    setRefreshCookie(reply, refreshToken);
+    return { accessToken };
+  });
 
-    return { user, deviceId: saved.id };
+  // Token yang sudah tidak berlaku tetap dijawab berhasil, karena hasilnya sama: sudah keluar.
+  app.post("/logout", async (request, reply) => {
+    const { token } = readRefreshToken(request);
+    if (token) await revokeSession(db, jwtSecret, token);
+    return reply.clearCookie(REFRESH_COOKIE, REFRESH_COOKIE_OPTIONS).code(204).send();
   });
 }

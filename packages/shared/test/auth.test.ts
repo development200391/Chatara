@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { errorSchema, requestOtpSchema, verifyOtpSchema } from "../src/index.ts";
+import {
+  errorSchema,
+  refreshSchema,
+  requestOtpSchema,
+  tokensSchema,
+  verifyOtpSchema,
+} from "../src/index.ts";
 
 const valid = {
   phone: "+6281234567890",
@@ -30,4 +36,14 @@ test("menolak kode, platform, dan nama perangkat yang salah", () => {
 
 test("menolak kode galat yang tidak dikenal", () => {
   expect(errorSchema.safeParse({ error: "lain", message: "x" }).success).toBe(false);
+});
+
+test("menolak token refresh kosong atau terlalu panjang", () => {
+  for (const refreshToken of ["", "a".repeat(201)]) {
+    expect(refreshSchema.safeParse({ refreshToken }).success).toBe(false);
+  }
+});
+
+test("menerima jawaban token tanpa refresh token, untuk web", () => {
+  expect(tokensSchema.parse({ accessToken: "a" })).toEqual({ accessToken: "a" });
 });

@@ -3,6 +3,7 @@ import Fastify, { type FastifyServerOptions } from "fastify";
 import packageJson from "../package.json" with { type: "json" };
 import { type AuthOptions, authRoutes } from "./auth/routes.ts";
 import { handleError } from "./errors.ts";
+import { meRoutes } from "./me.ts";
 
 export interface HealthChecks {
   database: () => Promise<unknown>;
@@ -45,7 +46,10 @@ export function buildApp({ checks, auth, logger = false }: AppOptions) {
     return reply.code(healthy ? 200 : 503).send(body);
   });
 
-  if (auth) app.register(authRoutes, { ...auth, prefix: "/v1/auth" });
+  if (auth) {
+    app.register(authRoutes, { ...auth, prefix: "/v1/auth" });
+    app.register(meRoutes, { ...auth, prefix: "/v1/me" });
+  }
 
   return app;
 }

@@ -413,7 +413,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 **Login dan profil**
 - [x] Tabel `users` dan `devices`
 - [x] Minta dan verifikasi OTP, lengkap dengan pembatas percobaan
-- [ ] Token akses dan token refresh
+- [x] Token akses dan token refresh
 - [ ] Halaman login dan isi profil
 - [ ] Daftar perangkat dan tombol keluarkan perangkat
 

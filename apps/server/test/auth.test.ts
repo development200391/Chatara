@@ -1,86 +1,28 @@
-import { createHash, randomInt } from "node:crypto";
-import { errorSchema, sessionSchema } from "@chatara/shared";
-import { eq, inArray } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { loginResultSchema } from "@chatara/shared";
+import { eq } from "drizzle-orm";
 import { jwtVerify } from "jose";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { buildApp } from "../src/app.ts";
-import { createDatabase } from "../src/db/client.ts";
-import { devices, users } from "../src/db/schema.ts";
-import { createRedis } from "../src/redis.ts";
+import { describe, expect, test } from "vitest";
+import { devices } from "../src/db/schema.ts";
+import {
+  askCode,
+  codes,
+  database,
+  expectError,
+  hasServices,
+  newIp,
+  newPhone,
+  post,
+  redis,
+  secret,
+  useLogin,
+  verify,
+} from "./login.ts";
 
-const { DATABASE_URL, REDIS_URL } = process.env;
-const secret = "rahasia-khusus-tes-minimal-32-karakter";
+describe.skipIf(!hasServices)("login dengan OTP", () => {
+  useLogin();
 
-describe.skipIf(!DATABASE_URL || !REDIS_URL)("login dengan OTP", () => {
-  let app: ReturnType<typeof buildApp>;
-  let database: ReturnType<typeof createDatabase>;
-  let redis: ReturnType<typeof createRedis>;
-  const codes = new Map<string, string>();
-  const phones: string[] = [];
-  const ips: string[] = [];
-
-  beforeAll(async () => {
-    database = createDatabase(DATABASE_URL as string);
-    redis = createRedis(REDIS_URL as string);
-    await new Promise((resolve) => redis.once("ready", resolve));
-    app = buildApp({
-      checks: { database: async () => {}, redis: async () => {} },
-      auth: {
-        db: database.db,
-        redis,
-        jwtSecret: secret,
-        sendOtp: (phone, code) => {
-          codes.set(phone, code);
-        },
-      },
-    });
-  });
-
-  afterAll(async () => {
-    if (phones.length) {
-      await database.db.delete(users).where(inArray(users.phone, phones));
-      const keys = phones.flatMap((p) => [`otp:code:${p}`, `otp:resend:${p}`, `otp:phone:${p}`]);
-      await redis.del(...keys, ...ips.map((ip) => `otp:ip:${ip}`));
-    }
-    await app.close();
-    redis.disconnect();
-    await database.pool.end();
-  });
-
-  const newPhone = () => {
-    const phone = `+62999${randomInt(1e8).toString().padStart(8, "0")}`;
-    phones.push(phone);
-    return phone;
-  };
-  const newIp = () => {
-    const ip = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
-    ips.push(ip);
-    return ip;
-  };
-  const post = (url: string, payload?: object | string, ip = newIp()) =>
-    app.inject({
-      method: "POST",
-      url: `/v1/auth/${url}`,
-      remoteAddress: ip,
-      headers: typeof payload === "string" ? { "content-type": "application/json" } : {},
-      ...(payload === undefined ? {} : { payload }),
-    });
-  const askCode = async (phone: string) => {
-    await redis.del(`otp:resend:${phone}`);
-    expect((await post("otp", { phone })).statusCode).toBe(200);
-    return codes.get(phone) as string;
-  };
-  const verify = (phone: string, code: string, platform = "android") =>
-    post("verify", { phone, code, device: { platform, name: "HP tes" } });
   const wrongOf = (code: string) => (code === "000000" ? "111111" : "000000");
-  const expectError = (
-    response: Awaited<ReturnType<typeof post>>,
-    status: number,
-    error: string,
-  ) => {
-    expect(response.statusCode).toBe(status);
-    expect(errorSchema.parse(response.json()).error).toBe(error);
-  };
   const expectLimited = (response: Awaited<ReturnType<typeof post>>, max: number) => {
     expectError(response, 429, "rate_limited");
     const { retryAfter } = response.json();
@@ -134,8 +76,8 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("login dengan OTP", () => {
     const first = await verify(phone, await askCode(phone));
     const second = await verify(phone, await askCode(phone), "desktop");
     expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
-    const a = sessionSchema.parse(first.json());
-    const b = sessionSchema.parse(second.json());
+    const a = loginResultSchema.parse(first.json());
+    const b = loginResultSchema.parse(second.json());
     expect(a.user).toMatchObject({ phone, name: null });
     expect(b.user.id).toBe(a.user.id);
     expect(b.deviceId).not.toBe(a.deviceId);
@@ -147,7 +89,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("login dengan OTP", () => {
     for (const platform of ["android", "desktop"]) {
       const phone = newPhone();
       const response = await verify(phone, await askCode(phone), platform);
-      const { refreshToken, deviceId } = sessionSchema.parse(response.json());
+      const { refreshToken, deviceId } = loginResultSchema.parse(response.json());
       expect(refreshToken).toBeTruthy();
       expect(response.headers["set-cookie"]).toBeUndefined();
       const [row] = await database.db.select().from(devices).where(eq(devices.id, deviceId));
@@ -183,7 +125,7 @@ describe.skipIf(!DATABASE_URL || !REDIS_URL)("login dengan OTP", () => {
 
   test("access token HS256, berisi pengguna dan perangkat, berlaku 15 menit", async () => {
     const phone = newPhone();
-    const session = sessionSchema.parse((await verify(phone, await askCode(phone))).json());
+    const session = loginResultSchema.parse((await verify(phone, await askCode(phone))).json());
     const { payload, protectedHeader } = await jwtVerify(
       session.accessToken,
       new TextEncoder().encode(secret),

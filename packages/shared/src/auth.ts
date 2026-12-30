@@ -34,15 +34,24 @@ export const userSchema = z.object({
   avatarKey: z.string().nullable(),
 });
 
-export const sessionSchema = z.object({
-  user: userSchema,
-  deviceId: z.uuid(),
+/** Web tidak mengirim ini, karena tokennya ada di cookie httpOnly. */
+export const refreshSchema = z.object({
+  refreshToken: z.string().min(1).max(200),
+});
+
+export const tokensSchema = z.object({
   accessToken: z.string(),
   /** Tidak ada untuk web, karena dikirim lewat cookie httpOnly. */
   refreshToken: z.string().optional(),
 });
 
+export const loginResultSchema = tokensSchema.extend({
+  user: userSchema,
+  deviceId: z.uuid(),
+});
+
 export type Platform = z.infer<typeof platformSchema>;
 export type OtpSent = z.infer<typeof otpSentSchema>;
 export type User = z.infer<typeof userSchema>;
-export type Session = z.infer<typeof sessionSchema>;
+export type Tokens = z.infer<typeof tokensSchema>;
+export type LoginResult = z.infer<typeof loginResultSchema>;

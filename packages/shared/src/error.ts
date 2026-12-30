@@ -5,6 +5,7 @@ export const errorCodeSchema = z.enum([
   "otp_wrong",
   "otp_expired",
   "rate_limited",
+  "unauthorized",
   "internal",
 ]);
 

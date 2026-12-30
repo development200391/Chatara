@@ -2,6 +2,13 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Token refresh tahan sinyal putus
+
+- **Token pengganti dihitung dari token lama, bukan diacak.** Kalau jawaban server hilang di jalan, aplikasi mengirim ulang token lama dan mendapat pengganti yang sama. Dengan token acak, pengguna terpaksa login ulang dan server membayar SMS lagi. Cara ini juga membuat beberapa tab browser bisa memperpanjang login bersamaan.
+- **Konsekuensinya**, token yang dicuri masih berlaku sampai penggantinya dipakai, dan pencurinya tidak langsung ketahuan. Pemilik akun bisa mengeluarkannya lewat daftar perangkat.
+- **Perangkat dicek ke database di setiap permintaan**, tidak cukup dari isi token akses. Tanpa itu, perangkat yang dikeluarkan masih punya akses sampai 15 menit.
+- **Login berakhir setelah 30 hari tidak dipakai.** Setiap perpanjangan memulai hitungannya dari awal.
+
 ## 30 Desember 2026: Login dengan OTP
 
 - **Kode OTP disimpan sebagai HMAC memakai `JWT_SECRET`, bukan hash biasa.** Kode 6 angka hanya punya sejuta kemungkinan, jadi hash biasa bisa ditebak dalam sekejap kalau isi Redis bocor.
