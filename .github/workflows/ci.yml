@@ -1,0 +1,40 @@
+# Pengecekan otomatis di GitHub setiap ada push, di cabang mana pun.
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Sama dengan .env.example. Kalau keduanya diisi, tes ke PostgreSQL dan Redis sungguhan ikut jalan.
+    env:
+      DATABASE_URL: postgresql://chatara:chatara_lokal@127.0.0.1:5433/chatara
+      REDIS_URL: redis://127.0.0.1:6380
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Versi pnpm diambil dari "packageManager" di package.json
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Pasang paket
+        run: pnpm install --frozen-lockfile
+
+      - name: Nyalakan PostgreSQL dan Redis
+        run: pnpm db:up
+
+      - name: Terapkan migrasi database
+        run: pnpm db:migrate
+
+      - name: Lint, cek tipe, tes, dan build
+        run: pnpm check
