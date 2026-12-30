@@ -54,3 +54,40 @@ test("FCM_CREDENTIALS boleh kosong", () => {
   expect(loadEnv({ ...valid, FCM_CREDENTIALS: "" }).FCM_CREDENTIALS).toBeUndefined();
   expect(loadEnv({ ...valid, FCM_CREDENTIALS: "kunci.json" }).FCM_CREDENTIALS).toBe("kunci.json");
 });
+
+const s3 = {
+  S3_ENDPOINT: "https://akun.r2.cloudflarestorage.com",
+  S3_BUCKET: "chatara",
+  S3_ACCESS_KEY: "kunci",
+  S3_SECRET_KEY: "rahasia",
+};
+
+test("penyimpanan file bawaannya di folder sendiri, tanpa variabel S3", () => {
+  const empty = { S3_ENDPOINT: "", S3_BUCKET: "", S3_ACCESS_KEY: "", S3_SECRET_KEY: "" };
+  for (const source of [valid, { ...valid, ...empty }]) {
+    expect(loadEnv(source)).toMatchObject({ STORAGE_DRIVER: "local", STORAGE_DIR: ".data/files" });
+  }
+});
+
+test("STORAGE_DRIVER=s3 lengkap berhasil", () => {
+  const env = loadEnv({ ...valid, ...s3, STORAGE_DRIVER: "s3" });
+  expect(env).toMatchObject({ ...s3, STORAGE_DRIVER: "s3", S3_REGION: "us-east-1" });
+});
+
+test("STORAGE_DRIVER=s3 tanpa variabel S3 gagal", () => {
+  const load = () => loadEnv({ ...valid, STORAGE_DRIVER: "s3" });
+  for (const name of Object.keys(s3)) expect(load).toThrow(name);
+});
+
+test.each(Object.keys(s3))("S3 sebagian: menyebut %s yang kosong", (name) => {
+  for (const value of [undefined, ""]) {
+    const load = () => loadEnv({ ...valid, ...s3, STORAGE_DRIVER: "s3", [name]: value });
+    expect(load).toThrow(`Pengaturan belum benar: ${name}.`);
+  }
+});
+
+test("STORAGE_DRIVER dan S3_ENDPOINT yang salah ditolak", () => {
+  expect(() => loadEnv({ ...valid, STORAGE_DRIVER: "ftp" })).toThrow(/STORAGE_DRIVER/);
+  const wrong = { ...valid, ...s3, STORAGE_DRIVER: "s3", S3_ENDPOINT: "ftp://contoh" };
+  expect(() => loadEnv(wrong)).toThrow(/S3_ENDPOINT/);
+});

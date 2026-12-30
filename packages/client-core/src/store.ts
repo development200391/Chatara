@@ -4,8 +4,11 @@ import type { Conversation, Message, MessagePage } from "@chatara/shared";
 export interface LocalMessage extends Omit<Message, "seq"> {
   /** Kosong selama server belum menerimanya. */
   seq?: number;
-  status: "pending" | "sent" | "failed";
+  /** `uploading` berarti filenya belum sampai, jadi pesannya belum bisa dikirim. */
+  status: "uploading" | "pending" | "sent" | "failed";
 }
+
+export type UnsentStatus = Exclude<LocalMessage["status"], "sent">;
 
 export interface LocalConversation extends Conversation {
   /**
@@ -47,10 +50,12 @@ export interface ChatStore {
   saveOlder(conversationId: string, page: MessagePage): Promise<void>;
 
   addPending(message: LocalMessage): Promise<void>;
-  /** Yang belum terkirim, urut dari yang paling dulu ditulis. */
-  listPending(): Promise<LocalMessage[]>;
+  /** Yang masih menunggu diunggah atau dikirim, urut dari yang paling dulu ditulis. */
+  listOutbox(): Promise<LocalMessage[]>;
   /** Tidak mengubah pesan yang sudah terkirim. */
-  setStatus(id: string, status: "pending" | "failed"): Promise<void>;
+  setStatus(id: string, status: UnsentStatus): Promise<void>;
+  /** Hanya untuk yang sedang diunggah atau gagal. Hasilnya `false` kalau sudah terlanjur dikirim. */
+  removeUnsent(id: string): Promise<boolean>;
 }
 
 export interface Chat {

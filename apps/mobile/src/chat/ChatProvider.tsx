@@ -6,11 +6,13 @@ import { api } from "../api.ts";
 import { API_URL } from "../config.ts";
 import { useSession } from "../session.tsx";
 import { deleteStore, openStore } from "./database.ts";
+import { deleteFiles, type LocalFiles, openFiles } from "./files.ts";
 import type { SqliteStore } from "./store.ts";
 
-interface Chat {
+export interface Chat {
   client: ChatClient;
   store: SqliteStore;
+  files: LocalFiles;
 }
 
 const ChatContext = createContext<(Chat & { online: boolean }) | undefined>(undefined);
@@ -28,16 +30,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     const store = openStore(userId);
+    const files = openFiles(userId);
     const client = createChatClient({
       url: API_URL,
       userId,
       api: api.chat,
       store,
+      files,
       onOnlineChange: setOnline,
       isVisible: () => AppState.currentState === "active",
     });
     client.start();
-    setChat({ client, store });
+    setChat({ client, store, files });
     return () => {
       setChat(undefined);
       client.stop();
@@ -47,7 +51,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   // Harus setelah efek di atas, karena penyimpanannya baru bisa dihapus setelah ditutup.
   useEffect(() => {
-    if (signedOutId) deleteStore(signedOutId).catch(() => {});
+    if (!signedOutId) return;
+    deleteStore(signedOutId).catch(() => {});
+    deleteFiles(signedOutId);
   }, [signedOutId]);
 
   const value = useMemo(() => chat && { ...chat, online }, [chat, online]);

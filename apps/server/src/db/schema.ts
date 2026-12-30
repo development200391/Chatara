@@ -101,3 +101,21 @@ export const messages = pgTable(
   },
   (table) => [unique("messages_conversation_id_seq_unique").on(table.conversationId, table.seq)],
 );
+
+/** Hanya catatannya. Isi filenya ada di penyimpanan file, dengan ID ini sebagai namanya. */
+export const files = pgTable(
+  "files",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id),
+    size: integer("size").notNull(),
+    /** Kosong kalau belum dikirim, atau pesannya sudah tidak ada. Yang seperti ini nanti dihapus. */
+    messageId: uuid("message_id")
+      .unique()
+      .references(() => messages.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("files_unused_idx").on(table.createdAt).where(sql`message_id is null`)],
+);

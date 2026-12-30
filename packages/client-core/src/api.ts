@@ -4,6 +4,7 @@ import {
   conversationSchema,
   type Device,
   deviceListSchema,
+  downloadSchema,
   type ErrorCode,
   errorSchema,
   type Link,
@@ -23,6 +24,7 @@ import {
   tokensSchema,
   type UpdateProfile,
   type User,
+  uploadSchema,
   userSchema,
 } from "@chatara/shared";
 import type { ChatApi } from "./client.ts";
@@ -162,6 +164,9 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     return send(method, path, body);
   }
 
+  /** Alamat file di server Chatara sendiri datang tanpa nama servernya. */
+  const fullUrl = (path: string) => (path.startsWith("/") ? `${url}${path}` : path);
+
   const changeConversation = async (method: string, path: string, body?: unknown) =>
     conversationSchema.parse(await sendAsUser(method, path, body));
 
@@ -180,6 +185,13 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
       for (const [name, value] of Object.entries(query)) params.set(name, String(value));
       const path = `/conversations/${conversationId}/messages?${params}`;
       return messagePageSchema.parse(await sendAsUser("GET", path));
+    },
+    async requestUpload(id, size) {
+      const upload = uploadSchema.parse(await sendAsUser("POST", "/uploads", { id, size }));
+      return upload.url === null ? null : fullUrl(upload.url);
+    },
+    async requestDownload(id) {
+      return fullUrl(downloadSchema.parse(await sendAsUser("GET", `/files/${id}`)).url);
     },
   };
 

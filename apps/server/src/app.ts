@@ -6,6 +6,9 @@ import { type AuthOptions, authRoutes } from "./auth/routes.ts";
 import { chatRoutes } from "./chat/routes.ts";
 import { deviceRoutes } from "./devices.ts";
 import { handleError } from "./errors.ts";
+import { LOCAL_FILES_PATH } from "./files/localStorage.ts";
+import { fileRoutes } from "./files/routes.ts";
+import type { FileStorage } from "./files/storage.ts";
 import { meRoutes } from "./me.ts";
 import { createNotifier } from "./push/notify.ts";
 import { pushRoutes } from "./push/routes.ts";
@@ -20,7 +23,7 @@ export interface HealthChecks {
 interface AppOptions {
   checks: HealthChecks;
   /** Tanpa ini, hanya /health yang tersedia. */
-  auth?: AuthOptions;
+  auth?: AuthOptions & { storage: FileStorage };
   /** Tanpa ini, notifikasi mati. */
   push?: PushSenders;
   logger?: FastifyServerOptions["logger"];
@@ -63,6 +66,8 @@ export function buildApp({ checks, auth, push = {}, logger = false }: AppOptions
     app.register(meRoutes, { ...options, prefix: "/v1/me" });
     app.register(deviceRoutes, { ...options, prefix: "/v1/devices" });
     app.register(chatRoutes, { ...options, prefix: "/v1" });
+    app.register(fileRoutes, { ...options, prefix: "/v1" });
+    if (auth.storage.routes) app.register(auth.storage.routes, { prefix: LOCAL_FILES_PATH });
     app.register(pushRoutes, { ...options, senders: push, prefix: "/v1/push" });
   }
 

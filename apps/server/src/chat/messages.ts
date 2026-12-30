@@ -4,6 +4,7 @@ import type { Session } from "../auth/tokens.ts";
 import type { Database } from "../db/client.ts";
 import { conversationMembers, conversations, messages } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
+import { attachFile } from "../files/files.ts";
 import { conversationNotFound } from "./conversations.ts";
 
 const PAGE_SIZE = 50;
@@ -39,7 +40,11 @@ interface SavedMessage {
  * Menyimpan pesan dan memberinya nomor urut. Pesan dengan ID yang sama hanya disimpan sekali,
  * dan pengiriman ulangnya dijawab dengan nomor urut yang sama.
  */
-export function saveMessage(db: Database, { userId, deviceId }: Session, input: NewMessage) {
+export function saveMessage(
+  db: Database,
+  { userId, deviceId }: Session,
+  { fileId, ...input }: NewMessage,
+) {
   return db.transaction(async (tx): Promise<SavedMessage> => {
     // Baris percakapan dikunci sampai selesai, jadi pesan lain menunggu giliran
     // dan nomor urutnya tidak pernah kembar atau terlewat.
@@ -80,6 +85,7 @@ export function saveMessage(db: Database, { userId, deviceId }: Session, input: 
       .onConflictDoNothing({ target: messages.id })
       .returning(messageColumns);
     if (!saved) throw idTaken();
+    if (fileId) await attachFile(tx, userId, fileId, input.id);
     await tx
       .update(conversations)
       .set({ lastSeq: seq })

@@ -19,6 +19,7 @@ import {
   post,
   redis,
   secret,
+  storage,
   useLogin,
   uuidv7,
 } from "./login.ts";
@@ -331,7 +332,7 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
   test("app.close cepat walau ada socket", async () => {
     const own = buildApp({
       checks: { database: async () => {}, redis: async () => {} },
-      auth: { db: database.db, redis, jwtSecret: secret, sendOtp: () => {} },
+      auth: { db: database.db, redis, jwtSecret: secret, sendOtp: () => {}, storage },
     });
     await own.listen({ port: 0, host: "127.0.0.1" });
     const target = `http://127.0.0.1:${(own.server.address() as AddressInfo).port}`;

@@ -13,7 +13,9 @@
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.WRITE_CONTACTS",
-        "android.permission.RECEIVE_BOOT_COMPLETED"
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#5A1846",
@@ -23,6 +25,7 @@
     },
     "plugins": [
       "./plugins/withShortObjectPaths.js",
+      ["./plugins/withDialogColor.js", { "light": "#5A1846", "dark": "#FFB52E" }],
       [
         "expo-font",
         {
@@ -49,7 +52,29 @@
           }
         }
       ],
+      ["expo-audio", { "enableBackgroundPlayback": false }],
       ["expo-camera", { "recordAudioAndroid": false }],
+      [
+        "expo-image-picker",
+        {
+          "colors": {
+            "cropToolbarColor": "#FFFFFF",
+            "cropToolbarIconColor": "#1F0A1A",
+            "cropToolbarActionTextColor": "#5A1846",
+            "cropBackButtonIconColor": "#1F0A1A",
+            "cropBackgroundColor": "#FFFFFF"
+          },
+          "dark": {
+            "colors": {
+              "cropToolbarColor": "#1F0A1A",
+              "cropToolbarIconColor": "#FFFFFF",
+              "cropToolbarActionTextColor": "#FFB52E",
+              "cropBackButtonIconColor": "#FFFFFF",
+              "cropBackgroundColor": "#1F0A1A"
+            }
+          }
+        }
+      ],
       [
         "expo-notifications",
         {

@@ -15,6 +15,7 @@
   "dependencies": {
     "@chatara/shared": "workspace:*",
     "@fastify/cookie": "^11.1.6",
+    "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "ioredis": "^6.2.0",

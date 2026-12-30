@@ -62,12 +62,16 @@ export function memoryStore() {
       if (messages.has(message.id)) throw new Error("ID sudah ada");
       messages.set(message.id, { ...message });
     },
-    async listPending() {
-      return list((message) => message.status === "pending").sort(byId);
+    async listOutbox() {
+      return list(({ status }) => status === "uploading" || status === "pending").sort(byId);
     },
     async setStatus(id, status) {
       const message = messages.get(id);
       if (message && message.status !== "sent") messages.set(id, { ...message, status });
+    },
+    async removeUnsent(id) {
+      const status = messages.get(id)?.status;
+      return (status === "uploading" || status === "failed") && messages.delete(id);
     },
     async countUnsent() {
       return list((message) => message.status !== "sent").length;

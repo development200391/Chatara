@@ -540,6 +540,7 @@ a.summary {
 .composer {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.625rem;
   width: 100%;
@@ -571,6 +572,142 @@ p.composer {
   flex: none;
   width: auto;
   margin: 0;
+}
+
+.attach {
+  display: grid;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.attach:hover {
+  background: var(--pending);
+}
+
+.attach svg {
+  width: 1.5rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+/* Foto yang sudah dipilih, sebelum dikirim. */
+.tray {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tray button {
+  position: relative;
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.875rem;
+  background: var(--pending);
+  cursor: pointer;
+}
+
+.tray img,
+.photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tray span {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 1.375rem;
+  border-radius: 50%;
+  background: var(--malam);
+  color: #ffffff;
+  font-size: 1rem;
+  line-height: 1.375rem;
+}
+
+.tray small {
+  color: var(--text-soft);
+  font-size: 0.875rem;
+}
+
+.tray .is-error {
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* Foto di dalam chat. Ukurannya dihitung dari fotonya, supaya chat tidak meloncat saat dimuat. */
+.photo {
+  position: relative;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1.375rem 1.375rem 1.375rem 0.25rem;
+  background: var(--pending);
+  cursor: pointer;
+}
+
+.is-own .photo {
+  border-radius: 1.375rem 1.375rem 0.25rem;
+}
+
+.photo span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0.5rem;
+  background: var(--malam);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.viewer {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--malam);
+}
+
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer form {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 1.5rem;
+  padding: 0.5rem 1rem;
+}
+
+.viewer .link {
+  color: #ffffff;
+}
+
+.viewer img {
+  flex: 1;
+  min-height: 0;
+  object-fit: contain;
 }
 
 /* Memilih orang, dan daftar anggota grup. */

@@ -59,7 +59,7 @@ describe("banyak tab dan pengguna", () => {
     expect(await other.getConversation(A)).toBeUndefined();
     expect(await other.listChats()).toEqual([]);
     expect(await other.listMessages(A, 10)).toEqual([]);
-    expect(await other.listPending()).toEqual([]);
+    expect(await other.listOutbox()).toEqual([]);
   });
 
   test("countUnsent menghitung pending dan failed per pengguna", async () => {
@@ -86,6 +86,53 @@ describe("banyak tab dan pengguna", () => {
     await foreign.open();
     expect(await foreign.table("items").count()).toBe(1);
     foreign.close();
-    expect(await open().listPending()).toEqual([]);
+    expect(await open().listOutbox()).toEqual([]);
+  });
+});
+
+describe("file di browser", () => {
+  const filesOf = (userId = USER) => {
+    const found = openStore(userId);
+    opened.push(found);
+    return found.files;
+  };
+
+  test("disimpan, dibaca, ditimpa, dan dihapus", async () => {
+    const files = filesOf();
+    expect(await files.get("f1")).toBeUndefined();
+    await files.save("f1", new Blob(["satu"]));
+    await files.save("f1", new Blob(["dua"]));
+    await files.save("f2", new Blob(["tetap"]));
+    expect(await (await files.get("f1"))?.text()).toBe("dua");
+    await files.remove("f1");
+    expect(await files.get("f1")).toBeUndefined();
+    expect(await (await files.get("f2"))?.text()).toBe("tetap");
+  });
+
+  test("pengguna lain tidak melihat filenya, dan hilang saat keluar", async () => {
+    await filesOf().save("f1", new Blob(["rahasia"]));
+    expect(await filesOf("budi").get("f1")).toBeUndefined();
+    await deleteStores();
+    expect(await filesOf().get("f1")).toBeUndefined();
+  });
+
+  test("data versi 1 tetap ada setelah naik ke versi 2", async () => {
+    // Susunan sebelum ada tabel `files`.
+    const old = new Dexie("chatara-lama");
+    old.version(1).stores({
+      conversations: "id",
+      messages: "id, [conversationId+seq], status",
+    });
+    await old.table("conversations").put({ ...conversation(A, 1), firstSeq: 1, syncedSeq: 1 });
+    await old.table("messages").bulkPut([{ ...message(1), status: "sent" }, pending("p1")]);
+    old.close();
+
+    const upgraded = openStore("lama");
+    opened.push(upgraded);
+    const list = await upgraded.listMessages(A, 10);
+    expect(list.map((each) => each.id)).toEqual([message(1).id, "p1"]);
+    expect((await upgraded.listOutbox()).map((each) => each.id)).toEqual(["p1"]);
+    await upgraded.files.save("f1", new Blob(["baru"]));
+    expect(await (await upgraded.files.get("f1"))?.text()).toBe("baru");
   });
 });

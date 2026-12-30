@@ -60,16 +60,25 @@ export const conversationSchema = z.object({
 
 export const conversationListSchema = z.array(conversationSchema);
 
-export const newMessageSchema = z.object({
-  /** Dibuat di perangkat pengirim, supaya pengiriman ulang tidak membuat pesan dobel. */
-  id: clientIdSchema,
-  conversationId: idSchema,
-  kind: z.enum(["text"]),
-  /** Versi enkripsi. 0 berarti belum terenkripsi end-to-end. */
-  enc: z.literal(0),
-  /** Tidak dibaca server. */
-  payload: withoutNull(z.string().min(1).max(PAYLOAD_MAX)),
-});
+/** Jenis pesan yang isinya sebuah file. */
+export const fileKindSchema = z.enum(["image"]);
+
+export const newMessageSchema = z
+  .object({
+    /** Dibuat di perangkat pengirim, supaya pengiriman ulang tidak membuat pesan dobel. */
+    id: clientIdSchema,
+    conversationId: idSchema,
+    kind: z.enum(["text", ...fileKindSchema.options]),
+    /** File yang sudah diunggah. Server perlu tahu, untuk mengatur siapa yang boleh mengunduhnya. */
+    fileId: clientIdSchema.optional(),
+    /** Versi enkripsi. 0 berarti belum terenkripsi end-to-end. */
+    enc: z.literal(0),
+    /** Tidak dibaca server. */
+    payload: withoutNull(z.string().min(1).max(PAYLOAD_MAX)),
+  })
+  .refine(({ kind, fileId }) => (kind === "text") === (fileId === undefined), {
+    path: ["fileId"],
+  });
 
 export const messageSchema = z.object({
   id: z.uuid(),
@@ -119,6 +128,7 @@ export type Conversation = z.infer<typeof conversationSchema>;
 export type Member = z.infer<typeof memberSchema>;
 export type Role = z.infer<typeof roleSchema>;
 export type GroupEvent = z.infer<typeof groupEventSchema>;
+export type FileKind = z.infer<typeof fileKindSchema>;
 export type NewMessage = z.infer<typeof newMessageSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type MessagesQuery = z.infer<typeof messagesQuerySchema>;

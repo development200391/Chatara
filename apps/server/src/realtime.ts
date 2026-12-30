@@ -12,6 +12,8 @@ import { readAccessToken, type Session } from "./auth/tokens.ts";
 import type { GroupUpdate } from "./chat/groups.ts";
 import { saveMessage } from "./chat/messages.ts";
 import { parseInput, toFailure } from "./errors.ts";
+import { requireUploaded } from "./files/files.ts";
+import type { FileStorage } from "./files/storage.ts";
 import type { Notify } from "./push/notify.ts";
 
 /** Perangkat yang tidak menjawab selama ini dianggap sudah tidak terhubung. */
@@ -29,7 +31,7 @@ export interface Realtime {
 
 export function createRealtime(
   app: FastifyInstance,
-  { db, jwtSecret, notify }: PrivateOptions & { notify: Notify },
+  { db, jwtSecret, notify, storage }: PrivateOptions & { notify: Notify; storage: FileStorage },
 ): Realtime {
   const io = new Server<ClientEvents, ServerEvents, DefaultEventsMap, { session: Session }>(
     app.server,
@@ -73,6 +75,8 @@ export function createRealtime(
       try {
         const newMessage = parseInput(newMessageSchema, input);
         if (!(await isActive(db, session))) throw unauthorized();
+        const { fileId } = newMessage;
+        if (fileId) await requireUploaded(db, storage, session.userId, fileId);
         const { message, memberIds, isNew } = await saveMessage(db, session, newMessage);
         reply({ ok: true, seq: message.seq, createdAt: message.createdAt });
         // Yang dikirim ulang sudah pernah disiarkan. Kalau disiarkan lagi, notifikasinya dobel.

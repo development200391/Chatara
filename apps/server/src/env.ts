@@ -7,6 +7,7 @@ const optional = z
   .optional();
 
 const VAPID = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"] as const;
+const S3 = ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"] as const;
 
 const envSchema = z
   .object({
@@ -22,10 +23,20 @@ const envSchema = z
     VAPID_SUBJECT: optional,
     // Kosong berarti notifikasi Android mati.
     FCM_CREDENTIALS: optional,
+    STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+    STORAGE_DIR: z.string().min(1).default(".data/files"),
+    S3_ENDPOINT: optional.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    S3_REGION: z.string().min(1).default("us-east-1"),
+    S3_BUCKET: optional,
+    S3_ACCESS_KEY: optional,
+    S3_SECRET_KEY: optional,
   })
   .superRefine((env, context) => {
-    const missing = VAPID.filter((name) => !env[name]);
-    if (missing.length === VAPID.length) return;
+    const isEmpty = (name: keyof typeof env) => !env[name];
+    const missing = [
+      ...(VAPID.every(isEmpty) ? [] : VAPID.filter(isEmpty)),
+      ...(env.STORAGE_DRIVER === "s3" ? S3.filter(isEmpty) : []),
+    ];
     for (const name of missing) context.addIssue({ code: "custom", path: [name] });
   });
 

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { type Api, messageOf } from "./api.ts";
 import type { Friend } from "./contacts.ts";
 import { nameOf } from "./group.ts";
 import { parseOtherPhone } from "./people.ts";
+import type { Transfers } from "./transfers.ts";
 
 /** Menjalankan satu aksi ke server, lengkap dengan status sibuk dan pesan gagalnya. */
 export function useSubmit() {
@@ -70,6 +71,11 @@ export function usePeople(known: Friend[], { api, ownPhone, memberIds = [] }: Pe
 }
 
 export type People = ReturnType<typeof usePeople>;
+
+/** Kemajuan unggah atau unduh dalam persen, atau `undefined` kalau tidak sedang berjalan. */
+export function useProgress({ subscribe, progressOf }: Transfers, fileId: string) {
+  return useSyncExternalStore(subscribe, () => progressOf(fileId));
+}
 
 /** Hitung mundur sampai `time` (dalam milidetik), untuk tombol yang belum boleh ditekan. */
 export function useSecondsUntil(time: number) {

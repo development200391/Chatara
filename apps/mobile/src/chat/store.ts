@@ -143,8 +143,8 @@ export function createSqliteStore(db: Database): SqliteStore {
       write(() => insertMessage(message));
     },
 
-    async listPending() {
-      return listMessages("status = 'pending' ORDER BY id", []);
+    async listOutbox() {
+      return listMessages("status IN ('uploading', 'pending') ORDER BY id", []);
     },
 
     async setStatus(id, status) {
@@ -154,6 +154,13 @@ export function createSqliteStore(db: Database): SqliteStore {
           id,
         ]);
       });
+    },
+
+    async removeUnsent(id) {
+      const isRemovable = "id = ? AND status IN ('uploading', 'failed')";
+      if (listMessages(isRemovable, [id]).length === 0) return false;
+      write(() => db.runSync(`DELETE FROM messages WHERE ${isRemovable}`, [id]));
+      return true;
     },
 
     async countUnsent() {

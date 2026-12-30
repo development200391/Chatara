@@ -1,5 +1,7 @@
 import { formatPhone, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
+import { packFile } from "../src/file.ts";
+import { createId } from "../src/id.ts";
 import { initialOf, previewOf, titleOf } from "../src/labels.ts";
 import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
@@ -86,6 +88,20 @@ describe("previewOf", () => {
     expect(previewOf(inGroup(from(USER).last), USER)).toBe("Kamu: Halo");
     const left = { ...pending("p1"), kind: "system" as const, payload: '{"type":"left"}' };
     expect(previewOf(inGroup({ ...left, senderId: "budi" }), USER)).toBe("Budi keluar");
+  });
+
+  test("foto ditulis Foto", () => {
+    const image = (senderId: string) => {
+      const file = { id: createId(), size: 1, mime: "image/jpeg" as const, width: 1, height: 1 };
+      const payload = packFile({ ...file, preview: "" });
+      return chat({ ...pending("p1"), kind: "image", senderId, payload });
+    };
+    expect(previewOf(image("budi"), USER)).toBe("Foto");
+    expect(previewOf(image(USER), USER)).toBe("Kamu: Foto");
+    const group = image("budi");
+    const members = [user("budi", "Budi")];
+    group.conversation = { ...group.conversation, type: "group", members };
+    expect(previewOf(group, USER)).toBe("Budi: Foto");
   });
 
   test("isi tidak dikenal", () => {

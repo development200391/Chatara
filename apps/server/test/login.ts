@@ -1,11 +1,23 @@
 // Persiapan bersama untuk tes yang butuh login, memakai database dan Redis lokal.
 import { randomBytes, randomInt } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { conversationSchema, errorSchema, loginResultSchema } from "@chatara/shared";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect } from "vitest";
 import { buildApp } from "../src/app.ts";
 import { createDatabase } from "../src/db/client.ts";
-import { conversationMembers, conversations, devices, messages, users } from "../src/db/schema.ts";
+import {
+  conversationMembers,
+  conversations,
+  devices,
+  files,
+  messages,
+  users,
+} from "../src/db/schema.ts";
+import { createLocalStorage } from "../src/files/localStorage.ts";
+import type { FileStorage } from "../src/files/storage.ts";
 import { createRedis } from "../src/redis.ts";
 
 const { DATABASE_URL, REDIS_URL } = process.env;
@@ -16,6 +28,9 @@ export const secret = "rahasia-khusus-tes-minimal-32-karakter";
 export let app: ReturnType<typeof buildApp>;
 export let database: ReturnType<typeof createDatabase>;
 export let redis: ReturnType<typeof createRedis>;
+export let storage: FileStorage;
+/** Folder sementara tempat `storage` menyimpan file. */
+export let filesFolder: string;
 export const codes = new Map<string, string>();
 const phones: string[] = [];
 const ips: string[] = [];
@@ -26,6 +41,8 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
     database = createDatabase(DATABASE_URL as string);
     redis = createRedis(REDIS_URL as string);
     await new Promise((resolve) => redis.once("ready", resolve));
+    filesFolder = await mkdtemp(join(tmpdir(), "chatara-tes-"));
+    storage = createLocalStorage(filesFolder, secret);
     app = buildApp({
       ...(push && { push }),
       checks: { database: async () => {}, redis: async () => {} },
@@ -36,6 +53,7 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
         sendOtp: (phone, code) => {
           codes.set(phone, code);
         },
+        storage,
       },
     });
   });
@@ -55,13 +73,19 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
       await database.db.delete(conversations).where(inArray(conversations.id, joined));
       if (ids.length)
         await redis.del(
-          ...ids.flatMap((id) => [`lookup:${id}`, `contacts:${id}`, `invites:${id}`]),
+          ...ids.flatMap((id) =>
+            ["lookup", "contacts", "invites", "uploads", "upload-bytes"].map(
+              (key) => `${key}:${id}`,
+            ),
+          ),
         );
+      await database.db.delete(files).where(inArray(files.ownerId, ids));
       await database.db.delete(users).where(inArray(users.phone, phones));
       const keys = phones.flatMap((p) => [`otp:code:${p}`, `otp:resend:${p}`, `otp:phone:${p}`]);
       await redis.del(...keys, ...ips.map((ip) => `otp:ip:${ip}`));
     }
     await app.close();
+    await rm(filesFolder, { recursive: true });
     redis.disconnect();
     await database.pool.end();
   });

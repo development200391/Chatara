@@ -12,6 +12,9 @@ coverage/
 *.keystore
 *.jks
 
+# File kiriman pengguna, kalau STORAGE_DRIVER=local
+.data/
+
 # Log
 *.log
 

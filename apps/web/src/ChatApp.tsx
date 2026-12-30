@@ -1,4 +1,4 @@
-import { type ChatClient, createChatClient, type LocalStore } from "@chatara/client-core";
+import { type ChatClient, createChatClient } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useEffect, useState } from "react";
 import { AccountPage } from "./AccountPage.tsx";
@@ -10,7 +10,8 @@ import { NewChatPage } from "./NewChatPage.tsx";
 import { NewGroupPage } from "./NewGroupPage.tsx";
 import { usePush } from "./push.ts";
 import { useRoute } from "./route.ts";
-import { openStore } from "./store.ts";
+import { openStore, type WebStore } from "./store.ts";
+import { createTransport } from "./transport.ts";
 
 interface ChatAppProps {
   user: User;
@@ -61,7 +62,7 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
 }
 
 function useChat(userId: string) {
-  const [chat, setChat] = useState<{ client: ChatClient; store: LocalStore }>();
+  const [chat, setChat] = useState<{ client: ChatClient; store: WebStore }>();
   const [online, setOnline] = useState(false);
 
   useEffect(() => {
@@ -70,6 +71,7 @@ function useChat(userId: string) {
       userId,
       api: api.chat,
       store,
+      files: createTransport(store.files),
       onOnlineChange: setOnline,
       isVisible: () => document.visibilityState === "visible",
     });

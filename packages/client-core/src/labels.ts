@@ -1,3 +1,4 @@
+import { unpackPhoto } from "./file.ts";
 import { describeEvent, nameOf, senderNameOf } from "./group.ts";
 import type { Chat, LocalConversation } from "./store.ts";
 import { unpackText } from "./text.ts";
@@ -20,7 +21,7 @@ export function previewOf({ conversation, last }: Chat, ownId: string): string {
   if (!last) return conversation.lastSeq > 0 ? "Memuat pesan" : "Belum ada pesan";
   if (last.status === "failed") return "Gagal terkirim";
   if (last.kind === "system") return describeEvent(last, conversation, ownId);
-  const text = unpackText(last.payload) ?? "Pesan";
+  const text = unpackText(last.payload) ?? (unpackPhoto(last) ? "Foto" : "Pesan");
   if (last.senderId === ownId) return `Kamu: ${text}`;
   return conversation.type === "group"
     ? `${senderNameOf(conversation, last.senderId)}: ${text}`

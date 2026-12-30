@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, dan grup sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya foto, video, dan file, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, dan kirim foto sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya video, file, dan pesan suara, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -243,7 +243,7 @@ Chatara/
 | `payload` | Isi pesan. Server menyimpan apa adanya dan tidak membaca isinya |
 | `created_at` | Waktu diterima server |
 
-**attachments**: file di dalam pesan (`message_id`, `storage_key`, `mime`, `size`, `width`, `height`, `duration`, `thumb_key`)
+**files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
 
 **blocks** dan **reports**: pengguna yang diblokir dan laporan pelanggaran
 
@@ -277,7 +277,8 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
 | POST | `/v1/conversations/:id/members` | Tambah anggota grup |
 | PATCH, DELETE | `/v1/conversations/:id/members/:userId` | Atur admin, dan keluarkan anggota. Dengan ID sendiri berarti keluar dari grup |
-| POST | `/v1/uploads` | Minta alamat unggah file sementara |
+| POST | `/v1/uploads` | Minta alamat untuk mengunggah file, berlaku 1 jam. `null` kalau filenya sudah sampai |
+| GET | `/v1/files/:id` | Minta alamat untuk mengunduh file, berlaku 5 menit |
 
 ### Event Socket.IO
 
@@ -301,7 +302,8 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Penyimpanan token:** SecureStore di mobile, cookie `httpOnly` di web.
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
-- **File:** diunggah lewat alamat sementara, dengan batas ukuran dan jenis file yang dicek ulang di server.
+- **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
+- **Foto:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
 - **Notifikasi:** hanya berisi nama pengirim atau judul grup dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
 - **Desktop:** `contextIsolation` aktif, `nodeIntegration` mati, dan navigasi ke alamat luar diblokir.
@@ -424,8 +426,9 @@ Kunci akun layanan bisa dipakai siapa pun untuk mengirim notifikasi atas nama Ch
 | `REDIS_URL` | Alamat Redis |
 | `JWT_SECRET` | Teks acak panjang untuk menandatangani token, mulai Tahap 1 |
 | `OTP_PROVIDER` | `console` saat pengembangan, nama layanan SMS saat produksi. Mulai Tahap 1 |
-| `STORAGE_DRIVER` | `local` (folder di komputer) atau `s3`, mulai Tahap 3 |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Hanya kalau memakai `s3` |
+| `STORAGE_DRIVER` | Tempat foto dan file: `local` (folder di komputer) atau `s3` |
+| `STORAGE_DIR` | Folder untuk `local`, dihitung dari folder utama |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Hanya untuk `s3`. Bucket-nya tertutup untuk umum, dan CORS-nya mengizinkan `GET` dan `PUT` dari alamat versi web |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Kunci Web Push dan alamat kontak pengelola server. Diisi semua, atau dikosongkan semua |
 | `FCM_CREDENTIALS` | Nama berkas kunci akun layanan Firebase untuk notifikasi Android, dihitung dari folder utama |
 | `TURN_URL`, `TURN_SECRET` | Server TURN, mulai Tahap 5 |
@@ -508,8 +511,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Anggota baru tidak bisa melihat pesan sebelum bergabung
 
 **Media**
-- [ ] Unggah langsung ke penyimpanan file, dengan persentase
-- [ ] Kompres foto dan buat gambar kecil sebelum dikirim
+- [x] Unggah langsung ke penyimpanan file, dengan persentase
+- [x] Kompres foto dan buat gambar kecil sebelum dikirim
 - [ ] Kirim video, file, dan pesan suara
 - [ ] Foto profil dan foto grup
 

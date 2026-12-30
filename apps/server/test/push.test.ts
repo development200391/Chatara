@@ -20,6 +20,7 @@ import {
   post,
   redis,
   secret,
+  storage,
   useLogin,
   uuidv7,
 } from "./login.ts";
@@ -82,7 +83,7 @@ describe.skipIf(!hasServices)("notifikasi", () => {
 
     const off = buildApp({
       checks: { database: async () => {}, redis: async () => {} },
-      auth: { db: database.db, redis, jwtSecret: secret, sendOtp: () => {} },
+      auth: { db: database.db, redis, jwtSecret: secret, sendOtp: () => {}, storage },
     });
     const response = await off.inject({
       url: "/v1/push",

@@ -12,9 +12,13 @@ import type {
 } from "@chatara/shared";
 import { Server, type Socket } from "socket.io";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { ApiFailure } from "../src/api.ts";
 import { type ChatApi, createChatClient } from "../src/client.ts";
+import { type Photo, unpackPhoto } from "../src/file.ts";
 import { createId } from "../src/id.ts";
+import type { LocalMessage } from "../src/store.ts";
 import { packText, unpackText } from "../src/text.ts";
+import type { FileTransport } from "../src/transfers.ts";
 import { memoryStore } from "./memoryStore.ts";
 
 const ME = crypto.randomUUID();
@@ -88,7 +92,7 @@ async function fakeServer(pageSize = 50) {
       conversationId,
       seq,
       senderId,
-      kind: "text",
+      kind: input.kind ?? "text",
       enc: 0,
       payload: input.payload ?? packText(`pesan ${seq}`),
       createdAt: new Date().toISOString(),
@@ -134,7 +138,12 @@ async function fakeServer(pageSize = 50) {
   return {
     state,
     url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
-    api: { listConversations, listMessages },
+    api: {
+      listConversations,
+      listMessages,
+      requestUpload: async (id: string, _size: number): Promise<string | null> => `unggah/${id}`,
+      requestDownload: async (id: string) => `unduh/${id}`,
+    },
     open,
     add,
     messages: (id: string) => chatOf(id).messages,
@@ -160,8 +169,28 @@ async function fakeServer(pageSize = 50) {
 
 type FakeServer = Awaited<ReturnType<typeof fakeServer>>;
 
-function setup(server: FakeServer, isVisible = () => true) {
-  const store = memoryStore();
+/** Unggahan langsung berhasil, kecuali `upload` diganti. */
+function fakeFiles() {
+  const files = {
+    uploaded: [] as string[],
+    removed: [] as string[],
+    upload: async (_id: string, _signal: AbortSignal): Promise<void> => {},
+  };
+  const transport: FileTransport = {
+    async upload(id, _url, { signal }) {
+      await files.upload(id, signal);
+      files.uploaded.push(id);
+    },
+    async download() {},
+    async remove(id) {
+      files.removed.push(id);
+    },
+  };
+  return { files, transport };
+}
+
+function setup(server: FakeServer, isVisible = () => true, store = memoryStore()) {
+  const { files, transport } = fakeFiles();
   const online: boolean[] = [];
   const renewals: boolean[] = [];
   let tokens = 0;
@@ -177,6 +206,7 @@ function setup(server: FakeServer, isVisible = () => true) {
     userId: ME,
     api,
     store,
+    files: transport,
     onOnlineChange: (value) => online.push(value),
     isVisible,
   });
@@ -192,7 +222,7 @@ function setup(server: FakeServer, isVisible = () => true) {
   /** Menunggu sinkron awal selesai untuk percakapan ini. */
   const synced = (id: string, seq: number) =>
     until(async () => expect((await store.getConversation(id))?.syncedSeq).toBe(seq));
-  return { client, store, online, renewals, texts, statuses, seqs, connect, synced };
+  return { client, store, files, online, renewals, texts, statuses, seqs, connect, synced };
 }
 
 const range = (from: number, to: number) =>
@@ -310,7 +340,7 @@ describe("createChatClient", () => {
 
       refuse = false;
       const failed = me.store.view(chat.id)[1];
-      await me.client.resend(failed?.id ?? "");
+      await me.client.resend(failed as LocalMessage);
       await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
       expect(server.state.received).toHaveLength(3);
       expect(server.state.received[2]?.id).toBe(failed?.id);
@@ -635,4 +665,210 @@ describe("sinkron banyak percakapan", () => {
     }
     expect(unhandled).not.toHaveBeenCalled();
   }, 10_000);
+});
+
+describe("kirim foto", () => {
+  const photo = (): Photo => ({
+    id: createId(),
+    size: 1000,
+    mime: "image/jpeg",
+    width: 800,
+    height: 600,
+    preview: "AAAA",
+  });
+
+  /** Unggahan yang ditahan sampai `release`, dan gagal kalau dibatalkan. */
+  function gate(files: ReturnType<typeof fakeFiles>["files"]) {
+    const waiting = new Map<string, { release: () => void; signal: AbortSignal }>();
+    files.upload = (id, signal) =>
+      new Promise<void>((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("dibatalkan")));
+        waiting.set(id, { release: resolve, signal });
+      });
+    const started = (id: string) => until(() => expect(waiting.has(id)).toBe(true));
+    const release = async (id: string) => {
+      await started(id);
+      waiting.get(id)?.release();
+    };
+    return { waiting, started, release };
+  }
+
+  async function ready() {
+    const server = await fakeServer();
+    const chat = server.open();
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await me.synced(chat.id, 0);
+    const sentFiles = () => server.state.received.map((m) => m.fileId ?? unpackText(m.payload));
+    return { server, chat, me, sentFiles };
+  }
+
+  test("diunggah dulu, baru dikirim dengan fileId", async () => {
+    const { server, chat, me } = await ready();
+    const { release, started } = gate(me.files);
+    const one = photo();
+    await me.client.sendPhoto(chat.id, one);
+    await started(one.id);
+    expect(me.statuses(chat.id)).toEqual(["uploading"]);
+    expect(server.state.received).toEqual([]);
+
+    await release(one.id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    expect(me.files.uploaded).toEqual([one.id]);
+    expect(server.state.received).toMatchObject([{ kind: "image", fileId: one.id }]);
+    expect(unpackPhoto(me.store.view(chat.id)[0] as LocalMessage)).toEqual(one);
+  });
+
+  test("sudah sampai di penyimpanan: tidak diunggah lagi, langsung dikirim", async () => {
+    const server = await fakeServer();
+    server.api.requestUpload = async () => null;
+    const chat = server.open();
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await me.client.sendPhoto(chat.id, photo());
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    expect(me.files.uploaded).toEqual([]);
+  });
+
+  test("teks yang ditulis setelah foto tidak menunggu foto", async () => {
+    const { chat, me, sentFiles } = await ready();
+    const { release } = gate(me.files);
+    const one = photo();
+    await me.client.sendPhoto(chat.id, one);
+    await me.client.send(chat.id, "duluan");
+    await until(() => expect(sentFiles()).toEqual(["duluan"]));
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "uploading"]));
+
+    await release(one.id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+    expect(sentFiles()).toEqual(["duluan", one.id]);
+  });
+
+  test("beberapa foto tetap berurutan walau yang kedua selesai duluan", async () => {
+    const { chat, me, sentFiles } = await ready();
+    const { release, started } = gate(me.files);
+    const [one, two] = [photo(), photo()];
+    await me.client.sendPhoto(chat.id, one);
+    await me.client.sendPhoto(chat.id, two);
+    await started(one.id);
+    await release(two.id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["uploading", "pending"]));
+    // Teks sesudahnya terkirim, jadi antreannya sudah berjalan dan foto kedua tetap menunggu.
+    await me.client.send(chat.id, "penanda");
+    await until(() => expect(sentFiles()).toEqual(["penanda"]));
+
+    await release(one.id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent", "sent"]));
+    expect(sentFiles()).toEqual(["penanda", one.id, two.id]);
+  });
+
+  test.each([
+    ["jaringan putus", new Error("terputus")],
+    ["server tidak terjangkau", new ApiFailure("offline", "offline")],
+    ["kesalahan server", new ApiFailure("internal", "rusak")],
+  ])("unggahan gagal karena %s: dicoba lagi", async (_name, error) => {
+    const { chat, me, sentFiles } = await ready();
+    let failures = 1;
+    me.files.upload = async () => {
+      if (failures > 0) {
+        failures--;
+        throw error;
+      }
+    };
+    const one = photo();
+    await me.client.sendPhoto(chat.id, one);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    expect(sentFiles()).toEqual([one.id]);
+    expect(failures).toBe(0);
+  });
+
+  test.each(["rate_limited", "invalid_request"] as const)(
+    "%s: failed tanpa dicoba lagi, lalu bisa dikirim ulang",
+    async (code) => {
+      const server = await fakeServer();
+      let requests = 0;
+      let refuse = true;
+      server.api.requestUpload = async (id) => {
+        requests++;
+        if (refuse) throw new ApiFailure(code, code);
+        return `unggah/${id}`;
+      };
+      const chat = server.open();
+      const me = setup(server);
+      await me.store.saveConversations([chat]);
+      await me.connect();
+      const one = photo();
+      await me.client.sendPhoto(chat.id, one);
+      await until(() => expect(me.statuses(chat.id)).toEqual(["failed"]));
+      expect(requests).toBe(1);
+      expect(server.state.received).toEqual([]);
+
+      refuse = false;
+      await me.client.resend(me.store.view(chat.id)[0] as LocalMessage);
+      await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+      expect(server.state.received).toMatchObject([{ fileId: one.id }]);
+    },
+  );
+
+  test("discard saat diunggah: unggahan dibatalkan, pesan dan filenya dihapus", async () => {
+    const { chat, me, sentFiles } = await ready();
+    const { waiting, started, release } = gate(me.files);
+    const [one, two] = [photo(), photo()];
+    await me.client.sendPhoto(chat.id, one);
+    await me.client.sendPhoto(chat.id, two);
+    await started(one.id);
+    await me.client.discard(me.store.view(chat.id)[0] as LocalMessage);
+    expect(waiting.get(one.id)?.signal.aborted).toBe(true);
+    expect(me.files.removed).toEqual([one.id]);
+    expect(me.store.view(chat.id)).toHaveLength(1);
+    await until(() => expect(me.client.transfers.progressOf(one.id)).toBeUndefined());
+
+    // Foto berikutnya tidak tertahan oleh yang dibatalkan.
+    await release(two.id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    expect(sentFiles()).toEqual([two.id]);
+  });
+
+  test("discard: yang gagal terhapus beserta filenya, yang sudah terkirim tidak", async () => {
+    const { chat, me } = await ready();
+    const one = photo();
+    await me.client.sendPhoto(chat.id, one);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    await me.client.discard(me.store.view(chat.id)[0] as LocalMessage);
+    expect(me.files.removed).toEqual([]);
+    expect(me.statuses(chat.id)).toEqual(["sent"]);
+
+    me.files.upload = async () => {
+      throw new ApiFailure("not_found", "hilang");
+    };
+    const two = photo();
+    await me.client.sendPhoto(chat.id, two);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "failed"]));
+    await me.client.discard(me.store.view(chat.id)[1] as LocalMessage);
+    expect(me.files.removed).toEqual([two.id]);
+    expect(me.statuses(chat.id)).toEqual(["sent"]);
+  });
+
+  test("belum terkirim saat aplikasi ditutup: dilanjutkan oleh klien baru", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    const first = setup(server);
+    const { waiting, started } = gate(first.files);
+    await first.store.saveConversations([chat]);
+    await first.connect();
+    const one = photo();
+    await first.client.sendPhoto(chat.id, one);
+    await started(one.id);
+    first.client.stop();
+    expect(waiting.get(one.id)?.signal.aborted).toBe(true);
+    expect(first.statuses(chat.id)).toEqual(["uploading"]);
+
+    const second = setup(server, () => true, first.store);
+    await second.connect();
+    await until(() => expect(second.statuses(chat.id)).toEqual(["sent"]));
+    expect(second.files.uploaded).toEqual([one.id]);
+    expect(server.state.received).toMatchObject([{ fileId: one.id }]);
+  });
 });

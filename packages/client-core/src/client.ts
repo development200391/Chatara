@@ -9,9 +9,12 @@ import type {
   ServerEvents,
 } from "@chatara/shared";
 import { io, type Socket } from "socket.io-client";
+import { ApiFailure } from "./api.ts";
+import { type Photo, packFile, unpackPhoto } from "./file.ts";
 import { createId } from "./id.ts";
-import type { ChatStore, LocalMessage } from "./store.ts";
+import type { ChatStore, LocalMessage, UnsentStatus } from "./store.ts";
 import { packText } from "./text.ts";
+import { createTransfers, type FileApi, type FileTransport } from "./transfers.ts";
 import { createWorker } from "./worker.ts";
 
 const SYNC_AT_ONCE = 5;
@@ -21,9 +24,11 @@ const MAX_RETRY_MS = 30_000;
 
 /** Kegagalan yang tidak akan berhasil walau dikirim ulang. */
 const permanentErrors: ErrorCode[] = ["invalid_request", "not_found"];
+/** Batas harian file baru pulih besok, jadi pengguna yang menentukan kapan diulang. */
+const permanentUploadErrors: ApiFailure["code"][] = [...permanentErrors, "rate_limited"];
 
 /** Permintaan ke server yang dibutuhkan. Cara loginnya berbeda di web dan mobile. */
-export interface ChatApi {
+export interface ChatApi extends FileApi {
   /** Token yang masih berlaku. `renew` memaksa token baru. */
   accessToken(renew: boolean): Promise<string>;
   listConversations(): Promise<Conversation[]>;
@@ -36,6 +41,7 @@ interface ChatClientOptions {
   userId: string;
   api: ChatApi;
   store: ChatStore;
+  files: FileTransport;
   onOnlineChange?: (online: boolean) => void;
   /** Apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
   isVisible: () => boolean;
@@ -50,6 +56,7 @@ export function createChatClient({
   userId,
   api,
   store,
+  files,
   onOnlineChange,
   isVisible,
 }: ChatClientOptions) {
@@ -135,15 +142,67 @@ export function createChatClient({
     }
   }
 
+  const transfers = createTransfers(api, files);
+  /** Satu untuk setiap pesan yang filenya belum sampai, dan masing-masing mencoba lagi sendiri. */
+  const uploads = new Map<string, ReturnType<typeof createWorker>>();
+
+  function createUpload(message: LocalMessage) {
+    let finished = false;
+    return createWorker(async () => {
+      if (finished) return;
+      const photo = unpackPhoto(message);
+      let status: UnsentStatus = "failed";
+      try {
+        if (photo) {
+          await transfers.upload(photo.id, photo.size);
+          status = "pending";
+        }
+      } catch (error) {
+        if (!(error instanceof ApiFailure && permanentUploadErrors.includes(error.code)))
+          throw error;
+      }
+      await store.setStatus(message.id, status);
+      finished = true;
+      uploads.delete(message.id);
+      outbox.run();
+    });
+  }
+
+  const uploader = createWorker(async () => {
+    for (const message of await store.listOutbox()) {
+      if (stopped) return;
+      if (message.status !== "uploading") continue;
+      const upload = uploads.get(message.id) ?? createUpload(message);
+      uploads.set(message.id, upload);
+      upload.runNow();
+    }
+  });
+
   // Satu per satu, supaya urutannya sama dengan urutan menulisnya.
   const outbox = createWorker(async () => {
-    for (const message of await store.listPending()) {
+    /** Percakapan yang masih punya foto untuk diunggah. */
+    const uploading = new Set<string>();
+    for (const message of await store.listOutbox()) {
       if (!socket.connected) return;
-      const { id, conversationId, enc, payload } = message;
-      const reply = await deliver({ id, conversationId, kind: "text", enc: 0, payload });
+      const { id, conversationId, kind, enc, payload } = message;
+      if (message.status === "uploading") {
+        uploading.add(conversationId);
+        continue;
+      }
+      const fileId = unpackPhoto(message)?.id;
+      // Foto yang dipilih bersama tetap berurutan. Teks tidak perlu menunggu foto.
+      if (fileId && uploading.has(conversationId)) continue;
+      const reply = await deliver({
+        id,
+        conversationId,
+        kind: kind as NewMessage["kind"],
+        enc: 0,
+        payload,
+        ...(fileId && { fileId }),
+      });
 
       if (reply.ok) {
-        const { senderId, kind } = message;
+        const { senderId } = message;
         const { seq, createdAt } = reply;
         await receive({ id, conversationId, seq, senderId, kind, enc, payload, createdAt });
       } else if (permanentErrors.includes(reply.error)) {
@@ -174,6 +233,7 @@ export function createChatClient({
     onOnlineChange?.(true);
     sync.runNow();
     outbox.runNow();
+    uploader.runNow();
   });
   socket.on("disconnect", () => {
     onOnlineChange?.(false);
@@ -195,7 +255,23 @@ export function createChatClient({
     }).catch(() => sync.run());
   });
 
+  /** Menyimpan pesan baru di perangkat. Pengirimannya berjalan sendiri setelah itu. */
+  const addMessage = (
+    conversationId: string,
+    content: Pick<LocalMessage, "kind" | "payload" | "status">,
+  ) =>
+    store.addPending({
+      ...content,
+      id: createId(),
+      conversationId,
+      senderId: userId,
+      enc: 0,
+      createdAt: new Date().toISOString(),
+    });
+
   return {
+    transfers,
+
     start() {
       socket.connect();
     },
@@ -205,6 +281,9 @@ export function createChatClient({
       clearTimeout(retryTimer);
       sync.stop();
       outbox.stop();
+      uploader.stop();
+      for (const upload of uploads.values()) upload.stop();
+      transfers.cancelAll();
       socket.disconnect();
     },
 
@@ -216,23 +295,39 @@ export function createChatClient({
 
     /** Selesai begitu pesan tersimpan di perangkat. Pengirimannya berjalan sendiri. */
     async send(conversationId: string, text: string) {
-      const message: LocalMessage = {
-        id: createId(),
-        conversationId,
-        senderId: userId,
+      await addMessage(conversationId, {
         kind: "text",
-        enc: 0,
         payload: packText(text),
-        createdAt: new Date().toISOString(),
         status: "pending",
-      };
-      await store.addPending(message);
+      });
       outbox.run();
     },
 
-    async resend(messageId: string) {
-      await store.setStatus(messageId, "pending");
-      outbox.run();
+    /** Fotonya harus sudah tersimpan di perangkat ini. */
+    async sendPhoto(conversationId: string, photo: Photo) {
+      await addMessage(conversationId, {
+        kind: "image",
+        payload: packFile(photo),
+        status: "uploading",
+      });
+      uploader.run();
+    },
+
+    async resend(message: LocalMessage) {
+      const hasFile = unpackPhoto(message) !== undefined;
+      await store.setStatus(message.id, hasFile ? "uploading" : "pending");
+      (hasFile ? uploader : outbox).run();
+    },
+
+    /** Membatalkan pesan yang filenya sedang diunggah, atau menghapus yang gagal terkirim. */
+    async discard(message: LocalMessage) {
+      if (!(await store.removeUnsent(message.id))) return;
+      uploads.get(message.id)?.stop();
+      uploads.delete(message.id);
+      const photo = unpackPhoto(message);
+      if (!photo) return;
+      transfers.cancel(photo.id);
+      await files.remove(photo.id);
     },
 
     loadOlder(conversationId: string) {

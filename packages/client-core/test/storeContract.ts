@@ -168,7 +168,7 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       await store.addPending(pending(sent.id));
       await store.receive(sent);
       expect(await store.listMessages(A, 100)).toEqual([{ ...sent, status: "sent" }]);
-      expect(await store.listPending()).toEqual([]);
+      expect(await store.listOutbox()).toEqual([]);
     });
   });
 
@@ -264,12 +264,12 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect((await seqs()).slice(0, 4)).toEqual([9, 10, 11, 12]);
     });
 
-    test("listPending urut dari yang paling dulu ditulis, tanpa yang gagal", async () => {
+    test("listOutbox urut dari yang paling dulu ditulis, tanpa yang gagal", async () => {
       await store.addPending(pending("0003", 3));
       await store.addPending(pending("0001", 1, B));
       await store.addPending(pending("0002", 2));
       await store.addPending({ ...pending("0000", 0), status: "failed" });
-      expect((await store.listPending()).map((each) => each.id)).toEqual(["0001", "0002", "0003"]);
+      expect((await store.listOutbox()).map((each) => each.id)).toEqual(["0001", "0002", "0003"]);
     });
 
     test("setStatus mengubah yang belum terkirim saja", async () => {
@@ -281,9 +281,66 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
 
       await store.addPending(pending("p1"));
       await store.setStatus("p1", "failed");
-      expect(await store.listPending()).toEqual([]);
+      expect(await store.listOutbox()).toEqual([]);
       await store.setStatus("p1", "pending");
-      expect((await store.listPending()).map((each) => each.id)).toEqual(["p1"]);
+      expect((await store.listOutbox()).map((each) => each.id)).toEqual(["p1"]);
+    });
+  });
+
+  describe("unggahan", () => {
+    const uploading = (id: string, minute = 100): LocalMessage => ({
+      ...pending(id, minute),
+      kind: "image",
+      status: "uploading",
+    });
+    const outbox = async () => (await store.listOutbox()).map((each) => [each.id, each.status]);
+
+    test("uploading tersimpan, ikut antrean sesuai urutan, dan belum terkirim", async () => {
+      await store.saveConversations([conversation()]);
+      await store.addPending(pending("0002", 2));
+      await store.addPending(uploading("0001", 1));
+      await store.addPending({ ...uploading("0000", 0), status: "failed" });
+      expect(await outbox()).toEqual([
+        ["0001", "uploading"],
+        ["0002", "pending"],
+      ]);
+      const list = await store.listMessages(A, 10);
+      expect(list.map((each) => each.id)).toEqual(["0000", "0001", "0002"]);
+      expect(await store.countUnsent()).toBe(3);
+      expect((await store.listChats())[0]?.last?.id).toBe("0002");
+    });
+
+    test("setStatus: uploading menjadi pending atau failed, dan sebaliknya", async () => {
+      await store.addPending(uploading("p1"));
+      await store.setStatus("p1", "pending");
+      expect(await outbox()).toEqual([["p1", "pending"]]);
+      await store.setStatus("p1", "failed");
+      expect(await outbox()).toEqual([]);
+      await store.setStatus("p1", "uploading");
+      expect(await outbox()).toEqual([["p1", "uploading"]]);
+    });
+
+    test("removeUnsent menghapus yang sedang diunggah atau gagal", async () => {
+      await store.addPending(uploading("p1"));
+      await store.addPending({ ...pending("p2"), status: "failed" });
+      expect(await store.removeUnsent("p1")).toBe(true);
+      expect(await store.removeUnsent("p2")).toBe(true);
+      expect(await store.removeUnsent("p1")).toBe(false);
+      expect(await store.countUnsent()).toBe(0);
+      expect(await outbox()).toEqual([]);
+    });
+
+    test("removeUnsent menolak yang siap dikirim, terkirim, atau tidak ada", async () => {
+      await store.saveConversations([conversation()]);
+      await store.receive(message(1));
+      await store.addPending(pending("p1"));
+      for (const id of [message(1).id, "p1", "tidak-ada"]) {
+        expect(await store.removeUnsent(id)).toBe(false);
+      }
+      expect((await store.listMessages(A, 10)).map((each) => each.status)).toEqual([
+        "sent",
+        "pending",
+      ]);
     });
   });
 
@@ -376,7 +433,7 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       await store.addPending({ ...pending("p1"), payload: text });
       const list = await store.listMessages(A, 10);
       expect(list.map((each) => each.payload)).toEqual([text, text]);
-      expect((await store.listPending())[0]?.payload).toBe(text);
+      expect((await store.listOutbox())[0]?.payload).toBe(text);
     });
 
     test("pesan tanpa seq tidak punya properti seq", async () => {
@@ -384,7 +441,7 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       await store.addPending(pending("p1"));
       const found = [
         ...(await store.listMessages(A, 10)),
-        ...(await store.listPending()),
+        ...(await store.listOutbox()),
         (await store.listChats())[0]?.last,
       ];
       expect(found).toHaveLength(3);

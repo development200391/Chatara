@@ -8,31 +8,27 @@ import {
   readRoom,
   roleOf,
   senderNameOf,
-  TEXT_MAX,
+  type Transfers,
   titleOf,
+  unpackPhoto,
   unpackText,
 } from "@chatara/client-core";
-import { useSubmit } from "@chatara/client-core/react";
+import { useProgress, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { dismissNotificationAsync } from "expo-notifications";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  FlatList,
-  KeyboardAvoidingView,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useChat } from "../../chat/ChatProvider.tsx";
+import { type Chat, useChat } from "../../chat/ChatProvider.tsx";
+import { Composer } from "../../chat/Composer.tsx";
 import { MissingChat } from "../../chat/MissingChat.tsx";
+import { PhotoMessage } from "../../chat/PhotoMessage.tsx";
 import type { SqliteStore } from "../../chat/store.ts";
 import { useStored } from "../../chat/useStored.ts";
 import { useSession } from "../../session.tsx";
-import { fontFamily, useTheme } from "../../theme.ts";
+import { useTheme } from "../../theme.ts";
 import { Avatar } from "../../ui/Avatar.tsx";
 import { bubble } from "../../ui/Bubble.tsx";
 import { Button } from "../../ui/Button.tsx";
@@ -70,7 +66,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const { conversation, hasMoreHere } = room;
   if (!conversation) return <MissingChat />;
 
-  const { client } = chat;
+  const { client, files } = chat;
   const isGroup = conversation.type === "group";
   const hasLeft = roleOf(conversation, user.id) === "left";
   const title = titleOf(conversation, user.id);
@@ -114,11 +110,11 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         renderItem={({ item, index }) => (
           <MessageItem
             message={item}
+            chat={chat}
             previous={messages[index + 1]}
             own={item.senderId === user.id}
             sender={isGroup ? senderNameOf(conversation, item.senderId) : undefined}
             event={item.kind === "system" ? describeEvent(item, conversation, user.id) : undefined}
-            onResend={client.resend}
           />
         )}
         contentContainerStyle={styles.messages}
@@ -142,8 +138,12 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         ) : (
           <Composer
             title={title}
-            onSend={async (text) => {
-              await client.send(id, text);
+            onSend={async (text, photos) => {
+              for (const { photo, uri } of photos) {
+                await files.adopt(photo.id, uri);
+                await client.sendPhoto(id, photo);
+              }
+              if (text) await client.send(id, text);
               list.current?.scrollToOffset({ offset: 0 });
             }}
           />
@@ -182,6 +182,7 @@ function ChatTitle({ title, detail, onPress }: ChatTitleProps) {
 
 interface MessageItemProps {
   message: LocalMessage;
+  chat: Chat;
   /** Pesan tepat sebelumnya, untuk tahu kapan harinya berganti. */
   previous: LocalMessage | undefined;
   own: boolean;
@@ -189,18 +190,20 @@ interface MessageItemProps {
   sender: string | undefined;
   /** Kalimat untuk perubahan grup, sebagai ganti isi pesan. */
   event: string | undefined;
-  onResend: (id: string) => void;
 }
 
 const statusText: Record<LocalMessage["status"], string> = {
   sent: "Terkirim",
+  uploading: "Sedang diunggah",
   pending: "Menunggu",
   failed: "Gagal terkirim",
 };
 
-function MessageItem({ message, previous, own, sender, event, onResend }: MessageItemProps) {
+function MessageItem({ message, chat, previous, own, sender, event }: MessageItemProps) {
   const theme = useTheme();
+  const { client, files } = chat;
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
+  const photo = unpackPhoto(message);
   const time = formatTime(message.createdAt);
   const day = formatDay(message.createdAt);
   const isNewDay = !previous || formatDay(previous.createdAt) !== day;
@@ -226,59 +229,49 @@ function MessageItem({ message, previous, own, sender, event, onResend }: Messag
             {sender}
           </Hint>
         )}
-        <View
-          style={[
-            styles.bubble,
-            own ? bubble.answer : bubble.ask,
-            { backgroundColor: own ? theme.ask : theme.pending },
-          ]}
-        >
-          <Text selectable style={own && styles.ownText}>
-            {text ?? "Pesan ini belum didukung. Perbarui aplikasinya."}
-          </Text>
-        </View>
+        {photo ? (
+          <PhotoMessage photo={photo} own={own} files={files} transfers={client.transfers} />
+        ) : (
+          <View
+            style={[
+              styles.bubble,
+              own ? bubble.answer : bubble.ask,
+              { backgroundColor: own ? theme.ask : theme.pending },
+            ]}
+          >
+            <Text selectable style={own && styles.ownText}>
+              {text ?? "Pesan ini belum didukung. Perbarui aplikasinya."}
+            </Text>
+          </View>
+        )}
         <Hint
           style={styles.info}
           accessibilityLabel={own ? `${time}, ${statusText[message.status]}` : time}
         >
           {time}
-          {own && (message.status === "sent" ? " ✓" : ` · ${statusText[message.status]}`)}
+          {message.status === "uploading" && photo ? (
+            <UploadProgress transfers={client.transfers} fileId={photo.id} />
+          ) : (
+            own && (message.status === "sent" ? " ✓" : ` · ${statusText[message.status]}`)
+          )}
         </Hint>
+        {message.status === "uploading" && (
+          <Button kind="link" title="Batal" onPress={() => client.discard(message)} />
+        )}
         {message.status === "failed" && (
-          <Button kind="link" title="Kirim ulang" onPress={() => onResend(message.id)} />
+          <View style={styles.actions}>
+            <Button kind="link" title="Hapus" onPress={() => client.discard(message)} />
+            <Button kind="link" title="Kirim ulang" onPress={() => client.resend(message)} />
+          </View>
         )}
       </View>
     </View>
   );
 }
 
-function Composer({ title, onSend }: { title: string; onSend: (text: string) => void }) {
-  const theme = useTheme();
-  const [text, setText] = useState("");
-
-  function send() {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    setText("");
-    onSend(trimmed);
-  }
-
-  return (
-    <View style={styles.composer}>
-      <TextInput
-        accessibilityLabel={`Pesan untuk ${title}`}
-        placeholder="Tulis pesan"
-        placeholderTextColor={theme.textSoft}
-        cursorColor={theme.text}
-        multiline
-        maxLength={TEXT_MAX}
-        value={text}
-        onChangeText={setText}
-        style={[styles.input, { color: theme.text, borderColor: theme.line }]}
-      />
-      <Button title="Kirim" onPress={send} />
-    </View>
-  );
+function UploadProgress({ transfers, fileId }: { transfers: Transfers; fileId: string }) {
+  const progress = useProgress(transfers, fileId);
+  return progress === undefined ? " · Menunggu" : ` · Mengunggah ${progress}%`;
 }
 
 const styles = StyleSheet.create({
@@ -296,23 +289,6 @@ const styles = StyleSheet.create({
   bubble: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 22 },
   ownText: { color: "#FFFFFF" },
   info: { paddingHorizontal: 4, fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] },
+  actions: { flexDirection: "row", gap: 16 },
   closed: { padding: 16, textAlign: "center" },
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  input: {
-    flex: 1,
-    minHeight: 48,
-    maxHeight: 160,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderWidth: 2,
-    borderRadius: 24,
-    fontFamily,
-    fontSize: 16,
-  },
 });

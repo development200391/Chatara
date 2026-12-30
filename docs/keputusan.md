@@ -2,6 +2,19 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Kirim foto
+
+- **Isi foto tidak lewat server aplikasi.** Server hanya memberi alamat sementara yang ditandatangani, lalu perangkat mengunggah dan mengunduh langsung ke penyimpanan file.
+- **Penyimpanan lokal bekerja dengan cara yang sama.** Saat pengembangan, server menyediakan alamat bertanda tangan sendiri dan menyimpan ke folder. Jadi jalur yang dipakai aplikasi sama dengan S3, tanpa perlu memasang apa pun.
+- **Server hanya tahu ukuran dan pemilik file.** Jenis, lebar, tinggi, dan gambar kecilnya ada di dalam pesan. Dengan begitu tidak ada yang perlu diubah saat isi pesan dan file mulai dienkripsi. Konsekuensinya, penerima yang harus memeriksa jenisnya: hanya JPEG, PNG, WebP, dan GIF yang ditampilkan.
+- **Foto dikecilkan sampai sisi terpanjangnya 1.600 piksel** di perangkat pengirim. Foto uji 2 MB jadi sekitar 250 KB. Lokasi dan data kamera ikut hilang karena gambarnya ditulis ulang.
+- **Pesan foto tersimpan di perangkat dulu, baru diunggah.** Kalau aplikasinya dimatikan atau sinyal putus, unggahannya diulang sendiri. Foto yang dipilih bersama tetap berurutan, sedangkan teks tidak menunggu foto selesai.
+- **Satu file hanya untuk satu pesan**, jadi hak mengunduhnya mengikuti hak membaca pesannya. File yang tidak jadi dikirim dihapus setelah 7 hari.
+- **Yang belum dicegah:** selama alamat unggahnya masih berlaku (1 jam), pengirim bisa menimpa isi file dengan isi lain yang ukurannya sama. Ini selesai di Tahap 6, karena kunci enkripsinya hanya cocok dengan isi yang asli.
+- **Persentase berhenti di 99% sampai server menjawab.** Data yang sudah diserahkan ke sistem operasi belum tentu sampai.
+- **Alamat S3 ditandatangani dengan `aws4fetch`**, satu berkas kecil. AWS SDK membawa puluhan paket, sedangkan yang dibutuhkan hanya tanda tangan dan dua permintaan.
+- **Di Android, foto dipilih lewat pemilih foto bawaan**, jadi Chatara tidak meminta izin membuka galeri.
+
 ## 30 Desember 2026: Grup
 
 - **Setiap perubahan grup dicatat sebagai pesan `system`** dengan nomor urut seperti pesan biasa, contohnya "Rani menambahkan Doni". Jadi perangkat yang sedang offline mendapat catatannya lewat sinkron yang sama, tanpa jalur terpisah.

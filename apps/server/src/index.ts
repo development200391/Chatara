@@ -3,9 +3,15 @@ import { buildApp } from "./app.ts";
 import type { SendOtp } from "./auth/routes.ts";
 import { createDatabase } from "./db/client.ts";
 import { type Env, loadEnv } from "./env.ts";
+import { removeUnusedFiles } from "./files/files.ts";
+import { createLocalStorage } from "./files/localStorage.ts";
+import { createS3Storage } from "./files/s3Storage.ts";
+import type { FileStorage } from "./files/storage.ts";
 import { createAndroidPush } from "./push/android.ts";
 import { createWebPush } from "./push/web.ts";
 import { createRedis } from "./redis.ts";
+
+const CLEAN_EVERY_MS = 6 * 60 * 60 * 1000;
 
 const env = loadEnv();
 const { db, pool } = createDatabase(env.DATABASE_URL);
@@ -17,10 +23,17 @@ const otpProviders: Record<Env["OTP_PROVIDER"], SendOtp> = {
   console: (phone, code) => app.log.info(`Kode OTP untuk ${phone}: ${code}`),
 };
 
+/** Alamat berkas di .env dihitung dari folder utama, tempat .env berada. */
+const fromRoot = (path: string) => resolve(import.meta.dirname, "../../..", path);
+
+const { S3_ENDPOINT: endpoint, S3_BUCKET: bucket } = env;
+const { S3_ACCESS_KEY: accessKeyId, S3_SECRET_KEY: secretAccessKey } = env;
+const storage: FileStorage =
+  env.STORAGE_DRIVER === "s3" && endpoint && bucket && accessKeyId && secretAccessKey
+    ? createS3Storage({ endpoint, region: env.S3_REGION, bucket, accessKeyId, secretAccessKey })
+    : createLocalStorage(fromRoot(env.STORAGE_DIR), env.JWT_SECRET);
+
 const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject } = env;
-// Alamat berkasnya dihitung dari folder utama, tempat .env berada.
-const fcmFile =
-  env.FCM_CREDENTIALS && resolve(import.meta.dirname, "../../..", env.FCM_CREDENTIALS);
 
 const app = buildApp({
   logger: true,
@@ -33,13 +46,16 @@ const app = buildApp({
     redis,
     jwtSecret: env.JWT_SECRET,
     sendOtp: otpProviders[env.OTP_PROVIDER],
+    storage,
   },
   push: {
     web:
       publicKey && privateKey && subject
         ? { key: publicKey, send: createWebPush({ publicKey, privateKey, subject }) }
         : undefined,
-    android: fcmFile ? await createAndroidPush(fcmFile) : undefined,
+    android: env.FCM_CREDENTIALS
+      ? await createAndroidPush(fromRoot(env.FCM_CREDENTIALS))
+      : undefined,
   },
 });
 
@@ -55,3 +71,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 await app.listen({ host: env.HOST, port: env.PORT });
+
+const removeUnused = () =>
+  removeUnusedFiles(db, storage).catch((error) => app.log.error(error, "Gagal membersihkan file"));
+removeUnused();
+setInterval(removeUnused, CLEAN_EVERY_MS).unref();

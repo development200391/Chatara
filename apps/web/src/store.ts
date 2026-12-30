@@ -9,21 +9,36 @@ import {
   mergeConversation,
   newestFirst,
   receiveMessage,
+  type UnsentStatus,
 } from "@chatara/client-core";
 import Dexie, { type Table } from "dexie";
 
 const PREFIX = "chatara-";
+const UNSENT: UnsentStatus[] = ["uploading", "pending", "failed"];
+
+/** Foto dan file yang sudah ada di browser ini. */
+export interface StoredFiles {
+  get(id: string): Promise<Blob | undefined>;
+  save(id: string, blob: Blob): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+export interface WebStore extends LocalStore {
+  files: StoredFiles;
+}
 
 /** Penyimpanan chat di IndexedDB. Perubahan dari tab lain ikut terlihat. */
-export function openStore(userId: string): LocalStore {
+export function openStore(userId: string): WebStore {
   const db = new Dexie(PREFIX + userId);
   db.version(1).stores({
     conversations: "id",
     // Pesan yang belum terkirim tidak punya `seq`, jadi tidak ikut di indeks kedua.
     messages: "id, [conversationId+seq], status",
   });
+  db.version(2).stores({ files: "id" });
   const conversations: Table<LocalConversation, string> = db.table("conversations");
   const messages: Table<LocalMessage, string> = db.table("messages");
+  const files: Table<{ id: string; blob: Blob }, string> = db.table("files");
 
   const transaction = <T>(task: () => Promise<T>) =>
     db.transaction("rw", conversations, messages, task);
@@ -41,7 +56,7 @@ export function openStore(userId: string): LocalStore {
   const unsent = (conversationId: string) =>
     messages
       .where("status")
-      .anyOf("pending", "failed")
+      .anyOf(UNSENT)
       .filter((message) => message.conversationId === conversationId)
       .sortBy("id");
 
@@ -78,7 +93,7 @@ export function openStore(userId: string): LocalStore {
       await messages.add(message);
     },
 
-    listPending: () => messages.where("status").equals("pending").sortBy("id"),
+    listOutbox: () => messages.where("status").anyOf("uploading", "pending").sortBy("id"),
 
     setStatus: (id, status) =>
       transaction(async () => {
@@ -86,7 +101,15 @@ export function openStore(userId: string): LocalStore {
         if (message && message.status !== "sent") await messages.update(id, { status });
       }),
 
-    countUnsent: () => messages.where("status").anyOf("pending", "failed").count(),
+    removeUnsent: (id) =>
+      transaction(async () => {
+        const status = (await messages.get(id))?.status;
+        if (status !== "uploading" && status !== "failed") return false;
+        await messages.delete(id);
+        return true;
+      }),
+
+    countUnsent: () => messages.where("status").anyOf(UNSENT).count(),
 
     async listChats() {
       const chats = await Promise.all(
@@ -105,6 +128,14 @@ export function openStore(userId: string): LocalStore {
       const firstSeq = (await conversations.get(conversationId))?.firstSeq ?? 0;
       const sent = await newest(conversationId, firstSeq, limit);
       return [...sent.reverse(), ...(await unsent(conversationId))];
+    },
+
+    files: {
+      get: async (id) => (await files.get(id))?.blob,
+      async save(id, blob) {
+        await files.put({ id, blob });
+      },
+      remove: (id) => files.delete(id),
     },
 
     close: () => db.close(),

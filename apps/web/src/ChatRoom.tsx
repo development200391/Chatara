@@ -5,30 +5,33 @@ import {
   formatDay,
   formatTime,
   type LocalMessage,
-  type LocalStore,
   partnerOf,
   readRoom,
   roleOf,
   senderNameOf,
-  TEXT_MAX,
+  type Transfers,
   titleOf,
+  unpackPhoto,
   unpackText,
 } from "@chatara/client-core";
+import { useProgress } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
-import { focusOnMount } from "./Field.tsx";
+import { Composer } from "./Composer.tsx";
 import { MissingChat } from "./MissingChat.tsx";
+import { PhotoMessage } from "./PhotoMessage.tsx";
 import { closeNotifications } from "./push.ts";
 import { paths } from "./route.ts";
+import type { WebStore } from "./store.ts";
 
 const PAGE_SIZE = 50;
 
 interface ChatRoomProps {
   id: string;
   client: ChatClient;
-  store: LocalStore;
+  store: WebStore;
   user: User;
 }
 
@@ -108,13 +111,14 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
                 ) : (
                   <MessageBubble
                     message={message}
+                    client={client}
+                    store={store}
                     own={own}
                     sender={
                       isGroup && !own && isNewSender
                         ? senderNameOf(conversation, message.senderId)
                         : undefined
                     }
-                    onResend={() => client.resend(message.id)}
                   />
                 )}
               </Fragment>
@@ -128,8 +132,12 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
       ) : (
         <Composer
           title={title}
-          onSend={async (text) => {
-            await client.send(id, text);
+          onSend={async (text, photos) => {
+            for (const { photo, blob } of photos) {
+              await store.files.save(photo.id, blob);
+              await client.sendPhoto(id, photo);
+            }
+            if (text) await client.send(id, text);
             scroller.current?.scrollTo({ top: 0 });
           }}
         />
@@ -166,28 +174,47 @@ function OlderButton({ onLoad }: { onLoad: () => Promise<void> }) {
 
 interface MessageBubbleProps {
   message: LocalMessage;
+  client: ChatClient;
+  store: WebStore;
   own: boolean;
   /** Nama pengirim, hanya di grup. */
   sender: string | undefined;
-  onResend: () => void;
 }
 
-function MessageBubble({ message, own, sender, onResend }: MessageBubbleProps) {
+function MessageBubble({ message, client, store, own, sender }: MessageBubbleProps) {
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
+  const photo = unpackPhoto(message);
 
   return (
     <article className={own ? "message is-own" : "message"}>
       {sender && <strong>{sender}</strong>}
-      <p className="bubble">{text ?? <em>Pesan ini belum didukung. Muat ulang halamannya.</em>}</p>
+      {photo ? (
+        <PhotoMessage photo={photo} files={store.files} transfers={client.transfers} />
+      ) : (
+        <p className="bubble">
+          {text ?? <em>Pesan ini belum didukung. Muat ulang halamannya.</em>}
+        </p>
+      )}
       <small>
         <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
         {own && message.status === "sent" && <span title="Terkirim"> ✓</span>}
         {message.status === "pending" && " · Menunggu"}
+        {message.status === "uploading" && photo && (
+          <>
+            <UploadProgress transfers={client.transfers} fileId={photo.id} />{" "}
+            <button type="button" className="link" onClick={() => client.discard(message)}>
+              Batal
+            </button>
+          </>
+        )}
         {message.status === "failed" && (
           <>
             {" · Gagal terkirim "}
-            <button type="button" className="link" onClick={onResend}>
+            <button type="button" className="link" onClick={() => client.resend(message)}>
               Kirim ulang
+            </button>{" "}
+            <button type="button" className="link" onClick={() => client.discard(message)}>
+              Hapus
             </button>
           </>
         )}
@@ -196,49 +223,7 @@ function MessageBubble({ message, own, sender, onResend }: MessageBubbleProps) {
   );
 }
 
-// Di HP, Enter dipakai untuk baris baru dan pesan dikirim lewat tombol. Kotaknya juga tidak
-// langsung dipilih, supaya papan ketik tidak menutupi chat yang baru dibuka.
-const hasKeyboard = !window.matchMedia("(pointer: coarse)").matches;
-
-function Composer({ title, onSend }: { title: string; onSend: (text: string) => Promise<void> }) {
-  const [text, setText] = useState("");
-
-  function send() {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    setText("");
-    onSend(trimmed);
-  }
-
-  function handleKeyDown(event: KeyboardEvent) {
-    // Enter saat memilih huruf di papan ketik Jepang atau Mandarin bukan untuk mengirim.
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    if (!hasKeyboard) return;
-    event.preventDefault();
-    send();
-  }
-
-  return (
-    <form
-      className="composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
-    >
-      <textarea
-        ref={hasKeyboard ? focusOnMount : undefined}
-        aria-label={`Pesan untuk ${title}`}
-        placeholder="Tulis pesan"
-        rows={Math.min(6, text.split("\n").length)}
-        maxLength={TEXT_MAX}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-      <button type="submit" className="button">
-        Kirim
-      </button>
-    </form>
-  );
+function UploadProgress({ transfers, fileId }: { transfers: Transfers; fileId: string }) {
+  const progress = useProgress(transfers, fileId);
+  return progress === undefined ? " · Menunggu" : ` · Mengunggah ${progress}%`;
 }
