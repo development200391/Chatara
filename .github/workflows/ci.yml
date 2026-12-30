@@ -31,8 +31,14 @@ jobs:
       - name: Pasang paket
         run: pnpm install --frozen-lockfile
 
+      # Mengunduh image kadang gagal sesaat, jadi dicoba sampai tiga kali.
       - name: Nyalakan PostgreSQL dan Redis
-        run: pnpm db:up
+        run: |
+          for i in 1 2 3; do
+            pnpm db:up && exit 0
+            sleep 10
+          done
+          exit 1
 
       - name: Terapkan migrasi database
         run: pnpm db:migrate
