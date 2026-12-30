@@ -1,0 +1,54 @@
+import type { Conversation, Message, MessagePage } from "@chatara/shared";
+
+/** Pesan di perangkat ini, termasuk yang belum terkirim. */
+export interface LocalMessage extends Omit<Message, "seq"> {
+  /** Kosong selama server belum menerimanya. */
+  seq?: number;
+  status: "pending" | "sent" | "failed";
+}
+
+export interface LocalConversation extends Conversation {
+  /**
+   * Semua pesan dari `firstSeq` sampai `syncedSeq` ada di perangkat, tanpa ada yang terlewat.
+   * Kosong kalau belum pernah sinkron.
+   */
+  firstSeq?: number;
+  syncedSeq?: number;
+  /** Masih ada pesan lama di server yang belum diambil. */
+  hasOlder: boolean;
+}
+
+/**
+ * Penyimpanan di perangkat: IndexedDB di web dan desktop, SQLite di mobile.
+ * Setiap fungsi harus tersimpan utuh atau tidak sama sekali, karena beberapa tab bisa memakainya
+ * bersamaan.
+ */
+export interface ChatStore {
+  /**
+   * Menambah atau memperbarui percakapan. Batas pesan yang sudah ada tidak berubah.
+   * Percakapan baru dengan `lastSeq` 0 langsung dianggap sinkron, jadi `syncedSeq`-nya 0.
+   */
+  saveConversations(conversations: Conversation[]): Promise<void>;
+  getConversation(id: string): Promise<LocalConversation | undefined>;
+
+  /**
+   * Menyimpan satu pesan dari server. Hasilnya `false` dan tidak ada yang disimpan kalau
+   * nomornya melompat dari `syncedSeq`, artinya ada pesan sebelumnya yang belum diterima.
+   */
+  receive(message: Message): Promise<boolean>;
+
+  /**
+   * Menyimpan pesan yang lebih baru dari `syncedSeq`, atau halaman terbaru kalau belum ada.
+   * Gagal kalau halamannya tidak menyambung dengan pesan yang sudah ada.
+   */
+  saveNewer(conversationId: string, page: MessagePage): Promise<void>;
+
+  /** Menyimpan pesan yang lebih lama dari yang sudah ada. */
+  saveOlder(conversationId: string, page: MessagePage): Promise<void>;
+
+  addPending(message: LocalMessage): Promise<void>;
+  /** Yang belum terkirim, urut dari yang paling dulu ditulis. */
+  listPending(): Promise<LocalMessage[]>;
+  /** Tidak mengubah pesan yang sudah terkirim. */
+  setStatus(id: string, status: "pending" | "failed"): Promise<void>;
+}

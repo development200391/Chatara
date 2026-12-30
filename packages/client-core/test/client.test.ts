@@ -1,0 +1,474 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type {
+  ClientEvents,
+  Conversation,
+  ErrorCode,
+  Message,
+  MessagesQuery,
+  NewMessage,
+  SendReply,
+  ServerEvents,
+} from "@chatara/shared";
+import { Server, type Socket } from "socket.io";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { type ChatApi, createChatClient } from "../src/client.ts";
+import { createId } from "../src/id.ts";
+import { packText, unpackText } from "../src/text.ts";
+import { memoryStore } from "./memoryStore.ts";
+
+const ME = crypto.randomUUID();
+const OTHER = crypto.randomUUID();
+/** Cukup untuk jeda sambung ulang Socket.IO dan jeda percobaan ulang klien. */
+const WAIT = { timeout: 6000, interval: 10 };
+const until = (check: () => void | Promise<void>) => vi.waitFor(check, WAIT);
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+interface Behavior {
+  /** Balasan gagal, tanpa menyimpan. */
+  reject?: ErrorCode | undefined;
+  /** Dipanggil setelah disimpan. `false` berarti ack tidak dikirim. */
+  stored?: (message: Message, socket: Socket) => boolean;
+}
+
+async function fakeServer(pageSize = 50) {
+  const http = createServer();
+  const io = new Server<ClientEvents, ServerEvents>(http);
+  const chats = new Map<string, { info: Conversation; messages: Message[] }>();
+  const state = {
+    rejectHandshake: false,
+    tokens: [] as unknown[],
+    connections: 0,
+    sockets: new Set<Socket>(),
+    /** Semua `message:send` yang datang, termasuk kiriman ulang. */
+    received: [] as NewMessage[],
+    queries: [] as MessagesQuery[],
+    behave: (_message: NewMessage): Behavior => ({}),
+  };
+
+  const open = (lastMessages = 0) => {
+    const info: Conversation = {
+      id: crypto.randomUUID(),
+      type: "direct",
+      title: null,
+      avatarKey: null,
+      lastSeq: 0,
+      members: [],
+    };
+    chats.set(info.id, { info, messages: [] });
+    for (let i = 0; i < lastMessages; i++) add(info.id);
+    return { ...info };
+  };
+  const chatOf = (id: string) => {
+    const chat = chats.get(id);
+    if (!chat) throw new Error("percakapan tidak ada");
+    return chat;
+  };
+  /** Menyimpan tanpa memberi tahu klien. ID yang sama mengembalikan pesan lama. */
+  const add = (
+    conversationId: string,
+    input: Partial<NewMessage> = {},
+    senderId = OTHER,
+  ): Message => {
+    const chat = chatOf(conversationId);
+    const id = input.id ?? createId();
+    const known = chat.messages.find((message) => message.id === id);
+    if (known) return known;
+    const seq = ++chat.info.lastSeq;
+    const message: Message = {
+      id,
+      conversationId,
+      seq,
+      senderId,
+      kind: "text",
+      enc: 0,
+      payload: input.payload ?? packText(`pesan ${seq}`),
+      createdAt: new Date().toISOString(),
+    };
+    chat.messages.push(message);
+    return message;
+  };
+
+  io.use((socket, next) => {
+    state.tokens.push(socket.handshake.auth.token);
+    next(state.rejectHandshake ? new Error("unauthorized") : undefined);
+  });
+  io.on("connection", (socket) => {
+    state.connections++;
+    state.sockets.add(socket);
+    socket.on("disconnect", () => state.sockets.delete(socket));
+    socket.on("message:send", (input, reply: (result: SendReply) => void) => {
+      state.received.push(input);
+      const { reject, stored } = state.behave(input);
+      if (reject) return reply({ ok: false, error: reject, message: reject });
+      const message = add(input.conversationId, input, ME);
+      if (stored?.(message, socket) === false) return;
+      reply({ ok: true, seq: message.seq, createdAt: message.createdAt });
+    });
+  });
+
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => io.close());
+
+  const listConversations = async () => [...chats.values()].map(({ info }) => ({ ...info }));
+  const listMessages = async (conversationId: string, query: MessagesQuery) => {
+    state.queries.push(query);
+    const { after, before } = query;
+    const all = chatOf(conversationId).messages;
+    if (after !== undefined) {
+      const rest = all.filter((m) => m.seq > after);
+      return { messages: rest.slice(0, pageSize), hasMore: rest.length > pageSize };
+    }
+    const rest = all.filter((m) => before === undefined || m.seq < before);
+    return { messages: rest.slice(-pageSize), hasMore: rest.length > pageSize };
+  };
+
+  return {
+    state,
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
+    api: { listConversations, listMessages },
+    open,
+    add,
+    messages: (id: string) => chatOf(id).messages,
+    emit: (message: Message) => io.emit("message:new", message),
+    /** Jaringan putus: Socket.IO di klien menyambung lagi sendiri. */
+    drop: () => {
+      for (const socket of state.sockets) socket.conn.close();
+    },
+    /** Server yang memutus: klien harus menyambung sendiri. */
+    kick: () => {
+      for (const socket of state.sockets) socket.disconnect(true);
+    },
+  };
+}
+
+type FakeServer = Awaited<ReturnType<typeof fakeServer>>;
+
+function setup(server: FakeServer) {
+  const store = memoryStore();
+  const online: boolean[] = [];
+  const renewals: boolean[] = [];
+  let tokens = 0;
+  const api: ChatApi = {
+    ...server.api,
+    async accessToken(renew) {
+      renewals.push(renew);
+      return `token-${++tokens}`;
+    },
+  };
+  const client = createChatClient({
+    url: server.url,
+    userId: ME,
+    api,
+    store,
+    onOnlineChange: (value) => online.push(value),
+  });
+  cleanups.push(() => client.stop());
+
+  const texts = (id: string) => store.view(id).map((m) => unpackText(m.payload));
+  const statuses = (id: string) => store.view(id).map((m) => m.status);
+  const seqs = (id: string) => store.view(id).map((m) => m.seq);
+  const connect = async () => {
+    client.start();
+    await until(() => expect(online.at(-1)).toBe(true));
+  };
+  /** Menunggu sinkron awal selesai untuk percakapan ini. */
+  const synced = (id: string, seq: number) =>
+    until(async () => expect((await store.getConversation(id))?.syncedSeq).toBe(seq));
+  return { client, store, online, renewals, texts, statuses, seqs, connect, synced };
+}
+
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const names = (from: number, to: number) => range(from, to).map((i) => `pesan ${i}`);
+
+describe("createChatClient", () => {
+  test("10 pesan sebelum tersambung: terkirim urut, tidak dobel", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    for (const text of names(1, 10)) await me.client.send(chat.id, text);
+    expect(me.statuses(chat.id)).toEqual(Array(10).fill("pending"));
+    expect(server.state.received).toHaveLength(0);
+
+    await me.connect();
+    await until(() => expect(me.statuses(chat.id)).toEqual(Array(10).fill("sent")));
+    expect(me.texts(chat.id)).toEqual(names(1, 10));
+    expect(me.seqs(chat.id)).toEqual(range(1, 10));
+    expect(server.messages(chat.id).map((m) => unpackText(m.payload))).toEqual(names(1, 10));
+    expect(server.state.received).toHaveLength(10);
+  });
+
+  test("diputus sebelum ack: tetap satu pesan, urutan benar", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    let cut = true;
+    server.state.behave = () => ({
+      stored: (_message, socket) => {
+        if (!cut) return true;
+        cut = false;
+        socket.conn.close();
+        return false;
+      },
+    });
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.client.send(chat.id, "satu");
+    await me.client.send(chat.id, "dua");
+    await me.connect();
+
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+    expect(server.state.connections).toBe(2);
+    expect(me.texts(chat.id)).toEqual(["satu", "dua"]);
+    expect(me.seqs(chat.id)).toEqual([1, 2]);
+    expect(server.messages(chat.id)).toHaveLength(2);
+  });
+
+  test("ack tidak pernah dijawab: setelah 10 detik sambung ulang dan kirim lagi", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    let silent = true;
+    server.state.behave = () => ({
+      stored: () => {
+        const answer = !silent;
+        silent = false;
+        return answer;
+      },
+    });
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await me.client.send(chat.id, "halo");
+
+    // Sinkron tidak berjalan lagi tanpa sambungan ulang, jadi statusnya hanya bisa dari ack.
+    await vi.waitFor(() => expect(me.statuses(chat.id)).toEqual(["sent"]), {
+      timeout: 15_000,
+      interval: 50,
+    });
+    expect(server.state.connections).toBe(2);
+    expect(server.messages(chat.id)).toHaveLength(1);
+    expect(me.online).toEqual([true, false, true]);
+  }, 20_000);
+
+  test("rate_limited dan internal dicoba lagi, urutan tetap", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    const errors: ErrorCode[] = ["rate_limited", "internal"];
+    server.state.behave = () => ({ reject: errors.shift() });
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.client.send(chat.id, "satu");
+    await me.client.send(chat.id, "dua");
+    await me.connect();
+
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+    expect(server.state.received.map((m) => unpackText(m.payload))).toEqual([
+      "satu",
+      "satu",
+      "satu",
+      "dua",
+    ]);
+    expect(me.seqs(chat.id)).toEqual([1, 2]);
+  });
+
+  test.each<ErrorCode>(["invalid_request", "not_found"])(
+    "%s: failed, berikutnya terkirim, resend mengirim ulang",
+    async (error) => {
+      const server = await fakeServer();
+      const chat = server.open();
+      let refuse = true;
+      server.state.behave = (m) => ({
+        reject: refuse && unpackText(m.payload) === "buruk" ? error : undefined,
+      });
+      const me = setup(server);
+      await me.store.saveConversations([chat]);
+      await me.client.send(chat.id, "buruk");
+      await me.client.send(chat.id, "baik");
+      await me.connect();
+
+      await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "failed"]));
+      expect(me.texts(chat.id)).toEqual(["baik", "buruk"]);
+      expect(server.state.received).toHaveLength(2);
+
+      refuse = false;
+      const failed = me.store.view(chat.id)[1];
+      await me.client.resend(failed?.id ?? "");
+      await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+      expect(server.state.received).toHaveLength(3);
+      expect(server.state.received[2]?.id).toBe(failed?.id);
+    },
+  );
+
+  test("message:new melompat: yang terlewat diambil", async () => {
+    const server = await fakeServer(3);
+    const chat = server.open(2);
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 2);
+
+    for (let i = 3; i < 10; i++) server.add(chat.id);
+    server.emit(server.add(chat.id));
+    await me.synced(chat.id, 10);
+    expect(me.texts(chat.id)).toEqual(names(1, 10));
+    expect(me.seqs(chat.id)).toEqual(range(1, 10));
+  });
+
+  test("message:new percakapan baru: muncul beserta pesannya", async () => {
+    const server = await fakeServer();
+    const first = server.open(1);
+    const me = setup(server);
+    await me.connect();
+    await me.synced(first.id, 1);
+
+    const chat = server.open();
+    server.emit(server.add(chat.id));
+    await me.synced(chat.id, 1);
+    expect(await me.store.getConversation(chat.id)).toMatchObject({ lastSeq: 1, hasOlder: false });
+    expect(me.texts(chat.id)).toEqual(["pesan 1"]);
+    expect(me.statuses(chat.id)).toEqual(["sent"]);
+  });
+
+  test("pesan selama terputus diambil, lebih dari satu halaman", async () => {
+    const server = await fakeServer(3);
+    const chat = server.open(2);
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 2);
+
+    server.drop();
+    await until(() => expect(me.online.at(-1)).toBe(false));
+    for (let i = 3; i <= 12; i++) server.add(chat.id);
+    server.state.queries.length = 0;
+
+    await me.synced(chat.id, 12);
+    expect(me.texts(chat.id)).toEqual(names(1, 12));
+    expect(server.state.queries).toEqual([{ after: 2 }, { after: 5 }, { after: 8 }, { after: 11 }]);
+    expect(me.online).toEqual([true, false, true]);
+  });
+
+  test("loadOlder sampai habis, dua panggilan bersamaan aman", async () => {
+    const server = await fakeServer(3);
+    const chat = server.open(10);
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 10);
+    expect(me.seqs(chat.id)).toEqual(range(8, 10));
+    server.state.queries.length = 0;
+
+    await Promise.all([me.client.loadOlder(chat.id), me.client.loadOlder(chat.id)]);
+    expect(me.seqs(chat.id)).toEqual(range(2, 10));
+    await me.client.loadOlder(chat.id);
+    expect(me.seqs(chat.id)).toEqual(range(1, 10));
+    expect(me.texts(chat.id)).toEqual(names(1, 10));
+    expect((await me.store.getConversation(chat.id))?.hasOlder).toBe(false);
+    await me.client.loadOlder(chat.id);
+    expect(server.state.queries).toEqual([{ before: 8 }, { before: 5 }, { before: 2 }]);
+  });
+
+  test("handshake ditolak: dicoba lagi dengan token baru", async () => {
+    const server = await fakeServer();
+    server.state.rejectHandshake = true;
+    const me = setup(server);
+    me.client.start();
+    await until(() => expect(server.state.tokens.length).toBeGreaterThanOrEqual(1));
+    expect(me.renewals[0]).toBe(false);
+    await until(() => expect(server.state.tokens.length).toBeGreaterThanOrEqual(2));
+    expect(me.renewals[1]).toBe(true);
+    expect(me.online).toEqual([]);
+
+    server.state.rejectHandshake = false;
+    await until(() => expect(me.online).toEqual([true]));
+    expect(me.renewals.slice(1).every(Boolean)).toBe(true);
+    expect(server.state.tokens.at(-1)).toBe(`token-${me.renewals.length}`);
+  });
+
+  test("diputus server dua kali, lalu jaringan putus: selalu tersambung lagi", async () => {
+    const server = await fakeServer();
+    const me = setup(server);
+    await me.connect();
+    for (const count of [2, 3]) {
+      server.kick();
+      await until(() => expect(server.state.connections).toBe(count));
+      await until(() => expect(me.online.at(-1)).toBe(true));
+    }
+    expect(me.renewals).toEqual([false, true, true]);
+
+    server.drop();
+    await until(() => expect(server.state.connections).toBe(4));
+    await until(() => expect(me.online).toEqual([true, false, true, false, true, false, true]));
+    expect(me.renewals.at(-1)).toBe(false);
+  });
+
+  test("sama lewat message:new dan ack: tersimpan sekali", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    server.state.behave = () => ({
+      stored: (message, socket) => {
+        socket.emit("message:new", message);
+        return true;
+      },
+    });
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await me.client.send(chat.id, "halo");
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+
+    // Sekali lagi setelah ack, lalu penanda supaya diketahui keduanya sudah diproses.
+    server.emit(server.messages(chat.id)[0] as Message);
+    server.emit(server.add(chat.id));
+    await me.synced(chat.id, 2);
+    expect(me.texts(chat.id)).toEqual(["halo", "pesan 2"]);
+    expect(me.seqs(chat.id)).toEqual([1, 2]);
+  });
+
+  test("stop saat tersambung: tidak menyambung atau mengirim lagi", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    me.client.stop();
+    expect(me.online).toEqual([true, false]);
+    await until(() => expect(server.state.sockets.size).toBe(0));
+    await me.client.send(chat.id, "tertahan");
+    await passRetryDelay();
+
+    expect(server.state.connections).toBe(1);
+    expect(server.state.received).toHaveLength(0);
+    expect(me.renewals).toEqual([false]);
+    expect(me.statuses(chat.id)).toEqual(["pending"]);
+    expect(me.online).toEqual([true, false]);
+  });
+
+  test("stop saat menunggu percobaan ulang: berhenti", async () => {
+    const server = await fakeServer();
+    server.state.rejectHandshake = true;
+    const me = setup(server);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    cleanups.push(() => timers.mockRestore());
+    me.client.start();
+    // Jeda 1000 ms dipasang klien begitu penolakan diterima.
+    await until(() => expect(timers.mock.calls.some(([, ms]) => ms === 1000)).toBe(true));
+    me.client.stop();
+    await passRetryDelay();
+    expect(me.renewals).toEqual([false]);
+    expect(me.online).toEqual([]);
+  });
+});
+
+/**
+ * Menunggu klien pembanding, yang ditolak server lain, mencoba ulang. Itu terjadi setelah jeda
+ * percobaan ulang pertama, jadi klien yang sudah berhenti pasti sudah mencoba kalau masih akan.
+ */
+async function passRetryDelay() {
+  const server = await fakeServer();
+  server.state.rejectHandshake = true;
+  setup(server).client.start();
+  await until(() => expect(server.state.tokens.length).toBeGreaterThanOrEqual(2));
+}

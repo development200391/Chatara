@@ -2,6 +2,14 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Chat di perangkat
+
+- **Tampilan hanya membaca IndexedDB.** `client-core` menulis ke sana, dan layar berubah sendiri lewat Dexie, juga di tab lain. Karena itu chat tetap bisa dibaca dan ditulis saat offline.
+- **Yang disimpan cukup dua batas per percakapan:** semua pesan dari `firstSeq` sampai `syncedSeq` ada di perangkat. Pesan yang nomornya melompat tidak disimpan. Yang terlewat diambil dulu dari server, jadi riwayat tidak pernah bolong.
+- **Pesan dikirim satu per satu.** Pesan berikutnya menunggu jawaban untuk yang sebelumnya. Lebih lambat daripada sekaligus, tetapi urutannya pasti sama dengan urutan menulisnya.
+- **Sambungan diputus kalau server tidak menjawab dalam 10 detik.** Socket.IO sendiri baru sadar jaringannya mati setelah puluhan detik.
+- **Riwayat di browser dihapus saat keluar**, karena komputernya bisa dipakai orang lain. Setelah login lagi, riwayat diambil dari server.
+
 ## 30 Desember 2026: Pengiriman pesan
 
 - **Nomor urut `seq` dibuat dengan mengunci baris percakapan.** Dua pesan yang datang bersamaan menunggu giliran, jadi nomornya tidak pernah kembar atau terlewat. Aplikasi bisa tahu ada pesan yang hilang hanya dari nomor yang melompat.

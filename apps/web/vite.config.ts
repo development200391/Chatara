@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/health": `http://127.0.0.1:${PORT}`,
         "/v1": `http://127.0.0.1:${PORT}`,
+        "/socket.io": { target: `http://127.0.0.1:${PORT}`, ws: true },
       },
     },
   };

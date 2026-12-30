@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 1, sedang dikerjakan.** Login dengan kode OTP dan isi profil sudah jalan di web. Fitur chat belum ada, lihat [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
+> **Status: Tahap 1, sedang dikerjakan.** Login dan chat 1-on-1 sudah jalan di web, termasuk menulis pesan saat offline. Yang tersisa: memutuskan pustaka enkripsi, lihat [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
 
 ## Daftar isi
 
@@ -175,7 +175,7 @@ Chatara/
 │   └── desktop/         Pembungkus Electron untuk versi web, dibuat di Tahap 4
 ├── packages/
 │   ├── shared/          Tipe data dan skema Zod yang dipakai semua aplikasi
-│   └── client-core/     Antrean kirim, sinkronisasi, koneksi socket, dibuat di Tahap 1
+│   └── client-core/     Antrean kirim, sinkronisasi, koneksi socket
 ├── infra/
 │   └── docker-compose.yml   PostgreSQL dan Redis untuk komputer lokal
 ├── assets/logo/         Logo dan ikon aplikasi
@@ -420,12 +420,12 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 **Chat**
 - [x] Tabel `conversations`, `conversation_members`, `messages`
-- [ ] Cari pengguna lewat nomor HP dan mulai chat
+- [x] Cari pengguna lewat nomor HP dan mulai chat
 - [x] `message:send` dan `message:new` lewat Socket.IO
 - [x] Nomor urut `seq` dibuat dalam satu transaksi database
-- [ ] `packages/client-core`: antrean kirim, kirim ulang, dan sinkron
-- [ ] Simpan riwayat di IndexedDB
-- [ ] Daftar chat, layar chat, dan muat pesan lama saat digulir ke atas
+- [x] `packages/client-core`: antrean kirim, kirim ulang, dan sinkron
+- [x] Simpan riwayat di IndexedDB
+- [x] Daftar chat, layar chat, dan muat pesan lama saat digulir ke atas
 
 **Keputusan**
 - [ ] Putuskan pustaka enkripsi end-to-end (lihat [Keputusan yang masih terbuka](#keputusan-yang-masih-terbuka))
@@ -537,7 +537,7 @@ Chatara tidak dipublikasikan di Google Play dan App Store. Cara memasangnya:
 
 | Jenis | Alat | Yang diuji |
 |---|---|---|
-| Unit | Vitest | Logika di `shared` dan `client-core` |
+| Unit | Vitest | Logika di `shared` dan `client-core`, penyimpanan di web |
 | Integrasi | Vitest + PostgreSQL di Docker | API, hak akses, dan nomor urut |
 | End-to-end web | Playwright | Dua browser saling chat |
 | End-to-end mobile | Maestro | Login, kirim pesan, buka notifikasi |

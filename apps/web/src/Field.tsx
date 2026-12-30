@@ -33,6 +33,6 @@ export function Field({ question, hint, error, ...input }: FieldProps) {
 }
 
 /** Dipakai sebagai `ref`, supaya pengguna bisa langsung mengetik saat langkahnya berganti. */
-export const focusOnMount = (element: HTMLInputElement | null) => {
+export const focusOnMount = (element: HTMLElement | null) => {
   element?.focus();
 };

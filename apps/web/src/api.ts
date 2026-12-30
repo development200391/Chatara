@@ -1,9 +1,14 @@
+import type { ChatApi } from "@chatara/client-core";
 import {
+  type Conversation,
+  conversationListSchema,
+  conversationSchema,
   type Device,
   deviceListSchema,
   type ErrorCode,
   errorSchema,
   loginResultSchema,
+  messagePageSchema,
   otpSentSchema,
   tokensSchema,
   type UpdateProfile,
@@ -74,16 +79,7 @@ function refresh() {
   return refreshing;
 }
 
-/** Untuk alamat yang butuh login. Token akses yang habis diperbarui otomatis. */
-async function sendAsUser(method: string, path: string, body?: unknown): Promise<unknown> {
-  if (accessToken) {
-    try {
-      return await send(method, path, body);
-    } catch (error) {
-      if (!isUnauthorized(error)) throw error;
-    }
-  }
-
+async function renewSession() {
   try {
     await refresh();
   } catch (error) {
@@ -93,7 +89,44 @@ async function sendAsUser(method: string, path: string, body?: unknown): Promise
     }
     throw error;
   }
+}
+
+/** Untuk alamat yang butuh login. Token akses yang habis diperbarui otomatis. */
+async function sendAsUser(method: string, path: string, body?: unknown): Promise<unknown> {
+  if (accessToken) {
+    try {
+      return await send(method, path, body);
+    } catch (error) {
+      if (!isUnauthorized(error)) throw error;
+    }
+  }
+  await renewSession();
   return send(method, path, body);
+}
+
+/** Permintaan yang dipakai `client-core` untuk mengirim dan menyinkronkan pesan. */
+export const chatApi: ChatApi = {
+  async accessToken(renew) {
+    if (renew || !accessToken) await renewSession();
+    if (!accessToken) throw offline();
+    return accessToken;
+  },
+  async listConversations() {
+    return conversationListSchema.parse(await sendAsUser("GET", "/conversations"));
+  },
+  async listMessages(conversationId, query) {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(query)) params.set(name, String(value));
+    const path = `/conversations/${conversationId}/messages?${params}`;
+    return messagePageSchema.parse(await sendAsUser("GET", path));
+  },
+};
+
+/** Membuka chat dengan pemilik nomor ini. */
+export async function openChat(phone: string): Promise<Conversation> {
+  const user = userSchema.parse(await sendAsUser("POST", "/users/lookup", { phone }));
+  const body = { type: "direct", userId: user.id };
+  return conversationSchema.parse(await sendAsUser("POST", "/conversations", body));
 }
 
 /** Masuk lagi dengan cookie dari kunjungan sebelumnya. `null` kalau belum login. */
