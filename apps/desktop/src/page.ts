@@ -35,8 +35,8 @@ export function servePage() {
   });
 
   const { defaultSession } = session;
-  defaultSession.setPermissionRequestHandler((_contents, permission, reply) =>
-    reply(PERMISSIONS.includes(permission)),
+  defaultSession.setPermissionRequestHandler((_contents, permission, reply, { requestingUrl }) =>
+    reply(requestingUrl.startsWith(ORIGIN) && PERMISSIONS.includes(permission)),
   );
   defaultSession.setPermissionCheckHandler(
     (_contents, permission, origin) =>

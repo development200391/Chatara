@@ -456,6 +456,25 @@ describe("createChatClient", () => {
     expect(unseen).toEqual([last.id]);
   });
 
+  test("onUnseenMessage dari chat baru: menunggu percakapannya tersimpan", async () => {
+    const server = await fakeServer();
+    const store = memoryStore(ME);
+    const known: boolean[] = [];
+    const me = setup(
+      server,
+      () => false,
+      store,
+      async ({ conversationId }) =>
+        known.push((await store.getConversation(conversationId)) !== undefined),
+    );
+    await me.connect();
+
+    const chat = server.open();
+    server.emit(server.add(chat.id));
+    await me.synced(chat.id, 1);
+    await until(() => expect(known).toEqual([true]));
+  });
+
   test("message:new percakapan baru: muncul beserta pesannya", async () => {
     const server = await fakeServer();
     const first = server.open(1);

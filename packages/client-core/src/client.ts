@@ -61,8 +61,8 @@ interface ChatClientOptions {
   /** Apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
   isVisible: () => boolean;
   /**
-   * Ada pesan baru dari orang lain selama aplikasinya tidak terlihat. Untuk aplikasi yang
-   * menampilkan notifikasinya sendiri.
+   * Ada pesan baru dari orang lain selama aplikasinya tidak terlihat. Percakapannya sudah
+   * tersimpan. Untuk aplikasi yang menampilkan notifikasinya sendiri.
    */
   onUnseenMessage?: ((message: Message) => void) | undefined;
 }
@@ -230,9 +230,21 @@ export function createChatClient({
     return isListOutdated ? listConversations() : conversations;
   }
 
+  /** Pesan dari chat baru, yang percakapannya masih diambil dari server. */
+  const unannounced = new Set<Message>();
+
+  async function announce(message: Message) {
+    if (await store.getConversation(message.conversationId)) onUnseenMessage?.(message);
+    else unannounced.add(message);
+  }
+
   const sync = createWorker(async () => {
     const conversations = await listConversations();
     await saveConversations(conversations);
+    for (const message of unannounced) {
+      unannounced.delete(message);
+      onUnseenMessage?.(message);
+    }
     // Satu antrean dikerjakan bersama, karena perangkat baru bisa punya ratusan percakapan.
     const waiting = conversations.values();
     const workers = Array.from({ length: SYNC_AT_ONCE }, async () => {
@@ -373,7 +385,7 @@ export function createChatClient({
     receive(message)
       .catch(() => sync.run())
       .then(() => {
-        if (!visible && countsAsUnread(message, userId)) onUnseenMessage?.(message);
+        if (!visible && countsAsUnread(message, userId)) return announce(message);
       });
   });
 
