@@ -13,7 +13,12 @@ const user = (id: string, phone: string): User => ({
   about: null,
   avatarKey: null,
 });
-const member = (id: string, phone: string) => ({ ...user(id, phone), role: "member" as const });
+const member = (id: string, phone: string) => ({
+  ...user(id, phone),
+  role: "member" as const,
+  deliveredSeq: 0,
+  readSeq: 0,
+});
 const members = [member(USER, "+6281100000000"), member("budi", PHONE)];
 const opened: Conversation = { ...conversation("baru"), members };
 

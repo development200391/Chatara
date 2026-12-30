@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya centang dan status pesan, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, dan dengan centang dibaca. Berikutnya status online dan sedang mengetik, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -148,9 +148,9 @@ sequenceDiagram
   else Budi tidak terhubung
     S->>B: Notifikasi, lalu aplikasi mengambil pesan
   end
-  B->>S: receipt:delivered sampai 42
+  B->>S: receipt:send, sampai di HP hingga 42
   S-->>A: Sampai (centang dua)
-  B->>S: receipt:read sampai 42
+  B->>S: receipt:send, dibaca hingga 42
   S-->>A: Dibaca (centang berwarna)
 ```
 
@@ -287,8 +287,8 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 |---|---|---|
 | `message:send` | Aplikasi ke server | Pesan baru, dibalas dengan `seq` |
 | `message:new` | Server ke aplikasi | Pesan masuk, juga ke perangkat lain milik pengirim. Dibalas dengan `visible`: apakah Chatara sedang terlihat di layar. Kalau tidak, server mengirim notifikasi |
-| `receipt:delivered` | Dua arah | Pesan sudah sampai hingga `seq` tertentu |
-| `receipt:read` | Dua arah | Pesan sudah dibaca hingga `seq` tertentu |
+| `receipt:send` | Aplikasi ke server | Pesan sudah sampai (`delivered`) atau dibaca (`read`) hingga `seq` tertentu |
+| `receipt:new` | Server ke aplikasi | Kabar yang sama, hanya ke pengirim pesannya dan perangkat lain milik pembacanya |
 | `typing` | Dua arah | Sedang mengetik, tidak disimpan |
 | `presence` | Server ke aplikasi | Online atau terakhir dilihat |
 | `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system` |
@@ -521,7 +521,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Foto profil dan foto grup
 
 **Status dan interaksi**
-- [ ] Centang satu, dua, dan terbaca, termasuk untuk grup
+- [x] Centang satu, dua, dan terbaca, termasuk untuk grup
 - [ ] Sedang mengetik, online, dan terakhir dilihat, dengan opsi menyembunyikan
 - [ ] Balas, edit, dan hapus pesan
 - [ ] Blokir dan laporkan pengguna

@@ -4,9 +4,11 @@ import type {
   ClientEvents,
   Conversation,
   ErrorCode,
+  MemberReceipt,
   Message,
   MessagesQuery,
   NewMessage,
+  Receipt,
   SendReply,
   ServerEvents,
   User,
@@ -55,10 +57,12 @@ async function fakeServer(pageSize = 50) {
     behave: (_message: NewMessage): Behavior => ({}),
     /** Jawaban klien atas `message:new`. */
     answers: [] as { visible: boolean }[],
+    /** Semua `receipt:send` yang datang. */
+    receipts: [] as Receipt[],
   };
   const answer = (status: { visible: boolean }) => state.answers.push(status);
 
-  const open = (lastMessages = 0) => {
+  const open = (lastMessages = 0, members: Conversation["members"] = []) => {
     const info: Conversation = {
       id: crypto.randomUUID(),
       type: "direct",
@@ -66,7 +70,7 @@ async function fakeServer(pageSize = 50) {
       avatarKey: null,
       lastSeq: 0,
       joinedSeq: 0,
-      members: [],
+      members,
     };
     chats.set(info.id, { info, messages: [] });
     for (let i = 0; i < lastMessages; i++) add(info.id);
@@ -110,6 +114,7 @@ async function fakeServer(pageSize = 50) {
     state.connections++;
     state.sockets.add(socket);
     socket.on("disconnect", () => state.sockets.delete(socket));
+    socket.on("receipt:send", (receipt) => state.receipts.push(receipt));
     socket.on("message:send", (input, reply: (result: SendReply) => void) => {
       state.received.push(input);
       const { reject, stored } = state.behave(input);
@@ -157,6 +162,9 @@ async function fakeServer(pageSize = 50) {
         socket.emit("conversation:updated", { conversation, messages });
       }
     },
+    receipt: (receipt: MemberReceipt) => {
+      for (const socket of state.sockets) socket.emit("receipt:new", receipt);
+    },
     updateUser: (user: User) => {
       for (const socket of state.sockets) socket.emit("user:updated", user);
     },
@@ -193,7 +201,7 @@ function fakeFiles() {
   return { files, transport };
 }
 
-function setup(server: FakeServer, isVisible = () => true, store = memoryStore()) {
+function setup(server: FakeServer, isVisible = () => true, store = memoryStore(ME)) {
   const { files, transport } = fakeFiles();
   const online: boolean[] = [];
   const renewals: boolean[] = [];
@@ -967,6 +975,8 @@ describe("foto", () => {
   const member = (id: string, avatarKey: string | null) => ({
     ...person(id, avatarKey),
     role: "member" as const,
+    deliveredSeq: 0,
+    readSeq: 0,
   });
   const photosOf = async (store: ReturnType<typeof memoryStore>, id: string) => {
     const known = await store.getConversation(id);
@@ -1082,5 +1092,227 @@ describe("foto", () => {
       "Terlalu sering",
     );
     expect(me.files.removed).toEqual(["f1"]);
+  });
+});
+
+describe("centang", () => {
+  const member = (id: string, seq = 0, role: "member" | "left" = "member") => ({
+    id,
+    phone: "+6281200000001",
+    name: id,
+    about: null,
+    avatarKey: null,
+    role,
+    deliveredSeq: seq,
+    readSeq: seq,
+  });
+  const both = (seq = 0) => [member(ME, seq), member(OTHER)];
+  const delivered = (conversationId: string, seq: number) => ({
+    conversationId,
+    type: "delivered",
+    seq,
+  });
+  const read = (conversationId: string, seq: number) => ({ conversationId, type: "read", seq });
+  const ownOf = async (store: ReturnType<typeof memoryStore>, id: string) =>
+    (await store.getConversation(id))?.members.find((each) => each.id === ME);
+  /** Menunggu kabar yang seharusnya tidak ada. */
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 500));
+
+  test("pesan orang lain dikabarkan sampai, pesan sendiri dari perangkat lain tidak", async () => {
+    const server = await fakeServer();
+    const chat = server.open(0, both());
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 0);
+
+    server.emit(server.add(chat.id, {}, ME));
+    await me.synced(chat.id, 1);
+    server.emit(server.add(chat.id));
+    await until(() => expect(server.state.receipts).toEqual([delivered(chat.id, 2)]));
+  });
+
+  test("pesan yang diambil lewat sinkron dikabarkan sampai", async () => {
+    const server = await fakeServer();
+    const chat = server.open(2, both());
+    const me = setup(server);
+    await me.connect();
+    await until(() => expect(server.state.receipts).toEqual([delivered(chat.id, 2)]));
+  });
+
+  test("yang sudah tercatat di server tidak dikirim lagi", async () => {
+    const server = await fakeServer();
+    const chat = server.open(2, both(2));
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 2);
+    await settle();
+    expect(server.state.receipts).toEqual([]);
+  });
+
+  test("markRead: disimpan dulu baru dikirim, dan hanya sekali", async () => {
+    const server = await fakeServer();
+    const chat = server.open(2, both());
+    const store = memoryStore(ME);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const save = store.saveReceipts;
+    store.saveReceipts = async (receipts) => {
+      await held;
+      await save(receipts);
+    };
+    const me = setup(server, () => true, store);
+    await me.connect();
+    await until(() => expect(server.state.receipts).toHaveLength(1));
+    server.state.receipts.length = 0;
+
+    const marking = me.client.markRead(chat.id);
+    await settle();
+    expect(server.state.receipts).toEqual([]);
+    release();
+    await marking;
+    await until(() => expect(server.state.receipts).toEqual([read(chat.id, 2)]));
+    expect(await ownOf(store, chat.id)).toMatchObject({ deliveredSeq: 2, readSeq: 2 });
+
+    await me.client.markRead(chat.id);
+    await me.client.markRead("tidak-ada");
+    await settle();
+    expect(server.state.receipts).toHaveLength(1);
+  });
+
+  test.each(["member", "left"] as const)(
+    "dibaca saat offline (%s): disimpan, lalu dikirim saat sinkron",
+    async (role) => {
+      const server = await fakeServer();
+      const chat = server.open(2, [member(ME, 0, role), member(OTHER)]);
+      const me = setup(server);
+      await me.store.saveConversations([chat]);
+      await me.store.saveNewer(chat.id, { messages: server.messages(chat.id), hasMore: false });
+
+      await me.client.markRead(chat.id);
+      expect(await ownOf(me.store, chat.id)).toMatchObject({ readSeq: 2 });
+      await me.connect();
+      // "read" sudah mencakup "delivered".
+      await until(() => expect(server.state.receipts).toEqual([read(chat.id, 2)]));
+      // Tidak ada yang tertahan di antrean Socket.IO untuk dikirim dua kali.
+      await settle();
+      expect(server.state.receipts).toHaveLength(1);
+    },
+  );
+
+  test("beberapa pesan beruntun dikabarkan sekali, dengan seq terbesar", async () => {
+    const server = await fakeServer();
+    const chat = server.open(0, both());
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 0);
+
+    for (let i = 0; i < 3; i++) server.emit(server.add(chat.id));
+    await me.synced(chat.id, 3);
+    await settle();
+    expect(server.state.receipts).toEqual([delivered(chat.id, 3)]);
+  });
+
+  test("pesan yang langsung dibaca hanya dikabarkan read", async () => {
+    const server = await fakeServer();
+    const chat = server.open(0, both());
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 0);
+
+    server.emit(server.add(chat.id));
+    await me.synced(chat.id, 1);
+    await me.client.markRead(chat.id);
+    await settle();
+    expect(server.state.receipts).toEqual([read(chat.id, 1)]);
+  });
+
+  test("dibaca sampai 2 lalu datang pesan 3: read 2 dan delivered 3", async () => {
+    const server = await fakeServer();
+    const chat = server.open(2, both());
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 2);
+
+    await me.client.markRead(chat.id);
+    server.emit(server.add(chat.id));
+    await me.synced(chat.id, 3);
+    await settle();
+    expect(server.state.receipts).toEqual([read(chat.id, 2), delivered(chat.id, 3)]);
+  });
+
+  test("stop: kabar yang masih ditampung tidak dikirim", async () => {
+    const server = await fakeServer();
+    const chat = server.open(0, both());
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 0);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    cleanups.push(() => timers.mockRestore());
+
+    server.emit(server.add(chat.id));
+    await vi.waitFor(() => expect(timers.mock.calls.some(([, ms]) => ms === 250)).toBe(true), {
+      interval: 1,
+    });
+    me.client.stop();
+    await settle();
+    expect(server.state.receipts).toEqual([]);
+  });
+
+  test("receipt:new tersimpan", async () => {
+    const server = await fakeServer();
+    const chat = server.open(1, both());
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 1);
+
+    server.receipt({ conversationId: chat.id, userId: OTHER, type: "read", seq: 1 });
+    await until(async () =>
+      expect((await me.store.getConversation(chat.id))?.members[1]).toMatchObject({
+        deliveredSeq: 1,
+        readSeq: 1,
+      }),
+    );
+  });
+
+  test("receipt:new beruntun disimpan lewat satu panggilan", async () => {
+    const server = await fakeServer();
+    const chat = server.open(3, both());
+    const store = memoryStore(ME);
+    const save = vi.spyOn(store, "saveReceipts");
+    const me = setup(server, () => true, store);
+    await me.connect();
+    await me.synced(chat.id, 3);
+
+    for (let seq = 1; seq <= 3; seq++) {
+      server.receipt({ conversationId: chat.id, userId: OTHER, type: "read", seq });
+    }
+    await until(async () =>
+      expect((await store.getConversation(chat.id))?.members[1]).toMatchObject({ readSeq: 3 }),
+    );
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0]).toHaveLength(3);
+  });
+
+  test("stop: receipt:new yang masih ditampung tidak disimpan", async () => {
+    const server = await fakeServer();
+    const chat = server.open(1, both());
+    const store = memoryStore(ME);
+    const save = vi.spyOn(store, "saveReceipts");
+    const me = setup(server, () => true, store);
+    await me.connect();
+    await me.synced(chat.id, 1);
+    // Berhenti tepat setelah kabarnya sampai, sebelum jeda penampungan habis.
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    cleanups.push(() => timers.mockRestore());
+
+    server.receipt({ conversationId: chat.id, userId: OTHER, type: "read", seq: 1 });
+    await vi.waitFor(() => expect(timers.mock.calls.some(([, ms]) => ms === 100)).toBe(true), {
+      interval: 1,
+    });
+    me.client.stop();
+    await settle();
+    expect(save).not.toHaveBeenCalled();
   });
 });

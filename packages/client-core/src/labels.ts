@@ -19,6 +19,9 @@ export const photoOf = (conversation: LocalConversation, ownId: string) =>
 /** Huruf di dalam avatar, kalau fotonya tidak ada atau belum diunduh. */
 export const initialOf = (name: string) => (name.match(/\p{L}/u)?.[0] ?? "#").toUpperCase();
 
+/** Jumlah pesan yang belum dibaca. */
+export const formatCount = (count: number) => (count > 99 ? "99+" : String(count));
+
 function describeFile(file: Attachment): string {
   if (file.kind === "file") return file.name;
   return { image: "Foto", video: "Video", voice: "Pesan suara" }[file.kind];

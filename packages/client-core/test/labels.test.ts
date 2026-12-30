@@ -2,7 +2,7 @@ import { formatPhone, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
 import { type Attachment, packFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
-import { initialOf, photoOf, previewOf, titleOf } from "../src/labels.ts";
+import { formatCount, initialOf, photoOf, previewOf, titleOf } from "../src/labels.ts";
 import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
@@ -13,6 +13,8 @@ const user = (id: string, name: string | null): Member => ({
   name,
   about: null,
   avatarKey: null,
+  deliveredSeq: 0,
+  readSeq: 0,
   role: "member",
 });
 
@@ -67,10 +69,19 @@ test.each([
   expect(initialOf(name)).toBe(initial);
 });
 
+test.each([
+  [1, "1"],
+  [99, "99"],
+  [100, "99+"],
+])("formatCount(%i) = %s", (count, text) => {
+  expect(formatCount(count)).toBe(text);
+});
+
 describe("previewOf", () => {
   const chat = (last: Chat["last"], lastSeq = 1): Chat => ({
     conversation: { ...conversation(undefined, lastSeq), hasOlder: false },
     last,
+    unread: 0,
   });
   const from = (senderId: string, payload = packText("Halo")) =>
     chat({ ...pending("p1"), senderId, payload });
@@ -96,6 +107,7 @@ describe("previewOf", () => {
     const inGroup = (last: Chat["last"]): Chat => ({
       conversation: { ...chat(last).conversation, type: "group", members: [user("budi", "Budi")] },
       last,
+      unread: 0,
     });
     expect(previewOf(inGroup(from("budi").last), USER)).toBe("Budi: Halo");
     expect(previewOf(inGroup(from(USER).last), USER)).toBe("Kamu: Halo");

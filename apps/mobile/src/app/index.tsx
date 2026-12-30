@@ -56,7 +56,7 @@ export default function ChatListScreen() {
 function ChatRow({ chat, onOpen }: { chat: Chat; onOpen: (id: string) => void }) {
   const { user } = useSession();
   const ownId = user?.id ?? "";
-  const { conversation, last } = chat;
+  const { conversation, last, unread } = chat;
 
   return (
     <Row
@@ -65,6 +65,7 @@ function ChatRow({ chat, onOpen }: { chat: Chat; onOpen: (id: string) => void })
       photo={photoOf(conversation, ownId)}
       detail={previewOf(chat, ownId)}
       note={last && formatShort(last.createdAt)}
+      unread={unread}
       onPress={onOpen}
     />
   );

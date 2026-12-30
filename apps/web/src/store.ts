@@ -1,13 +1,16 @@
 import {
   addNewerPage,
   addOlderPage,
+  addReceipt,
   type Change,
+  countsAsUnread,
   type LocalConversation,
   type LocalMessage,
   type LocalStore,
   latestOf,
   mergeConversation,
   newestFirst,
+  readSeqOf,
   receiveMessage,
   replacedPhotos,
   type UnsentStatus,
@@ -62,6 +65,17 @@ export function openStore(userId: string): WebStore {
       .filter((message) => message.conversationId === conversationId)
       .sortBy("id");
 
+  const countUnread = (conversation: LocalConversation) =>
+    messages
+      .where("[conversationId+seq]")
+      .between(
+        [conversation.id, readSeqOf(conversation, userId)],
+        [conversation.id, Dexie.maxKey],
+        false,
+      )
+      .filter((message) => countsAsUnread(message, userId))
+      .count();
+
   const newest = (conversationId: string, fromSeq: number, limit: number) =>
     messages
       .where("[conversationId+seq]")
@@ -93,6 +107,14 @@ export function openStore(userId: string): WebStore {
           replaced.push(...replacedPhotos(known, next));
         }
         return replaced;
+      }),
+
+    saveReceipts: (receipts) =>
+      transaction(async () => {
+        for (const receipt of receipts) {
+          const next = addReceipt(await conversations.get(receipt.conversationId), receipt);
+          if (next) await conversations.put(next);
+        }
       }),
 
     getConversation: (id) => conversations.get(id),
@@ -137,6 +159,7 @@ export function openStore(userId: string): WebStore {
             (await newest(conversation.id, 0, 1)).at(0),
             (await unsent(conversation.id)).at(-1),
           ),
+          unread: await countUnread(conversation),
         })),
       );
       return newestFirst(chats);

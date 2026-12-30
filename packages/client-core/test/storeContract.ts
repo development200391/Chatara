@@ -98,6 +98,8 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       about: null,
       avatarKey: null,
       role,
+      deliveredSeq: 0,
+      readSeq: 0,
     });
     const rolesOf = async () =>
       (await store.getConversation(A))?.members.map((each) => [each.id, each.role]);
@@ -137,6 +139,8 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       about: null,
       avatarKey,
       role: "member",
+      deliveredSeq: 0,
+      readSeq: 0,
     });
     const withPhotos = (id: string, avatarKey: string | null, ...members: Member[]) => ({
       ...conversation(id),
@@ -183,6 +187,112 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       const { role: _, ...other } = person("dodi", "dodi-1");
       expect(await store.saveUser(other)).toEqual([]);
       expect(await membersOf(A)).toEqual([person("budi", null)]);
+    });
+  });
+
+  describe("centang dan belum dibaca", () => {
+    const member = (id: string, deliveredSeq = 0, readSeq = 0): Member => ({
+      id,
+      phone: "+6281200000001",
+      name: id,
+      about: null,
+      avatarKey: null,
+      role: "member",
+      deliveredSeq,
+      readSeq,
+    });
+    const both = (lastSeq = 0) => ({
+      ...conversation(A, lastSeq),
+      members: [member(USER), member("budi")],
+    });
+    const receipt = (userId: string, type: "delivered" | "read", seq: number) => ({
+      conversationId: A,
+      userId,
+      type,
+      seq,
+    });
+    const seqsOf = async () =>
+      (await store.getConversation(A))?.members.map((each) => [
+        each.id,
+        each.deliveredSeq,
+        each.readSeq,
+      ]);
+    const unread = async () => (await store.listChats())[0]?.unread;
+
+    test("saveReceipts: nomor anggota itu saja yang naik, tidak pernah turun", async () => {
+      await store.saveConversations([both()]);
+      await store.saveReceipts([receipt("budi", "delivered", 5)]);
+      await store.saveReceipts([receipt("budi", "read", 3)]);
+      await store.saveReceipts([receipt("budi", "delivered", 1)]);
+      await store.saveReceipts([receipt("budi", "read", 2)]);
+      expect(await seqsOf()).toEqual([
+        [USER, 0, 0],
+        ["budi", 5, 3],
+      ]);
+      await store.saveReceipts([receipt("budi", "read", 7)]);
+      expect((await seqsOf())?.[1]).toEqual(["budi", 7, 7]);
+    });
+
+    test("saveReceipts: percakapan atau orang yang tidak dikenal diabaikan", async () => {
+      await store.saveReceipts([receipt("budi", "read", 1)]);
+      expect(await store.getConversation(A)).toBeUndefined();
+      await store.saveConversations([both()]);
+      await store.saveReceipts([receipt("dodi", "read", 1)]);
+      expect(await store.getConversation(A)).toMatchObject({ members: both().members });
+    });
+
+    test("saveReceipts: beberapa sekaligus, untuk beberapa percakapan", async () => {
+      await store.saveConversations([both(), { ...both(), id: B }]);
+      await store.saveReceipts([
+        receipt("budi", "delivered", 4),
+        receipt("dodi", "read", 9),
+        receipt("budi", "read", 2),
+        { ...receipt(USER, "read", 3), conversationId: B },
+        receipt("budi", "delivered", 1),
+      ]);
+      expect((await seqsOf())?.[1]).toEqual(["budi", 4, 2]);
+      expect((await store.getConversation(B))?.members[0]).toMatchObject({ readSeq: 3 });
+      await store.saveReceipts([]);
+    });
+
+    test("data server yang lebih lama tidak menurunkan nomor", async () => {
+      await store.saveConversations([both()]);
+      await store.saveReceipts([receipt("budi", "read", 4)]);
+      await store.saveConversations([both()]);
+      expect((await seqsOf())?.[1]).toEqual(["budi", 4, 4]);
+    });
+
+    test("unread: pesan orang lain setelah yang dibaca; sendiri dan system tidak", async () => {
+      await store.saveConversations([both()]);
+      expect(await unread()).toBe(0);
+      await store.receive(message(1));
+      await store.receive({ ...message(2), senderId: USER });
+      await store.receive({ ...message(3), kind: "system" });
+      await store.receive(message(4));
+      await store.addPending(pending("p1"));
+      expect(await unread()).toBe(2);
+
+      // Bacaan orang lain tidak mengubah hitungan sendiri.
+      await store.saveReceipts([receipt("budi", "read", 4)]);
+      await store.saveReceipts([receipt(USER, "delivered", 4)]);
+      expect(await unread()).toBe(2);
+      await store.saveReceipts([receipt(USER, "read", 1)]);
+      expect(await unread()).toBe(1);
+      await store.saveReceipts([receipt(USER, "read", 4)]);
+      expect(await unread()).toBe(0);
+    });
+
+    test("unread dihitung per percakapan, mulai dari nomor dari server", async () => {
+      const read = { ...both(), members: [member(USER, 1, 1), member("budi")] };
+      await store.saveConversations([read, { ...both(), id: B }]);
+      await store.receive(message(1));
+      await store.receive(message(2));
+      await store.receive(message(1, B));
+      const chats = await store.listChats();
+      expect(Object.fromEntries(chats.map((each) => [each.conversation.id, each.unread]))).toEqual({
+        [A]: 1,
+        [B]: 1,
+      });
     });
   });
 
@@ -468,6 +578,8 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
           about: null,
           avatarKey: null,
           role: "admin" as const,
+          deliveredSeq: 0,
+          readSeq: 0,
         },
         {
           id: "budi",
@@ -476,6 +588,8 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
           about: "baris\nbaru",
           avatarKey: null,
           role: "left" as const,
+          deliveredSeq: 0,
+          readSeq: 0,
         },
       ];
       const saved: Conversation = { ...conversation(), title: text, members };

@@ -2,6 +2,21 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Centang dan pesan belum dibaca
+
+- **Yang dicatat hanya satu nomor per anggota**, bukan status setiap pesan: "sudah sampai hingga 42" dan "sudah dibaca hingga 42". Grup 256 orang dengan ribuan pesan tetap hanya punya 256 baris.
+- **Di grup, centang berubah setelah semua anggota menerima atau membaca.** Yang sudah keluar tidak ditunggu, dan anggota baru dianggap sudah membaca pesan sebelum ia bergabung.
+- **Kabarnya hanya dikirim ke pengirim pesan itu.** Kalau ke semua anggota, satu pesan di grup 50 orang menghasilkan sekitar 5.000 kabar.
+- **Kabar ditampung 250 milidetik sebelum dikirim.** Beberapa pesan di grup yang ramai cukup dikabarkan sekali, dan pesan yang langsung dibaca tidak dikabarkan "sampai" lebih dulu. Tanpa ini, server di laptop yang memakai baterai kewalahan: pesan yang biasanya sampai dalam 30 milidetik menjadi hampir satu detik.
+- **Kabar yang datang beruntun disimpan sekaligus setiap 100 milidetik.** Saat disimpan satu per satu, pesan yang dikirim dari emulator ke grup 50 orang tertahan beberapa detik di "Menunggu".
+- **"Dibaca" berarti chatnya sedang terlihat di layar.** Tab di latar belakang, HP terkunci, atau info grup yang menutupi chat tidak dihitung.
+- **"Sampai" berarti pesannya sudah tersimpan di salah satu perangkatnya.** Notifikasi yang muncul saat aplikasi ditutup belum dihitung, karena pesannya baru diambil ketika aplikasi dibuka.
+- **Bacaan dicatat di perangkat dulu.** Angka belum dibaca langsung hilang walau offline. Server diberi tahu saat tersambung lagi, dengan membandingkan nomor di kedua sisi, jadi kabar yang hilang di jalan tidak perlu disimpan khusus.
+- **Centang dibaca memakai latar Kunyit dengan tulisan Malam.** Centang kuning di atas putih terlalu pucat untuk dibaca.
+- **Pembaca layar membacakan "Terkirim", "Sampai", atau "Dibaca"**, jadi statusnya tidak hanya lewat warna.
+
+Diukur dengan grup 50 anggota yang semuanya langsung membaca, di laptop yang memakai baterai: dengan 10 pesan per detik, setiap pesan sampai dalam 33 milidetik, dibanding 31 tanpa centang. Untuk 248 pesan, penampungan menurunkan jumlah kabar dari 23.312 menjadi 3.360.
+
 ## 30 Desember 2026: Foto profil dan foto grup
 
 - **Memakai jalur file yang sama dengan foto di chat.** `avatar_key` berisi ID di tabel `files`, dan database menolak kalau filenya tidak ada. Foto yang sudah diganti langsung tidak bisa dibuka, lalu isinya dihapus oleh pembersihan rutin yang melewati file berumur kurang dari 7 hari.

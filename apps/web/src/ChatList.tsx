@@ -1,4 +1,11 @@
-import { formatShort, type LocalStore, photoOf, previewOf, titleOf } from "@chatara/client-core";
+import {
+  formatCount,
+  formatShort,
+  type LocalStore,
+  photoOf,
+  previewOf,
+  titleOf,
+} from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Avatar } from "./Avatar.tsx";
@@ -34,7 +41,7 @@ export function ChatList({ store, user, selectedId, online, push }: ChatListProp
       {chats && chats.length > 0 && <PushBanner {...push} />}
       <ul className="chats">
         {chats?.map((chat) => {
-          const { conversation, last } = chat;
+          const { conversation, last, unread } = chat;
           const title = titleOf(conversation, user.id);
           return (
             <li key={conversation.id}>
@@ -47,7 +54,15 @@ export function ChatList({ store, user, selectedId, online, push }: ChatListProp
                   <strong>{title}</strong>
                   <small>{previewOf(chat, user.id)}</small>
                 </span>
-                {last && <time dateTime={last.createdAt}>{formatShort(last.createdAt)}</time>}
+                <span className="aside">
+                  {last && <time dateTime={last.createdAt}>{formatShort(last.createdAt)}</time>}
+                  {unread > 0 && (
+                    <span className="unread">
+                      {formatCount(unread)}
+                      <span className="visually-hidden"> belum dibaca</span>
+                    </span>
+                  )}
+                </span>
               </a>
             </li>
           );

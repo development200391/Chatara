@@ -54,7 +54,9 @@ describe("banyak tab dan pengguna", () => {
   test("profil berubah bersamaan dengan pesan masuk: keduanya tersimpan", async () => {
     const other = open();
     const budi = { id: "budi", phone: "+62812", name: null, about: null, avatarKey: null };
-    await store.saveConversations([{ ...conversation(), members: [{ ...budi, role: "member" }] }]);
+    await store.saveConversations([
+      { ...conversation(), members: [{ ...budi, role: "member", deliveredSeq: 0, readSeq: 0 }] },
+    ]);
     await Promise.all([
       store.receive(message(1)),
       other.saveUser({ ...budi, avatarKey: "foto" }),

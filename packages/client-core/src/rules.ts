@@ -1,4 +1,5 @@
-import type { Conversation, Message, MessagePage, User } from "@chatara/shared";
+import type { Conversation, MemberReceipt, Message, MessagePage, User } from "@chatara/shared";
+import { memberOf, withReceipt } from "./receipts.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 
 // Aturan sinkron yang sama untuk IndexedDB dan SQLite. Isinya hanya perhitungan,
@@ -25,6 +26,15 @@ export function mergeConversation(
   }
   const ids = new Set(conversation.members.map((member) => member.id));
   const former = known.members.filter((member) => !ids.has(member.id));
+  const current = conversation.members.map((member) => {
+    const { deliveredSeq = 0, readSeq = 0 } = memberOf(known, member.id) ?? {};
+    // Kabar langsung bisa mendahului data dari server.
+    return {
+      ...member,
+      deliveredSeq: Math.max(member.deliveredSeq, deliveredSeq),
+      readSeq: Math.max(member.readSeq, readSeq),
+    };
+  });
   return {
     ...known,
     // Pesan selama berada di luar grup tidak pernah dikirim, jadi tidak ditunggu.
@@ -34,10 +44,7 @@ export function mergeConversation(
     ...conversation,
     lastSeq: Math.max(conversation.lastSeq, known.lastSeq),
     // Namanya masih dipakai di pesan lama yang ada di perangkat ini.
-    members: [
-      ...conversation.members,
-      ...former.map((member) => ({ ...member, role: "left" as const })),
-    ],
+    members: [...current, ...former.map((member) => ({ ...member, role: "left" as const }))],
   };
 }
 
@@ -49,6 +56,28 @@ export function updateMember(known: LocalConversation, user: User): LocalConvers
   );
   return { ...known, members };
 }
+
+/** `undefined` kalau tidak ada yang berubah. */
+export function addReceipt(
+  known: LocalConversation | undefined,
+  receipt: MemberReceipt,
+): LocalConversation | undefined {
+  const member = known && memberOf(known, receipt.userId);
+  if (!member) return undefined;
+  const next = withReceipt(member, receipt);
+  if (next.deliveredSeq === member.deliveredSeq && next.readSeq === member.readSeq) {
+    return undefined;
+  }
+  return { ...known, members: known.members.map((each) => (each === member ? next : each)) };
+}
+
+/** Pesan setelah nomor ini belum dibaca. */
+export const readSeqOf = (conversation: LocalConversation, ownId: string) =>
+  memberOf(conversation, ownId)?.readSeq ?? conversation.lastSeq;
+
+/** Catatan perubahan grup tidak dihitung sebagai pesan yang belum dibaca. */
+export const countsAsUnread = ({ senderId, kind }: LocalMessage, ownId: string) =>
+  senderId !== ownId && kind !== "system";
 
 const photosOf = ({ avatarKey, members }: Conversation) =>
   [avatarKey, ...members.map((member) => member.avatarKey)].filter((key) => key !== null);

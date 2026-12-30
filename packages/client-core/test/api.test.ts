@@ -298,7 +298,7 @@ describe("cari teman", () => {
       avatarKey: null,
       lastSeq: 0,
       joinedSeq: 0,
-      members: [{ ...USER, role: "member" }],
+      members: [{ ...USER, role: "member", deliveredSeq: 0, readSeq: 0 }],
     };
     const chat = { id: crypto.randomUUID(), type: "direct", ...shown };
     server.state.override = ({ path }) => (path === "/conversations" ? json(chat) : undefined);

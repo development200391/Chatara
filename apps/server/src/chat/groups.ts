@@ -202,7 +202,15 @@ export const addMembers = (db: Database, session: Session, id: string, userIds: 
       throw invalid(`Grup maksimal ${GROUP_MAX} anggota.`);
     }
 
-    const joined = { role: "member" as const, joinedSeq: lastSeq, leftSeq: null, leftTitle: null };
+    const joined = {
+      role: "member" as const,
+      joinedSeq: lastSeq,
+      leftSeq: null,
+      leftTitle: null,
+      // Pesan sebelumnya tidak akan pernah diterimanya, jadi tidak ditunggu.
+      lastDeliveredSeq: lastSeq,
+      lastReadSeq: lastSeq,
+    };
     await tx
       .insert(conversationMembers)
       .values(found.map((user) => ({ conversationId: id, userId: user.id, ...joined })))

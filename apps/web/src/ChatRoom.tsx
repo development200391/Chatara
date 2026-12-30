@@ -6,8 +6,10 @@ import {
   formatDay,
   formatTime,
   type LocalMessage,
+  type Progress,
   partnerOf,
   photoOf,
+  progressOf,
   readRoom,
   roleOf,
   senderNameOf,
@@ -28,6 +30,8 @@ import { PhotoMessage, VideoMessage } from "./PictureMessage.tsx";
 import { closeNotifications } from "./push.ts";
 import { paths } from "./route.ts";
 import type { WebStore } from "./store.ts";
+import { Ticks } from "./Ticks.tsx";
+import { useVisible } from "./useVisible.ts";
 import { VoiceMessage } from "./VoiceMessage.tsx";
 
 const PAGE_SIZE = 50;
@@ -53,14 +57,16 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
     setLimit(shownLimit + PAGE_SIZE);
   }, [client, id, hasMoreHere, shownLimit]);
 
+  const isVisible = useVisible();
   useEffect(() => {
-    const close = () => {
-      if (document.visibilityState === "visible") closeNotifications(id).catch(() => {});
-    };
-    close();
-    document.addEventListener("visibilitychange", close);
-    return () => document.removeEventListener("visibilitychange", close);
-  }, [id]);
+    if (isVisible) closeNotifications(id).catch(() => {});
+  }, [id, isVisible]);
+
+  const syncedSeq = room?.conversation?.syncedSeq ?? 0;
+  useEffect(() => {
+    // `syncedSeq` naik setiap ada pesan baru.
+    if (isVisible && syncedSeq > 0) client.markRead(id).catch(() => {});
+  }, [client, id, isVisible, syncedSeq]);
 
   if (!room) return null;
   const { conversation, messages } = room;
@@ -116,7 +122,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
                   <MessageBubble
                     message={message}
                     client={client}
-                    own={own}
+                    progress={own ? progressOf(message, conversation, user.id) : undefined}
                     sender={
                       isGroup && !own && isNewSender
                         ? senderNameOf(conversation, message.senderId)
@@ -178,17 +184,18 @@ function OlderButton({ onLoad }: { onLoad: () => Promise<void> }) {
 interface MessageBubbleProps {
   message: LocalMessage;
   client: ChatClient;
-  own: boolean;
+  /** Hanya untuk pesan sendiri. */
+  progress: Progress | undefined;
   /** Nama pengirim, hanya di grup. */
   sender: string | undefined;
 }
 
-function MessageBubble({ message, client, own, sender }: MessageBubbleProps) {
+function MessageBubble({ message, client, progress, sender }: MessageBubbleProps) {
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
 
   return (
-    <article className={own ? "message is-own" : "message"}>
+    <article className={progress ? "message is-own" : "message"}>
       {sender && <strong>{sender}</strong>}
       {file ? (
         <FileContent file={file} />
@@ -199,7 +206,7 @@ function MessageBubble({ message, client, own, sender }: MessageBubbleProps) {
       )}
       <small>
         <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
-        {own && message.status === "sent" && <span title="Terkirim"> ✓</span>}
+        {progress && <Ticks progress={progress} />}
         {message.status === "pending" && " · Menunggu"}
         {message.status === "uploading" && file && (
           <>

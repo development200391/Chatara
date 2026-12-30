@@ -11,6 +11,7 @@ import {
   page,
   pending,
   testStore,
+  USER,
 } from "../../../packages/client-core/test/storeContract.ts";
 import { createSqliteStore, type Database } from "../src/chat/store.ts";
 import { nodeDatabase } from "./nodeDatabase.ts";
@@ -40,7 +41,7 @@ afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
-testStore(() => createSqliteStore(open()));
+testStore(() => createSqliteStore(open(), USER));
 
 const version = (db: Database) =>
   db.getAllSync<{ user_version: number }>("PRAGMA user_version", [])[0]?.user_version;
@@ -49,14 +50,14 @@ describe("berkas database", () => {
   test("data tetap ada setelah ditutup dan dibuka lagi", async () => {
     const path = tempFile();
     const first = open(path);
-    const before = createSqliteStore(first);
+    const before = createSqliteStore(first, USER);
     await before.saveConversations([conversation()]);
     await before.receive(message(1));
     await before.addPending(pending("p1"));
     const list = await before.listMessages(A, 10);
     close(first);
 
-    const after = createSqliteStore(open(path));
+    const after = createSqliteStore(open(path), USER);
     expect(await after.listMessages(A, 10)).toEqual(list);
     expect(await boundsOf(after)).toEqual([1, 1, 1, false]);
   });
@@ -64,13 +65,13 @@ describe("berkas database", () => {
   test("membuka dua kali tidak mengulang migrasi", async () => {
     const path = tempFile();
     const first = open(path);
-    createSqliteStore(first);
+    createSqliteStore(first, USER);
     expect(version(first)).toBe(1);
     close(first);
 
     const second = open(path);
     const exec = vi.spyOn(second, "execSync");
-    createSqliteStore(second);
+    createSqliteStore(second, USER);
     expect(exec.mock.calls).toEqual([["PRAGMA journal_mode = WAL"]]);
     expect(version(second)).toBe(1);
   });
@@ -84,14 +85,14 @@ describe("berkas database", () => {
         db.execSync(source);
       },
     };
-    expect(() => createSqliteStore(failing)).toThrow("disk penuh");
+    expect(() => createSqliteStore(failing, USER)).toThrow("disk penuh");
     expect(version(db)).toBe(0);
     expect(db.getAllSync("SELECT name FROM sqlite_master", [])).toEqual([]);
   });
 });
 
 test("subscribe dipanggil setelah setiap perubahan, sampai berhenti", async () => {
-  const store = createSqliteStore(open());
+  const store = createSqliteStore(open(), USER);
   const listener = vi.fn();
   const unsubscribe = store.subscribe(listener);
   const changes = [
@@ -124,7 +125,7 @@ describe("kesalahan di tengah transaksi", () => {
   const broken = (seq: number) => ({ ...message(seq), payload: null as unknown as string });
 
   test("halaman pesan tidak tersimpan sebagian", async () => {
-    const store = createSqliteStore(open());
+    const store = createSqliteStore(open(), USER);
     await store.saveConversations([conversation(A, 3)]);
     const listener = vi.fn();
     store.subscribe(listener);
@@ -142,7 +143,7 @@ describe("kesalahan di tengah transaksi", () => {
 
   test("pesan ikut batal kalau percakapannya gagal disimpan", async () => {
     const db = open();
-    const store = createSqliteStore(db);
+    const store = createSqliteStore(db, USER);
     await store.saveConversations([conversation()]);
     db.execSync(`CREATE TRIGGER gagal BEFORE INSERT ON conversations
       BEGIN SELECT RAISE(ABORT, 'disk penuh'); END`);
@@ -152,9 +153,9 @@ describe("kesalahan di tengah transaksi", () => {
 
   test("profil tidak tersimpan sebagian", async () => {
     const db = open();
-    const store = createSqliteStore(db);
+    const store = createSqliteStore(db, USER);
     const budi = { id: "budi", phone: "+62812", name: null, about: null, avatarKey: "lama" };
-    const members = [{ ...budi, role: "member" as const }];
+    const members = [{ ...budi, role: "member" as const, deliveredSeq: 0, readSeq: 0 }];
     await store.saveConversations([A, B].map((id) => ({ ...conversation(id), members })));
     db.execSync(`CREATE TRIGGER gagal BEFORE INSERT ON conversations WHEN NEW.id = '${B}'
       BEGIN SELECT RAISE(ABORT, 'disk penuh'); END`);
@@ -164,7 +165,7 @@ describe("kesalahan di tengah transaksi", () => {
 
   test("daftar percakapan tidak tersimpan sebagian", async () => {
     const db = open();
-    const store = createSqliteStore(db);
+    const store = createSqliteStore(db, USER);
     db.execSync(`CREATE TRIGGER gagal BEFORE INSERT ON conversations WHEN NEW.id = '${B}'
       BEGIN SELECT RAISE(ABORT, 'disk penuh'); END`);
     const both = [conversation(), conversation(B)];
@@ -178,13 +179,16 @@ describe("indeks", () => {
   async function plansOf(task: (store: ReturnType<typeof createSqliteStore>) => Promise<unknown>) {
     const db = open();
     const queries: [string, (string | number | null)[]][] = [];
-    const store = createSqliteStore({
-      ...db,
-      getAllSync<Row>(source: string, params: (string | number | null)[]) {
-        queries.push([source, params]);
-        return db.getAllSync<Row>(source, params);
+    const store = createSqliteStore(
+      {
+        ...db,
+        getAllSync<Row>(source: string, params: (string | number | null)[]) {
+          queries.push([source, params]);
+          return db.getAllSync<Row>(source, params);
+        },
       },
-    });
+      USER,
+    );
     await store.saveConversations([conversation()]);
     queries.length = 0;
     await task(store);

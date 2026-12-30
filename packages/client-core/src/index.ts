@@ -9,6 +9,7 @@ export * from "./id.ts";
 export * from "./labels.ts";
 export * from "./mp4.ts";
 export * from "./people.ts";
+export * from "./receipts.ts";
 export * from "./room.ts";
 export * from "./rules.ts";
 export * from "./store.ts";

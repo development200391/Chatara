@@ -6,8 +6,11 @@ import {
   formatDay,
   formatTime,
   type LocalMessage,
+  type Progress,
   partnerOf,
   photoOf,
+  progressLabels,
+  progressOf,
   readRoom,
   roleOf,
   senderNameOf,
@@ -19,7 +22,7 @@ import {
 import { useProgress, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { dismissNotificationAsync } from "expo-notifications";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
@@ -30,6 +33,7 @@ import { DocumentMessage } from "../../chat/DocumentMessage.tsx";
 import { MissingChat } from "../../chat/MissingChat.tsx";
 import { PictureMessage } from "../../chat/PictureMessage.tsx";
 import type { SqliteStore } from "../../chat/store.ts";
+import { Ticks } from "../../chat/Ticks.tsx";
 import { useStored } from "../../chat/useStored.ts";
 import { VoiceMessage } from "../../chat/VoiceMessage.tsx";
 import { stopVoice } from "../../chat/voicePlayer.ts";
@@ -58,6 +62,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const older = useSubmit();
   const active = useActive();
+  const focused = useIsFocused();
 
   const read = useCallback((store: SqliteStore) => readRoom(store, id, limit), [id, limit]);
   const room = useStored(chat?.store, read);
@@ -68,13 +73,20 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
     if (active) dismissNotificationAsync(id).catch(() => {});
   }, [active, id]);
 
+  const client = chat?.client;
+  const syncedSeq = room?.conversation?.syncedSeq ?? 0;
+  useEffect(() => {
+    // `syncedSeq` naik setiap ada pesan baru.
+    if (active && focused && syncedSeq > 0) client?.markRead(id).catch(() => {});
+  }, [client, id, active, focused, syncedSeq]);
+
   useEffect(() => stopVoice, []);
 
-  if (!chat || !room || !messages) return null;
+  if (!chat || !client || !room || !messages) return null;
   const { conversation, hasMoreHere } = room;
   if (!conversation) return <MissingChat />;
 
-  const { client, files } = chat;
+  const { files } = chat;
   const isGroup = conversation.type === "group";
   const hasLeft = roleOf(conversation, user.id) === "left";
   const title = titleOf(conversation, user.id);
@@ -121,7 +133,9 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
             message={item}
             client={client}
             previous={messages[index + 1]}
-            own={item.senderId === user.id}
+            progress={
+              item.senderId === user.id ? progressOf(item, conversation, user.id) : undefined
+            }
             sender={isGroup ? senderNameOf(conversation, item.senderId) : undefined}
             event={item.kind === "system" ? describeEvent(item, conversation, user.id) : undefined}
           />
@@ -195,22 +209,17 @@ interface MessageItemProps {
   client: ChatClient;
   /** Pesan tepat sebelumnya, untuk tahu kapan harinya berganti. */
   previous: LocalMessage | undefined;
-  own: boolean;
+  /** Hanya untuk pesan sendiri. */
+  progress: Progress | undefined;
   /** Nama pengirim, hanya di grup. */
   sender: string | undefined;
   /** Kalimat untuk perubahan grup, sebagai ganti isi pesan. */
   event: string | undefined;
 }
 
-const statusText: Record<LocalMessage["status"], string> = {
-  sent: "Terkirim",
-  uploading: "Sedang diunggah",
-  pending: "Menunggu",
-  failed: "Gagal terkirim",
-};
-
-function MessageItem({ message, client, previous, own, sender, event }: MessageItemProps) {
+function MessageItem({ message, client, previous, progress, sender, event }: MessageItemProps) {
   const theme = useTheme();
+  const own = progress !== undefined;
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
   const time = formatTime(message.createdAt);
@@ -253,17 +262,21 @@ function MessageItem({ message, client, previous, own, sender, event }: MessageI
             </Text>
           </View>
         )}
-        <Hint
+        <View
           style={styles.info}
-          accessibilityLabel={own ? `${time}, ${statusText[message.status]}` : time}
+          accessible
+          accessibilityLabel={progress ? `${time}, ${progressLabels[progress]}` : time}
         >
-          {time}
-          {message.status === "uploading" && file ? (
-            <UploadProgress transfers={client.transfers} fileId={file.id} />
-          ) : (
-            own && (message.status === "sent" ? " ✓" : ` · ${statusText[message.status]}`)
-          )}
-        </Hint>
+          <Hint style={styles.time}>
+            {time}
+            {message.status === "uploading" && file ? (
+              <UploadProgress transfers={client.transfers} fileId={file.id} />
+            ) : (
+              progress && message.status !== "sent" && ` · ${progressLabels[progress]}`
+            )}
+          </Hint>
+          {progress && <Ticks progress={progress} />}
+        </View>
         {message.status === "uploading" && (
           <Button kind="link" title="Batal" onPress={() => client.discard(message)} />
         )}
@@ -309,7 +322,8 @@ const styles = StyleSheet.create({
   other: { alignSelf: "flex-start", alignItems: "flex-start" },
   bubble: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 22 },
   ownText: { color: "#FFFFFF" },
-  info: { paddingHorizontal: 4, fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] },
+  info: { flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 4 },
+  time: { fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", gap: 16 },
   closed: { padding: 16, textAlign: "center" },
 });

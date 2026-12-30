@@ -1,6 +1,7 @@
 import {
   addNewerPage,
   addOlderPage,
+  addReceipt,
   type Change,
   type LocalConversation,
   type LocalMessage,
@@ -8,6 +9,7 @@ import {
   latestOf,
   mergeConversation,
   newestFirst,
+  readSeqOf,
   receiveMessage,
   replacedPhotos,
   updateMember,
@@ -69,7 +71,7 @@ const toMessage = ({ seq, ...message }: MessageRow): LocalMessage =>
  * Penyimpanan chat di SQLite. Semua perintahnya langsung (sync), jadi satu transaksi
  * tidak pernah tercampur perintah lain. Datanya sedikit, jadi tampilan tidak tersendat.
  */
-export function createSqliteStore(db: Database): SqliteStore {
+export function createSqliteStore(db: Database, userId: string): SqliteStore {
   migrate(db);
 
   const listeners = new Set<() => void>();
@@ -115,6 +117,16 @@ export function createSqliteStore(db: Database): SqliteStore {
     });
   }
 
+  /** Aturannya sama dengan `countsAsUnread`, tetapi dihitung tanpa mengambil isi pesannya. */
+  function countUnread(conversation: LocalConversation) {
+    const [row] = db.getAllSync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM messages
+       WHERE conversationId = ? AND seq > ? AND senderId <> ? AND kind <> 'system'`,
+      [conversation.id, readSeqOf(conversation, userId), userId],
+    );
+    return row?.count ?? 0;
+  }
+
   const listMessages = (condition: string, params: Value[]) =>
     db.getAllSync<MessageRow>(`SELECT * FROM messages WHERE ${condition}`, params).map(toMessage);
 
@@ -143,6 +155,15 @@ export function createSqliteStore(db: Database): SqliteStore {
         }
       });
       return replaced;
+    },
+
+    async saveReceipts(receipts) {
+      write(() => {
+        for (const receipt of receipts) {
+          const next = addReceipt(findConversation(receipt.conversationId), receipt);
+          if (next) putConversation(next);
+        }
+      });
     },
 
     async getConversation(id) {
@@ -211,6 +232,7 @@ export function createSqliteStore(db: Database): SqliteStore {
         allConversations().map((conversation) => ({
           conversation,
           last: latestOf(sent.get(conversation.id), unsent.get(conversation.id)),
+          unread: countUnread(conversation),
         })),
       );
     },

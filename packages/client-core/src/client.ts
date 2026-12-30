@@ -2,10 +2,12 @@ import type {
   ClientEvents,
   Conversation,
   ErrorCode,
+  MemberReceipt,
   Message,
   MessagePage,
   MessagesQuery,
   NewMessage,
+  Receipt,
   ServerEvents,
   User,
 } from "@chatara/shared";
@@ -13,6 +15,7 @@ import { io, type Socket } from "socket.io-client";
 import { ApiFailure } from "./api.ts";
 import { type Attachment, keepsOrder, packFile, unpackFile } from "./file.ts";
 import { createId } from "./id.ts";
+import { memberOf, withReceipt } from "./receipts.ts";
 import type { ChatStore, LocalMessage, UnsentStatus } from "./store.ts";
 import { packText } from "./text.ts";
 import { createTransfers, type FileApi, type FileTransport } from "./transfers.ts";
@@ -22,6 +25,8 @@ const SYNC_AT_ONCE = 5;
 const REPLY_TIMEOUT_MS = 10_000;
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
+const REPORT_DELAY_MS = 250;
+const RECEIPT_DELAY_MS = 100;
 
 /** Kegagalan yang tidak akan berhasil walau dikirim ulang. */
 const permanentErrors: ErrorCode[] = ["invalid_request", "not_found"];
@@ -105,21 +110,60 @@ export function createChatClient({
     }
   }
 
+  // Ditampung sebentar, supaya beberapa pesan di grup yang ramai cukup dikabarkan sekali. Pesan
+  // yang langsung dibaca juga tidak perlu dikabarkan "sampai" lebih dulu.
+  const unreported = new Map<string, { deliveredSeq: number; readSeq: number }>();
+  let reportTimer: ReturnType<typeof setTimeout> | undefined;
+  function report(receipt: Receipt) {
+    const { conversationId } = receipt;
+    const known = unreported.get(conversationId) ?? { deliveredSeq: 0, readSeq: 0 };
+    unreported.set(conversationId, withReceipt(known, receipt));
+    reportTimer ??= setTimeout(sendReports, REPORT_DELAY_MS);
+  }
+  function sendReports() {
+    reportTimer = undefined;
+    const reports = [...unreported];
+    unreported.clear();
+    // Kalau sedang terputus, dikabarkan saat sinkron berikutnya.
+    if (!socket.connected) return;
+    for (const [conversationId, { deliveredSeq, readSeq }] of reports) {
+      if (readSeq > 0) socket.emit("receipt:send", { conversationId, type: "read", seq: readSeq });
+      if (deliveredSeq > readSeq) {
+        socket.emit("receipt:send", { conversationId, type: "delivered", seq: deliveredSeq });
+      }
+    }
+  }
+
   const receive = (message: Message) =>
     inOrder(message.conversationId, async () => {
-      if (await store.receive(message)) return;
-      if (await store.getConversation(message.conversationId)) {
-        await catchUp(message.conversationId);
+      const { conversationId, seq, senderId } = message;
+      const isNext = await store.receive(message);
+      if (isNext || (await store.getConversation(conversationId))) {
+        if (!isNext) await catchUp(conversationId);
+        if (senderId !== userId) report({ conversationId, type: "delivered", seq });
       } else {
         // Chat baru dari orang lain: ambil dulu daftar percakapannya.
         sync.run();
       }
     });
 
-  const syncConversation = ({ id, lastSeq }: Conversation) =>
-    inOrder(id, async () => {
+  const syncConversation = (conversation: Conversation) =>
+    inOrder(conversation.id, async () => {
+      const { id, lastSeq } = conversation;
       const syncedSeq = (await store.getConversation(id))?.syncedSeq;
       if (syncedSeq === undefined || syncedSeq < lastSeq) await catchUp(id);
+
+      // Dibandingkan dengan catatan server, karena kabar sebelumnya bisa hilang di jalan.
+      const reported = memberOf(conversation, userId);
+      const known = await store.getConversation(id);
+      const own = known && memberOf(known, userId);
+      if (!reported || !own) return;
+      if (own.readSeq > reported.readSeq) {
+        report({ conversationId: id, type: "read", seq: own.readSeq });
+      }
+      if ((known.syncedSeq ?? 0) > reported.deliveredSeq) {
+        report({ conversationId: id, type: "delivered", seq: known.syncedSeq ?? 0 });
+      }
     });
 
   const removeFiles = (ids: string[]) => Promise.allSettled(ids.map((id) => files.remove(id)));
@@ -285,6 +329,22 @@ export function createChatClient({
       .catch(() => sync.run());
   });
 
+  // Satu pesan di grup besar menghasilkan puluhan kabar yang datang hampir bersamaan. Kalau
+  // disimpan satu per satu, tampilannya juga digambar ulang puluhan kali.
+  let receipts: MemberReceipt[] = [];
+  let receiptTimer: ReturnType<typeof setTimeout> | undefined;
+  function saveReceipts() {
+    const received = receipts;
+    receipts = [];
+    receiptTimer = undefined;
+    // Kalau gagal disimpan, nomornya ikut di sinkron berikutnya.
+    store.saveReceipts(received).catch(() => {});
+  }
+  socket.on("receipt:new", (receipt) => {
+    receipts.push(receipt);
+    receiptTimer ??= setTimeout(saveReceipts, RECEIPT_DELAY_MS);
+  });
+
   /** Menyimpan pesan baru di perangkat. Pengirimannya berjalan sendiri setelah itu. */
   const addMessage = (
     conversationId: string,
@@ -309,6 +369,8 @@ export function createChatClient({
     stop() {
       stopped = true;
       clearTimeout(retryTimer);
+      clearTimeout(receiptTimer);
+      clearTimeout(reportTimer);
       sync.stop();
       outbox.stop();
       uploader.stop();
@@ -358,6 +420,17 @@ export function createChatClient({
       if (!file) return;
       transfers.cancel(file.id);
       await files.remove(file.id);
+    },
+
+    /** Dipanggil selama percakapannya terlihat di layar. */
+    async markRead(conversationId: string) {
+      const known = await store.getConversation(conversationId);
+      const own = known && memberOf(known, userId);
+      const seq = known?.syncedSeq ?? 0;
+      if (!own || own.readSeq >= seq) return;
+      const receipt = { conversationId, type: "read", seq } as const;
+      await store.saveReceipts([{ ...receipt, userId }]);
+      report(receipt);
     },
 
     /**

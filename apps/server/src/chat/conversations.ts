@@ -24,6 +24,8 @@ const memberColumns = {
   joinedSeq: conversationMembers.joinedSeq,
   leftSeq: conversationMembers.leftSeq,
   leftTitle: conversationMembers.leftTitle,
+  deliveredSeq: conversationMembers.lastDeliveredSeq,
+  readSeq: conversationMembers.lastReadSeq,
   user: userColumns,
 };
 
@@ -44,15 +46,23 @@ export function viewOf(
   { joinedSeq, leftSeq, leftTitle }: MemberRow,
 ): Conversation {
   const hasLeft = leftSeq !== null;
+  const lastSeq = leftSeq ?? conversation.lastSeq;
   return {
     ...conversation,
-    ...(hasLeft && { title: leftTitle, avatarKey: null, lastSeq: leftSeq }),
+    ...(hasLeft && { title: leftTitle, avatarKey: null }),
+    lastSeq,
     joinedSeq,
     members: members
       // Yang tidak pernah menjadi anggota di waktu yang sama tidak ikut.
       .filter((member) => (member.leftSeq ?? Number.POSITIVE_INFINITY) > joinedSeq)
       .filter((member) => !hasLeft || member.joinedSeq < leftSeq)
-      .map(({ user, role, leftSeq }) => ({ ...user, role: leftSeq === null ? role : "left" })),
+      .map(({ user, role, leftSeq, deliveredSeq, readSeq }) => ({
+        ...user,
+        role: leftSeq === null ? role : "left",
+        // Yang sudah keluar tidak perlu tahu kegiatan anggota lain sesudahnya.
+        deliveredSeq: Math.min(deliveredSeq, lastSeq),
+        readSeq: Math.min(readSeq, lastSeq),
+      })),
   };
 }
 

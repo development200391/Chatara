@@ -2,6 +2,7 @@ import {
   type ClientEvents,
   type Message,
   newMessageSchema,
+  receiptSchema,
   type ServerEvents,
   type User,
 } from "@chatara/shared";
@@ -13,6 +14,7 @@ import { readAccessToken, type Session } from "./auth/tokens.ts";
 import { findPartnerIds } from "./chat/conversations.ts";
 import type { GroupUpdate } from "./chat/groups.ts";
 import { saveMessage } from "./chat/messages.ts";
+import { saveReceipt } from "./chat/receipts.ts";
 import { parseInput, toFailure } from "./errors.ts";
 import { requireUploaded } from "./files/files.ts";
 import type { FileStorage } from "./files/storage.ts";
@@ -89,6 +91,22 @@ export function createRealtime(
         }
       } catch (error) {
         reply({ ok: false, ...toFailure(error, app.log).body });
+      }
+    });
+
+    // Tanpa balasan. Yang hilang di jalan dikirim lagi saat perangkatnya menyambung lagi.
+    socket.on("receipt:send", async (input) => {
+      try {
+        const receipt = parseInput(receiptSchema, input);
+        const { userId } = session;
+        const saved = await saveReceipt(db, userId, receipt);
+        if (!saved) return;
+        const { seq, senderIds } = saved;
+        socket
+          .to([userId, ...senderIds].map(userRoom))
+          .emit("receipt:new", { ...receipt, seq, userId });
+      } catch (error) {
+        toFailure(error, app.log);
       }
     });
   });

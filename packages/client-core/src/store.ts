@@ -1,4 +1,4 @@
-import type { Conversation, Message, MessagePage, User } from "@chatara/shared";
+import type { Conversation, MemberReceipt, Message, MessagePage, User } from "@chatara/shared";
 
 /** Pesan di perangkat ini, termasuk yang belum terkirim. */
 export interface LocalMessage extends Omit<Message, "seq"> {
@@ -35,6 +35,8 @@ export interface ChatStore {
   saveConversations(conversations: Conversation[]): Promise<string[]>;
   /** Memperbarui profil orang ini di semua percakapannya. Hasilnya sama dengan di atas. */
   saveUser(user: User): Promise<string[]>;
+  /** Mencatat sampai mana para anggota sudah menerima atau membaca. */
+  saveReceipts(receipts: MemberReceipt[]): Promise<void>;
   getConversation(id: string): Promise<LocalConversation | undefined>;
 
   /**
@@ -65,6 +67,8 @@ export interface Chat {
   conversation: LocalConversation;
   /** Pesan terbaru di perangkat ini, termasuk yang belum terkirim. */
   last: LocalMessage | undefined;
+  /** Pesan orang lain di perangkat ini yang belum dibaca. */
+  unread: number;
 }
 
 /** Yang dibaca tampilan dari penyimpanan di perangkat. */

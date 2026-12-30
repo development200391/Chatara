@@ -47,6 +47,10 @@ export const updateMemberSchema = z.object({ role: roleSchema });
 export const memberSchema = userSchema.extend({
   /** Yang sudah keluar tetap ikut, supaya nama di pesan lamanya bisa ditampilkan. */
   role: z.enum([...roleSchema.options, "left"]),
+  /** Semua pesan sampai nomor ini sudah ada di perangkatnya. */
+  deliveredSeq: seqSchema,
+  /** Semua pesan sampai nomor ini sudah dibacanya. */
+  readSeq: seqSchema,
 });
 
 export const conversationSchema = z.object({
@@ -129,6 +133,13 @@ export const sendReplySchema = z.discriminatedUnion("ok", [
   errorSchema.extend({ ok: z.literal(false) }),
 ]);
 
+/** Kabar bahwa pesan sampai nomor `seq` sudah diterima atau dibaca. */
+export const receiptSchema = z.object({
+  conversationId: idSchema,
+  type: z.enum(["delivered", "read"]),
+  seq: seqSchema,
+});
+
 export type Conversation = z.infer<typeof conversationSchema>;
 export type Member = z.infer<typeof memberSchema>;
 export type Role = z.infer<typeof roleSchema>;
@@ -140,10 +151,14 @@ export type Message = z.infer<typeof messageSchema>;
 export type MessagesQuery = z.infer<typeof messagesQuerySchema>;
 export type MessagePage = z.infer<typeof messagePageSchema>;
 export type SendReply = z.infer<typeof sendReplySchema>;
+export type Receipt = z.infer<typeof receiptSchema>;
+/** Dari anggota `userId`. */
+export type MemberReceipt = Receipt & { userId: string };
 
 /** Event Socket.IO dari aplikasi ke server. */
 export interface ClientEvents {
   "message:send": (message: NewMessage, reply: (result: SendReply) => void) => void;
+  "receipt:send": (receipt: Receipt) => void;
 }
 
 /** Event Socket.IO dari server ke aplikasi. */
@@ -152,6 +167,8 @@ export interface ServerEvents {
   "message:new": (message: Message, reply: (status: { visible: boolean }) => void) => void;
   /** Grup berubah. `messages` adalah catatan perubahannya di dalam chat. */
   "conversation:updated": (update: { conversation: Conversation; messages: Message[] }) => void;
+  /** Hanya ke pengirim pesannya, dan ke perangkat lain milik pembacanya. */
+  "receipt:new": (receipt: MemberReceipt) => void;
   /** Profil sendiri atau orang yang pernah chat denganmu berubah. */
   "user:updated": (user: User) => void;
 }

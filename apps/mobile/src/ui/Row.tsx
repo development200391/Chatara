@@ -1,6 +1,7 @@
+import { formatCount } from "@chatara/client-core";
 import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { useTheme } from "../theme.ts";
+import { kunyit, malam, useTheme } from "../theme.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Hint, Text } from "./Text.tsx";
 
@@ -11,6 +12,8 @@ interface RowProps {
   detail: string;
   /** Tulisan kecil di pojok kanan atas. */
   note?: string | undefined;
+  /** Jumlah pesan yang belum dibaca. */
+  unread?: number;
   /** Diisi kalau barisnya untuk dipilih, bukan untuk dibuka. */
   selected?: boolean;
   disabled?: boolean;
@@ -27,6 +30,7 @@ export const Row = memo(function Row({
   photo,
   detail,
   note,
+  unread = 0,
   selected,
   disabled,
   onPress,
@@ -48,7 +52,16 @@ export const Row = memo(function Row({
         </Text>
         <Hint numberOfLines={1}>{detail}</Hint>
       </View>
-      {note && <Hint style={styles.note}>{note}</Hint>}
+      {note && (
+        <View style={styles.aside}>
+          <Hint>{note}</Hint>
+          {unread > 0 && (
+            <Text style={styles.unread} accessibilityLabel={`${unread} belum dibaca`}>
+              {formatCount(unread)}
+            </Text>
+          )}
+        </View>
+      )}
       {selected !== undefined && (
         <View
           style={[
@@ -75,7 +88,19 @@ const styles = StyleSheet.create({
   },
   summary: { flex: 1 },
   title: { fontWeight: "600" },
-  note: { alignSelf: "flex-start", marginTop: 2 },
+  aside: { alignSelf: "flex-start", alignItems: "flex-end", gap: 2, marginTop: 2 },
+  unread: {
+    minWidth: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    overflow: "hidden",
+    backgroundColor: kunyit,
+    color: malam,
+    fontSize: 12,
+    lineHeight: 22,
+    fontWeight: "700",
+    textAlign: "center",
+  },
   check: {
     width: 26,
     height: 26,

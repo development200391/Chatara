@@ -2,10 +2,13 @@ import type { Message } from "@chatara/shared";
 import {
   addNewerPage,
   addOlderPage,
+  addReceipt,
   type Change,
+  countsAsUnread,
   latestOf,
   mergeConversation,
   newestFirst,
+  readSeqOf,
   receiveMessage,
   replacedPhotos,
   updateMember,
@@ -13,7 +16,7 @@ import {
 import type { LocalConversation, LocalMessage, LocalStore } from "../src/store.ts";
 
 /** Penyimpanan tanpa database, untuk tes. */
-export function memoryStore() {
+export function memoryStore(ownId = "") {
   const conversations = new Map<string, LocalConversation>();
   const messages = new Map<string, LocalMessage>();
 
@@ -57,6 +60,12 @@ export function memoryStore() {
         return replacedPhotos(known, next);
       });
     },
+    async saveReceipts(receipts) {
+      for (const receipt of receipts) {
+        const next = addReceipt(conversations.get(receipt.conversationId), receipt);
+        if (next) conversations.set(next.id, next);
+      }
+    },
     async getConversation(id) {
       const known = conversations.get(id);
       return known && { ...known };
@@ -93,6 +102,10 @@ export function memoryStore() {
         [...conversations.values()].map((conversation) => ({
           conversation: { ...conversation },
           last: latestOf(sent(conversation.id).at(-1), unsent(conversation.id).at(-1)),
+          unread: sent(conversation.id).filter(
+            (message) =>
+              (message.seq ?? 0) > readSeqOf(conversation, ownId) && countsAsUnread(message, ownId),
+          ).length,
         })),
       );
     },

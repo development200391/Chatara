@@ -4,6 +4,7 @@ import {
   GROUP_MAX,
   groupEventSchema,
   openConversationSchema,
+  receiptSchema,
   TITLE_MAX,
   updateGroupSchema,
   updateMemberSchema,
@@ -60,5 +61,28 @@ describe("skema grup", () => {
       true,
     );
     expect(groupEventSchema.safeParse({ type: "lain" }).success).toBe(false);
+  });
+});
+
+describe("receiptSchema", () => {
+  const receipt = { conversationId: id, type: "read", seq: 3 };
+
+  test("delivered dan read diterima, ID dikecilkan", () => {
+    for (const type of ["delivered", "read"]) {
+      const input = { ...receipt, type, conversationId: id.toUpperCase() };
+      expect(receiptSchema.parse(input)).toEqual({ ...receipt, type });
+    }
+  });
+
+  test.each([
+    { type: "sent" },
+    { type: undefined },
+    { seq: -1 },
+    { seq: 1.5 },
+    { seq: "3" },
+    { conversationId: "abc" },
+    { conversationId: undefined },
+  ])("menolak %o", (wrong) => {
+    expect(receiptSchema.safeParse({ ...receipt, ...wrong }).success).toBe(false);
   });
 });

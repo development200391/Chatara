@@ -12,6 +12,8 @@ const member = (n: number, name: string, role: Member["role"] = "member"): Membe
   name,
   about: null,
   avatarKey: null,
+  deliveredSeq: 0,
+  readSeq: 0,
   role,
 });
 const group: LocalConversation = {

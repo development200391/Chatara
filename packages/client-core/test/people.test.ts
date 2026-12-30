@@ -26,6 +26,8 @@ test("peopleFrom: tanpa dobel, nama kontak didahulukan, grup tidak ikut", () => 
     name,
     about: null,
     avatarKey: null,
+    deliveredSeq: 0,
+    readSeq: 0,
     role: "member",
   });
   const chat = (other: Member, type: "direct" | "group" = "direct"): Chat => ({
@@ -36,6 +38,7 @@ test("peopleFrom: tanpa dobel, nama kontak didahulukan, grup tidak ikut", () => 
       members: [user(USER, "Ani"), other],
     },
     last: undefined,
+    unread: 0,
   });
   const chats = [
     chat(user("budi", "Budi")),
