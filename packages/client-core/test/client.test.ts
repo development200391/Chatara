@@ -9,6 +9,7 @@ import type {
   NewMessage,
   SendReply,
   ServerEvents,
+  User,
 } from "@chatara/shared";
 import { Server, type Socket } from "socket.io";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -156,6 +157,9 @@ async function fakeServer(pageSize = 50) {
         socket.emit("conversation:updated", { conversation, messages });
       }
     },
+    updateUser: (user: User) => {
+      for (const socket of state.sockets) socket.emit("user:updated", user);
+    },
     /** Jaringan putus: Socket.IO di klien menyambung lagi sendiri. */
     drop: () => {
       for (const socket of state.sockets) socket.conn.close();
@@ -193,6 +197,7 @@ function setup(server: FakeServer, isVisible = () => true, store = memoryStore()
   const { files, transport } = fakeFiles();
   const online: boolean[] = [];
   const renewals: boolean[] = [];
+  const profiles: User[] = [];
   let tokens = 0;
   const api: ChatApi = {
     ...server.api,
@@ -208,6 +213,7 @@ function setup(server: FakeServer, isVisible = () => true, store = memoryStore()
     store,
     files: transport,
     onOnlineChange: (value) => online.push(value),
+    onProfileChange: (user) => profiles.push(user),
     isVisible,
   });
   cleanups.push(() => client.stop());
@@ -222,7 +228,19 @@ function setup(server: FakeServer, isVisible = () => true, store = memoryStore()
   /** Menunggu sinkron awal selesai untuk percakapan ini. */
   const synced = (id: string, seq: number) =>
     until(async () => expect((await store.getConversation(id))?.syncedSeq).toBe(seq));
-  return { client, store, files, online, renewals, texts, statuses, seqs, connect, synced };
+  return {
+    client,
+    store,
+    files,
+    online,
+    renewals,
+    profiles,
+    texts,
+    statuses,
+    seqs,
+    connect,
+    synced,
+  };
 }
 
 const range = (from: number, to: number) =>
@@ -935,5 +953,134 @@ describe("kirim foto", () => {
     await until(() => expect(second.statuses(chat.id)).toEqual(["sent"]));
     expect(second.files.uploaded).toEqual([one.id]);
     expect(server.state.received).toMatchObject([{ fileId: one.id }]);
+  });
+});
+
+describe("foto", () => {
+  const person = (id: string, avatarKey: string | null): User => ({
+    id,
+    phone: "+6281200000001",
+    name: "Budi",
+    about: null,
+    avatarKey,
+  });
+  const member = (id: string, avatarKey: string | null) => ({
+    ...person(id, avatarKey),
+    role: "member" as const,
+  });
+  const photosOf = async (store: ReturnType<typeof memoryStore>, id: string) => {
+    const known = await store.getConversation(id);
+    return [known?.avatarKey, ...(known?.members.map((each) => each.avatarKey) ?? [])];
+  };
+
+  test("user:updated: profil tersimpan, foto lama dihapus dari perangkat", async () => {
+    const server = await fakeServer();
+    const chat = { ...server.open(), members: [member(ME, "saya-1"), member(OTHER, "budi-1")] };
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    // Server palsu tidak punya daftar anggota, jadi sinkron awal tidak boleh menimpanya.
+    server.api.listConversations = async () => [];
+    const offline = setup({ ...server, api: { ...server.api } }, () => true, me.store);
+    await offline.connect();
+
+    server.updateUser(person(OTHER, "budi-2"));
+    await until(() => expect(offline.files.removed).toEqual(["budi-1"]));
+    expect(await photosOf(me.store, chat.id)).toEqual([null, "saya-1", "budi-2"]);
+    // Profil orang lain tidak mengubah profil sendiri.
+    expect(offline.profiles).toEqual([]);
+
+    server.updateUser(person(ME, null));
+    await until(() => expect(offline.files.removed).toEqual(["budi-1", "saya-1"]));
+    expect(offline.profiles).toEqual([person(ME, null)]);
+  });
+
+  test("user:updated saat daftar sedang diambil: diambil ulang, foto baru tetap", async () => {
+    const server = await fakeServer();
+    const chat = { ...server.open(), members: [member(OTHER, "budi-1")] };
+    const newer = { ...chat, title: "Terbaru", members: [member(OTHER, "budi-2")] };
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    server.api.listConversations = async () => {
+      if (++calls > 1) return [newer];
+      await held;
+      return [{ ...chat, title: "Lama" }];
+    };
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await until(() => expect(calls).toBe(1));
+
+    server.updateUser(person(OTHER, "budi-2"));
+    await until(() => expect(me.files.removed).toEqual(["budi-1"]));
+    release();
+    // Menunggu daftarnya tersimpan, yang mana pun yang dipakai.
+    await until(async () => expect((await me.store.getConversation(chat.id))?.title).toBeTruthy());
+    expect(await photosOf(me.store, chat.id)).toEqual([null, "budi-2"]);
+    expect(calls).toBe(2);
+    expect(me.files.removed).toEqual(["budi-1"]);
+  });
+
+  test("foto grup diganti lewat conversation:updated: yang lama dihapus", async () => {
+    const server = await fakeServer();
+    const chat = { ...server.open(), avatarKey: "grup-1" };
+    server.api.listConversations = async () => [];
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+
+    server.update({ ...chat, avatarKey: "grup-2" }, []);
+    await until(() => expect(me.files.removed).toEqual(["grup-1"]));
+    await me.client.addConversation({ ...chat, avatarKey: null });
+    expect(me.files.removed).toEqual(["grup-1", "grup-2"]);
+  });
+
+  test("foto yang diganti selama terputus dihapus saat sinkron", async () => {
+    const server = await fakeServer();
+    const chat = { ...server.open(), avatarKey: "grup-1" };
+    server.api.listConversations = async () => [{ ...chat, avatarKey: "grup-2" }];
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await until(() => expect(me.files.removed).toEqual(["grup-1"]));
+  });
+
+  test("uploadPhoto: diunggah dulu, baru dipasang", async () => {
+    const server = await fakeServer();
+    const me = setup(server);
+    const attached: string[][] = [];
+    await me.client.uploadPhoto({ id: "f1", size: 10 }, async (id) => {
+      attached.push([id, ...me.files.uploaded]);
+    });
+    expect(attached).toEqual([["f1", "f1"]]);
+    expect(me.files.removed).toEqual([]);
+  });
+
+  test("uploadPhoto gagal diunggah: tidak dipasang, filenya dihapus", async () => {
+    const server = await fakeServer();
+    const me = setup(server);
+    me.files.upload = async () => {
+      throw new Error("jaringan putus");
+    };
+    const attach = vi.fn(async () => {});
+    await expect(me.client.uploadPhoto({ id: "f1", size: 10 }, attach)).rejects.toThrow(
+      "jaringan putus",
+    );
+    expect(attach).not.toHaveBeenCalled();
+    expect(me.files.removed).toEqual(["f1"]);
+  });
+
+  test("uploadPhoto gagal dipasang: filenya dihapus", async () => {
+    const server = await fakeServer();
+    const me = setup(server);
+    const attach = async () => {
+      throw new ApiFailure("rate_limited", "Terlalu sering");
+    };
+    await expect(me.client.uploadPhoto({ id: "f1", size: 10 }, attach)).rejects.toThrow(
+      "Terlalu sering",
+    );
+    expect(me.files.removed).toEqual(["f1"]);
   });
 });

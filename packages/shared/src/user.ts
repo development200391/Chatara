@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idSchema } from "./id.ts";
 import { phoneSchema } from "./phone.ts";
 import { withoutNull } from "./text.ts";
 
@@ -11,6 +12,7 @@ export const userSchema = z.object({
   /** `null` berarti profil belum diisi. */
   name: z.string().nullable(),
   about: z.string().nullable(),
+  /** ID file foto profilnya. */
   avatarKey: z.string().nullable(),
 });
 
@@ -19,6 +21,8 @@ export const updateProfileSchema = z
   .object({
     name: withoutNull(z.string().trim().min(1).max(NAME_MAX)),
     about: withoutNull(z.string().trim().min(1).max(ABOUT_MAX)).nullable(),
+    /** `null` berarti fotonya dihapus. */
+    avatarKey: idSchema.nullable(),
   })
   .partial()
   .refine((profile) => Object.keys(profile).length > 0);

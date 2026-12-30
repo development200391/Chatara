@@ -4,6 +4,7 @@ import {
   type GroupEvent,
   type Message,
   type Role,
+  type UpdateGroup,
 } from "@chatara/shared";
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Session } from "../auth/tokens.ts";
@@ -31,6 +32,7 @@ interface Group {
   tx: Transaction;
   id: string;
   title: string | null;
+  avatarKey: string | null;
   lastSeq: number;
   /** Yang masih menjadi anggota. */
   members: MemberRow[];
@@ -116,8 +118,8 @@ function changeGroup(
     const self = members.find((member) => member.user.id === session.userId);
     if (!conversation || !self) throw conversationNotFound();
 
-    const { title, lastSeq } = conversation;
-    const group = { tx, id, title, lastSeq, members, self };
+    const { title, avatarKey, lastSeq } = conversation;
+    const group = { tx, id, title, avatarKey, lastSeq, members, self };
     return record(tx, session, group, await change(group));
   });
 }
@@ -161,12 +163,26 @@ export async function createGroup(
   return created ?? changeGroup(db, session, id, async () => []);
 }
 
-export const renameGroup = (db: Database, session: Session, id: string, title: string) =>
+export const updateGroup = (
+  db: Database,
+  session: Session,
+  id: string,
+  { title, avatarKey }: UpdateGroup,
+) =>
   changeGroup(db, session, id, async (group) => {
     requireAdmin(group);
-    if (title === group.title) return [];
-    await group.tx.update(conversations).set({ title }).where(eq(conversations.id, id));
-    return [{ type: "renamed", title }];
+    const events: GroupEvent[] = [];
+    if (title !== undefined && title !== group.title) events.push({ type: "renamed", title });
+    if (avatarKey !== undefined && avatarKey !== group.avatarKey) {
+      events.push({ type: "photo", isRemoved: avatarKey === null });
+    }
+    if (events.length > 0) {
+      await group.tx
+        .update(conversations)
+        .set({ title, avatarKey })
+        .where(eq(conversations.id, id));
+    }
+    return events;
   });
 
 /** Yang sudah menjadi anggota dilewati. Anggota baru tidak bisa melihat pesan sebelumnya. */

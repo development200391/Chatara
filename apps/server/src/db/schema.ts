@@ -3,6 +3,7 @@
 import type { Platform } from "@chatara/shared";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   index,
   integer,
   pgTable,
@@ -14,15 +15,19 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const users = pgTable("users", {
-  id: uuid("id").primaryKey().default(sql`uuidv7()`),
-  phone: text("phone").notNull().unique(),
-  name: text("name"),
-  about: text("about"),
-  avatarKey: text("avatar_key"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  deletedAt: timestamp("deleted_at", { withTimezone: true }),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    phone: text("phone").notNull().unique(),
+    name: text("name"),
+    about: text("about"),
+    avatarKey: uuid("avatar_key").references((): AnyPgColumn => files.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [index("users_avatar_key_idx").on(table.avatarKey)],
+);
 
 export const devices = pgTable(
   "devices",
@@ -44,15 +49,19 @@ export const devices = pgTable(
   ],
 );
 
-export const conversations = pgTable("conversations", {
-  id: uuid("id").primaryKey().default(sql`uuidv7()`),
-  type: text("type").$type<"direct" | "group">().notNull(),
-  title: text("title"),
-  avatarKey: text("avatar_key"),
-  /** Dua ID pengguna yang diurutkan, supaya satu pasangan hanya punya satu chat. */
-  directKey: text("direct_key").unique(),
-  lastSeq: integer("last_seq").notNull().default(0),
-});
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    type: text("type").$type<"direct" | "group">().notNull(),
+    title: text("title"),
+    avatarKey: uuid("avatar_key").references((): AnyPgColumn => files.id),
+    /** Dua ID pengguna yang diurutkan, supaya satu pasangan hanya punya satu chat. */
+    directKey: text("direct_key").unique(),
+    lastSeq: integer("last_seq").notNull().default(0),
+  },
+  (table) => [index("conversations_avatar_key_idx").on(table.avatarKey)],
+);
 
 export const conversationMembers = pgTable(
   "conversation_members",
@@ -111,7 +120,7 @@ export const files = pgTable(
       .notNull()
       .references(() => users.id),
     size: integer("size").notNull(),
-    /** Kosong kalau belum dikirim, atau pesannya sudah tidak ada. Yang seperti ini nanti dihapus. */
+    /** Kosong untuk foto profil, foto grup, dan yang belum atau sudah tidak dipakai. */
     messageId: uuid("message_id")
       .unique()
       .references(() => messages.id, { onDelete: "set null" }),

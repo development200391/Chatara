@@ -5,6 +5,7 @@ import {
   groupEventSchema,
   openConversationSchema,
   TITLE_MAX,
+  updateGroupSchema,
   updateMemberSchema,
 } from "../src/chat.ts";
 
@@ -32,6 +33,26 @@ describe("skema grup", () => {
   test("tambah anggota tidak boleh kosong; peran left tidak bisa diberikan", () => {
     expect(addMembersSchema.safeParse({ userIds: [] }).success).toBe(false);
     expect(updateMemberSchema.safeParse({ role: "left" }).success).toBe(false);
+  });
+
+  test("ubah grup: judul, foto, atau keduanya", () => {
+    for (const value of [{ title: "Baru" }, { avatarKey: id }, { avatarKey: null }]) {
+      expect(updateGroupSchema.parse(value)).toEqual(value);
+    }
+    expect(updateGroupSchema.parse({ title: " Baru ", avatarKey: id })).toEqual({
+      title: "Baru",
+      avatarKey: id,
+    });
+    for (const value of [{}, { lain: 1 }, { title: null }, { avatarKey: "" }]) {
+      expect(updateGroupSchema.safeParse(value).success).toBe(false);
+    }
+  });
+
+  test("pesan sistem foto wajib menyebut isRemoved", () => {
+    for (const isRemoved of [true, false]) {
+      expect(groupEventSchema.safeParse({ type: "photo", isRemoved }).success).toBe(true);
+    }
+    expect(groupEventSchema.safeParse({ type: "photo" }).success).toBe(false);
   });
 
   test("pesan sistem: jenis yang dikenal saja", () => {

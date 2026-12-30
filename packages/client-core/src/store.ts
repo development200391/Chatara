@@ -1,4 +1,4 @@
-import type { Conversation, Message, MessagePage } from "@chatara/shared";
+import type { Conversation, Message, MessagePage, User } from "@chatara/shared";
 
 /** Pesan di perangkat ini, termasuk yang belum terkirim. */
 export interface LocalMessage extends Omit<Message, "seq"> {
@@ -30,8 +30,11 @@ export interface ChatStore {
   /**
    * Menambah atau memperbarui percakapan. Batas pesan yang sudah ada tidak berubah.
    * Percakapan baru dengan `lastSeq` 0 langsung dianggap sinkron, jadi `syncedSeq`-nya 0.
+   * Hasilnya ID foto profil dan foto grup yang sudah diganti, untuk dihapus dari perangkat.
    */
-  saveConversations(conversations: Conversation[]): Promise<void>;
+  saveConversations(conversations: Conversation[]): Promise<string[]>;
+  /** Memperbarui profil orang ini di semua percakapannya. Hasilnya sama dengan di atas. */
+  saveUser(user: User): Promise<string[]>;
   getConversation(id: string): Promise<LocalConversation | undefined>;
 
   /**

@@ -12,7 +12,11 @@ export const titleOf = (conversation: LocalConversation, ownId: string) => {
   return conversation.title ?? (partner ? nameOf(partner) : "Chat");
 };
 
-/** Huruf di dalam avatar, sampai ada foto profil di Tahap 3. */
+/** Foto profil lawan bicara, atau foto grup. */
+export const photoOf = (conversation: LocalConversation, ownId: string) =>
+  partnerOf(conversation, ownId)?.avatarKey ?? conversation.avatarKey;
+
+/** Huruf di dalam avatar, kalau fotonya tidak ada atau belum diunduh. */
 export const initialOf = (name: string) => (name.match(/\p{L}/u)?.[0] ?? "#").toUpperCase();
 
 function describeFile(file: Attachment): string {

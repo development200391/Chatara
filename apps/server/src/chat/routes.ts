@@ -17,6 +17,8 @@ import type { Redis } from "ioredis";
 import { type PrivateOptions, requireLogin } from "../auth/guard.ts";
 import { users } from "../db/schema.ts";
 import { ApiError, idParamsSchema, parseInput } from "../errors.ts";
+import { requirePhoto } from "../files/files.ts";
+import type { FileStorage } from "../files/storage.ts";
 import { enforceLimits } from "../rateLimit.ts";
 import type { Realtime } from "../realtime.ts";
 import { userColumns } from "../users.ts";
@@ -26,8 +28,8 @@ import {
   createGroup,
   type GroupUpdate,
   removeMember,
-  renameGroup,
   setRole,
+  updateGroup,
 } from "./groups.ts";
 import { listMessages } from "./messages.ts";
 
@@ -36,9 +38,15 @@ const DAY = 24 * HOUR;
 
 const memberParamsSchema = idParamsSchema.extend({ userId: idSchema });
 
+interface ChatOptions extends PrivateOptions {
+  redis: Redis;
+  realtime: Realtime;
+  storage: FileStorage;
+}
+
 export async function chatRoutes(
   app: FastifyInstance,
-  { db, jwtSecret, redis, realtime }: PrivateOptions & { redis: Redis; realtime: Realtime },
+  { db, jwtSecret, redis, realtime, storage }: ChatOptions,
 ) {
   requireLogin(app, db, jwtSecret);
 
@@ -101,8 +109,10 @@ export async function chatRoutes(
 
   app.patch("/conversations/:id", async (request): Promise<Conversation> => {
     const { id } = parseInput(idParamsSchema, request.params);
-    const { title } = parseInput(updateGroupSchema, request.body);
-    return announce(await renameGroup(db, request.session, id, title), request.session.userId);
+    const change = parseInput(updateGroupSchema, request.body);
+    const { userId } = request.session;
+    if (change.avatarKey) await requirePhoto(db, storage, userId, change.avatarKey);
+    return announce(await updateGroup(db, request.session, id, change), userId);
   });
 
   app.post("/conversations/:id/members", async (request): Promise<Conversation> => {

@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { Alert, StyleSheet, View } from "react-native";
 import { api } from "../api.ts";
 import { useChat } from "../chat/ChatProvider.tsx";
+import { PhotoSetting } from "../PhotoSetting.tsx";
 import { usePush } from "../push/PushProvider.tsx";
 import { openPushSettings } from "../push/settings.ts";
 import { useSession } from "../session.tsx";
@@ -13,7 +14,7 @@ import { Screen } from "../ui/Screen.tsx";
 import { Hint, Title } from "../ui/Text.tsx";
 
 export default function AccountScreen() {
-  const { user, signOut } = useSession();
+  const { user, setUser, signOut } = useSession();
   const chat = useChat();
   const router = useRouter();
   const { busy, error, submit } = useSubmit();
@@ -36,6 +37,11 @@ export default function AccountScreen() {
 
   return (
     <Screen>
+      <PhotoSetting
+        name={user.name ?? ""}
+        photo={user.avatarKey}
+        onChange={async (avatarKey) => setUser(await api.updateProfile({ avatarKey }))}
+      />
       <Title>{user.name}</Title>
       <View style={styles.row}>
         <Bubble from="answer">{formatPhone(user.phone)}</Bubble>

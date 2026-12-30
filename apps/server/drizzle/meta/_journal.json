@@ -43,6 +43,13 @@
       "when": 1798630395742,
       "tag": "0005_file",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798634060761,
+      "tag": "0006_foto_profil",
+      "breakpoints": true
     }
   ]
 }

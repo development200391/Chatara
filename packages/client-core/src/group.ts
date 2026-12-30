@@ -57,6 +57,8 @@ export function describeEvent(
       return `${actor} membuat grup "${event.title}"`;
     case "renamed":
       return `${actor} mengganti judul menjadi "${event.title}"`;
+    case "photo":
+      return `${actor} ${event.isRemoved ? "menghapus" : "mengganti"} foto grup`;
     case "added":
       return `${actor} menambahkan ${listNames(event.userIds.map(nameFor))}`;
     case "removed":

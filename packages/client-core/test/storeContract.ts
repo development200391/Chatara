@@ -129,6 +129,63 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
     });
   });
 
+  describe("foto", () => {
+    const person = (id: string, avatarKey: string | null): Member => ({
+      id,
+      phone: "+6281200000001",
+      name: id,
+      about: null,
+      avatarKey,
+      role: "member",
+    });
+    const withPhotos = (id: string, avatarKey: string | null, ...members: Member[]) => ({
+      ...conversation(id),
+      avatarKey,
+      members,
+    });
+    const membersOf = async (id: string) => (await store.getConversation(id))?.members;
+
+    test("saveConversations: hasilnya foto grup dan foto profil yang diganti", async () => {
+      const first = withPhotos(A, "grup-1", person(USER, "ani-1"), person("budi", null));
+      expect(await store.saveConversations([first])).toEqual([]);
+      expect(await store.saveConversations([first])).toEqual([]);
+      const next = withPhotos(A, "grup-2", person(USER, "ani-1"), person("budi", "budi-1"));
+      expect(await store.saveConversations([next])).toEqual(["grup-1"]);
+      const removed = withPhotos(A, null, person(USER, null), person("budi", "budi-1"));
+      expect((await store.saveConversations([removed])).toSorted()).toEqual(["ani-1", "grup-2"]);
+    });
+
+    test("saveConversations: foto anggota yang hilang dari server tidak dihapus", async () => {
+      await store.saveConversations([withPhotos(A, null, person("budi", "budi-1"))]);
+      expect(await store.saveConversations([withPhotos(A, null)])).toEqual([]);
+    });
+
+    test("saveUser: profil berubah di semua percakapannya, peran tetap", async () => {
+      await store.saveConversations([
+        withPhotos(A, null, person("budi", "budi-1"), person("citra", "citra-1")),
+        withPhotos(B, "grup", { ...person("budi", "budi-1"), role: "admin" }),
+        withPhotos("lain", null, person("citra", "citra-1")),
+      ]);
+      await store.receive(message(1));
+      const { role: _, ...budi } = { ...person("budi", "budi-2"), name: "Budi Baru" };
+
+      expect([...new Set(await store.saveUser(budi))]).toEqual(["budi-1"]);
+      expect(await membersOf(A)).toEqual([{ ...budi, role: "member" }, person("citra", "citra-1")]);
+      expect(await membersOf(B)).toEqual([{ ...budi, role: "admin" }]);
+      expect(await membersOf("lain")).toEqual([person("citra", "citra-1")]);
+      expect((await store.getConversation(B))?.avatarKey).toBe("grup");
+      expect(await bounds()).toEqual([1, 1, 1, false]);
+      expect(await store.saveUser(budi)).toEqual([]);
+    });
+
+    test("saveUser: orang yang tidak dikenal tidak menambah apa pun", async () => {
+      await store.saveConversations([withPhotos(A, null, person("budi", null))]);
+      const { role: _, ...other } = person("dodi", "dodi-1");
+      expect(await store.saveUser(other)).toEqual([]);
+      expect(await membersOf(A)).toEqual([person("budi", null)]);
+    });
+  });
+
   describe("receive", () => {
     test("pesan berurutan tersimpan", async () => {
       await store.saveConversations([conversation()]);

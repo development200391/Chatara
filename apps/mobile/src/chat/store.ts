@@ -9,6 +9,8 @@ import {
   mergeConversation,
   newestFirst,
   receiveMessage,
+  replacedPhotos,
+  updateMember,
 } from "@chatara/client-core";
 
 type Value = string | number | null;
@@ -84,6 +86,11 @@ export function createSqliteStore(db: Database): SqliteStore {
     return row && JSON.parse(row.data);
   }
 
+  const allConversations = () =>
+    db
+      .getAllSync<{ data: string }>("SELECT data FROM conversations", [])
+      .map((row): LocalConversation => JSON.parse(row.data));
+
   function putConversation(conversation: LocalConversation) {
     db.runSync("INSERT OR REPLACE INTO conversations (id, data) VALUES (?, ?)", [
       conversation.id,
@@ -113,11 +120,29 @@ export function createSqliteStore(db: Database): SqliteStore {
 
   return {
     async saveConversations(conversations) {
+      const replaced: string[] = [];
       write(() => {
         for (const conversation of conversations) {
-          putConversation(mergeConversation(findConversation(conversation.id), conversation));
+          const known = findConversation(conversation.id);
+          const next = mergeConversation(known, conversation);
+          putConversation(next);
+          replaced.push(...replacedPhotos(known, next));
         }
       });
+      return replaced;
+    },
+
+    async saveUser(user) {
+      const replaced: string[] = [];
+      write(() => {
+        for (const known of allConversations()) {
+          const next = updateMember(known, user);
+          if (!next) continue;
+          putConversation(next);
+          replaced.push(...replacedPhotos(known, next));
+        }
+      });
+      return replaced;
     },
 
     async getConversation(id) {
@@ -168,9 +193,6 @@ export function createSqliteStore(db: Database): SqliteStore {
     },
 
     async listChats() {
-      const conversations = db
-        .getAllSync<{ data: string }>("SELECT data FROM conversations", [])
-        .map((row): LocalConversation => JSON.parse(row.data));
       const byConversation = (messages: LocalMessage[]) =>
         new Map(messages.map((message) => [message.conversationId, message]));
       const sent = byConversation(
@@ -186,7 +208,7 @@ export function createSqliteStore(db: Database): SqliteStore {
       // Map menyimpan yang terakhir, jadi yang tersisa adalah yang paling baru ditulis.
       const unsent = byConversation(listMessages("status <> 'sent' ORDER BY id", []));
       return newestFirst(
-        conversations.map((conversation) => ({
+        allConversations().map((conversation) => ({
           conversation,
           last: latestOf(sent.get(conversation.id), unsent.get(conversation.id)),
         })),

@@ -9,7 +9,9 @@ import {
   mergeConversation,
   newestFirst,
   receiveMessage,
+  replacedPhotos,
   type UnsentStatus,
+  updateMember,
 } from "@chatara/client-core";
 import Dexie, { type Table } from "dexie";
 
@@ -71,10 +73,26 @@ export function openStore(userId: string): WebStore {
   return {
     saveConversations: (list) =>
       transaction(async () => {
+        const replaced: string[] = [];
         for (const conversation of list) {
           const known = await conversations.get(conversation.id);
-          await conversations.put(mergeConversation(known, conversation));
+          const next = mergeConversation(known, conversation);
+          await conversations.put(next);
+          replaced.push(...replacedPhotos(known, next));
         }
+        return replaced;
+      }),
+
+    saveUser: (user) =>
+      transaction(async () => {
+        const replaced: string[] = [];
+        for (const known of await conversations.toArray()) {
+          const next = updateMember(known, user);
+          if (!next) continue;
+          await conversations.put(next);
+          replaced.push(...replacedPhotos(known, next));
+        }
+        return replaced;
       }),
 
     getConversation: (id) => conversations.get(id),

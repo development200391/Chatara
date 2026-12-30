@@ -321,7 +321,7 @@ describe("grup", () => {
     server.state.override = () => json({ ...group, id: crypto.randomUUID() });
 
     await api.createGroup({ id: "g1", title: "Arisan", memberIds: ["u1"] });
-    await api.renameGroup("g1", "Baru");
+    await api.updateGroup("g1", { title: "Baru" });
     await api.addMembers("g1", ["u2"]);
     await api.setRole("g1", "u2", "admin");
     await api.removeMember("g1", "u2");

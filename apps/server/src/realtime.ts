@@ -3,12 +3,14 @@ import {
   type Message,
   newMessageSchema,
   type ServerEvents,
+  type User,
 } from "@chatara/shared";
 import type { FastifyInstance } from "fastify";
 import { type DefaultEventsMap, Server } from "socket.io";
 import { type PrivateOptions, unauthorized } from "./auth/guard.ts";
 import { isActive } from "./auth/sessions.ts";
 import { readAccessToken, type Session } from "./auth/tokens.ts";
+import { findPartnerIds } from "./chat/conversations.ts";
 import type { GroupUpdate } from "./chat/groups.ts";
 import { saveMessage } from "./chat/messages.ts";
 import { parseInput, toFailure } from "./errors.ts";
@@ -27,6 +29,8 @@ export interface Realtime {
   disconnectDevice: (deviceId: string) => void;
   /** Memberi tahu semua perangkat anggota bahwa grupnya berubah. */
   announceGroup: (update: GroupUpdate) => void;
+  /** Memberi tahu perangkat pengguna ini dan teman chatnya bahwa profilnya berubah. */
+  announceUser: (user: User) => Promise<void>;
 }
 
 export function createRealtime(
@@ -118,6 +122,10 @@ export function createRealtime(
       for (const [userId, conversation] of views) {
         io.in(userRoom(userId)).emit("conversation:updated", { conversation, messages });
       }
+    },
+    announceUser: async (user) => {
+      const ids = [user.id, ...(await findPartnerIds(db, user.id))];
+      io.in(ids.map(userRoom)).emit("user:updated", user);
     },
   };
 }

@@ -51,6 +51,19 @@ describe("banyak tab dan pengguna", () => {
     expect(await bounds()).toEqual([1, 20, 25, false]);
   });
 
+  test("profil berubah bersamaan dengan pesan masuk: keduanya tersimpan", async () => {
+    const other = open();
+    const budi = { id: "budi", phone: "+62812", name: null, about: null, avatarKey: null };
+    await store.saveConversations([{ ...conversation(), members: [{ ...budi, role: "member" }] }]);
+    await Promise.all([
+      store.receive(message(1)),
+      other.saveUser({ ...budi, avatarKey: "foto" }),
+      store.receive(message(2)),
+    ]);
+    expect((await store.getConversation(A))?.members[0]?.avatarKey).toBe("foto");
+    expect(await bounds()).toEqual([1, 2, 2, false]);
+  });
+
   test("pengguna lain tidak melihat data", async () => {
     await store.saveConversations([conversation()]);
     await store.receive(message(1));

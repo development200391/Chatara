@@ -3,7 +3,7 @@ import { errorSchema } from "./error.ts";
 import { clientIdSchema, idSchema } from "./id.ts";
 import { phoneSchema } from "./phone.ts";
 import { withoutNull } from "./text.ts";
-import { userSchema } from "./user.ts";
+import { type User, userSchema } from "./user.ts";
 
 /** Batas isi pesan setelah dikemas, dalam karakter. */
 export const PAYLOAD_MAX = 32_768;
@@ -34,7 +34,11 @@ export const openConversationSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-export const updateGroupSchema = z.object({ title: titleSchema });
+/** Hanya kolom yang dikirim yang diubah. */
+export const updateGroupSchema = z
+  .object({ title: titleSchema, avatarKey: idSchema.nullable() })
+  .partial()
+  .refine((group) => Object.keys(group).length > 0);
 export const addMembersSchema = z.object({ userIds: userIdsSchema });
 
 const roleSchema = z.enum(["member", "admin"]);
@@ -99,6 +103,7 @@ export const messageSchema = z.object({
 export const groupEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("created"), title: z.string() }),
   z.object({ type: z.literal("renamed"), title: z.string() }),
+  z.object({ type: z.literal("photo"), isRemoved: z.boolean() }),
   z.object({ type: z.literal("added"), userIds: z.array(z.uuid()) }),
   z.object({ type: z.literal("removed"), userId: z.uuid() }),
   z.object({ type: z.literal("left") }),
@@ -127,6 +132,7 @@ export const sendReplySchema = z.discriminatedUnion("ok", [
 export type Conversation = z.infer<typeof conversationSchema>;
 export type Member = z.infer<typeof memberSchema>;
 export type Role = z.infer<typeof roleSchema>;
+export type UpdateGroup = z.infer<typeof updateGroupSchema>;
 export type GroupEvent = z.infer<typeof groupEventSchema>;
 export type FileKind = z.infer<typeof fileKindSchema>;
 export type NewMessage = z.infer<typeof newMessageSchema>;
@@ -146,4 +152,6 @@ export interface ServerEvents {
   "message:new": (message: Message, reply: (status: { visible: boolean }) => void) => void;
   /** Grup berubah. `messages` adalah catatan perubahannya di dalam chat. */
   "conversation:updated": (update: { conversation: Conversation; messages: Message[] }) => void;
+  /** Profil sendiri atau orang yang pernah chat denganmu berubah. */
+  "user:updated": (user: User) => void;
 }

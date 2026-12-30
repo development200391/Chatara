@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya foto profil, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya centang dan status pesan, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -197,7 +197,8 @@ Chatara/
 |---|---|
 | `id` | UUIDv7 |
 | `phone` | Nomor HP format internasional, contoh `+62812...`, unik |
-| `name`, `about`, `avatar_key` | Profil |
+| `name`, `about` | Profil |
+| `avatar_key` | ID foto profil di tabel `files` |
 | `created_at`, `deleted_at` | Waktu dibuat dan dihapus |
 
 **devices**: satu baris untuk setiap perangkat yang login
@@ -215,7 +216,7 @@ Chatara/
 | Kolom | Keterangan |
 |---|---|
 | `id`, `type` | `direct` atau `group` |
-| `title`, `avatar_key` | Hanya untuk grup |
+| `title`, `avatar_key` | Hanya untuk grup. `avatar_key` adalah ID fotonya di tabel `files` |
 | `direct_key` | Gabungan dua ID pengguna yang diurutkan, unik. Mencegah dua chat untuk pasangan yang sama |
 | `last_seq` | Nomor urut pesan terakhir |
 
@@ -243,7 +244,7 @@ Chatara/
 | `payload` | Isi pesan. Server menyimpan apa adanya dan tidak membaca isinya |
 | `created_at` | Waktu diterima server |
 
-**files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
+**files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). `message_id` kosong untuk foto profil dan foto grup. Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
 
 **blocks** dan **reports**: pengguna yang diblokir dan laporan pelanggaran
 
@@ -273,7 +274,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | POST | `/v1/users/lookup` | Cari pengguna lewat nomor HP |
 | POST | `/v1/contacts/match` | Cari kontak yang memakai Chatara, maksimal 500 nomor |
 | GET, POST | `/v1/conversations` | Daftar percakapan, mulai chat, dan buat grup |
-| PATCH | `/v1/conversations/:id` | Ubah judul grup |
+| PATCH | `/v1/conversations/:id` | Ubah judul dan foto grup |
 | GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
 | POST | `/v1/conversations/:id/members` | Tambah anggota grup |
 | PATCH, DELETE | `/v1/conversations/:id/members/:userId` | Atur admin, dan keluarkan anggota. Dengan ID sendiri berarti keluar dari grup |
@@ -290,7 +291,8 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `receipt:read` | Dua arah | Pesan sudah dibaca hingga `seq` tertentu |
 | `typing` | Dua arah | Sedang mengetik, tidak disimpan |
 | `presence` | Server ke aplikasi | Online atau terakhir dilihat |
-| `conversation:updated` | Server ke aplikasi | Grup baru, atau judul dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system` |
+| `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system` |
+| `user:updated` | Server ke aplikasi | Profil sendiri atau teman chat berubah. Berisi profil terbarunya |
 | `call:offer`, `call:answer`, `call:ice`, `call:end` | Dua arah | Sinyal untuk memulai dan mengakhiri panggilan |
 
 Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak data yang tidak cocok dengan skemanya.
@@ -303,8 +305,10 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
+- **Foto profil:** bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
 - **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
+- **Tidak ada sisa di HP:** jawaban server dikirim dengan `no-store`, jadi tidak ada salinannya di luar penyimpanan Chatara, yang dihapus saat keluar.
 - **Notifikasi:** hanya berisi nama pengirim atau judul grup dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
 - **Desktop:** `contextIsolation` aktif, `nodeIntegration` mati, dan navigasi ke alamat luar diblokir.
 - **Rahasia:** file `.env` dan kunci dari Firebase tidak pernah masuk Git.
@@ -514,7 +518,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Unggah langsung ke penyimpanan file, dengan persentase
 - [x] Kompres foto dan buat gambar kecil sebelum dikirim
 - [x] Kirim video, file, dan pesan suara
-- [ ] Foto profil dan foto grup
+- [x] Foto profil dan foto grup
 
 **Status dan interaksi**
 - [ ] Centang satu, dua, dan terbaca, termasuk untuk grup

@@ -3,6 +3,8 @@ import { clientIdSchema } from "./id.ts";
 
 /** Batas ukuran satu file, dalam byte. */
 export const FILE_MAX = 100 * 1024 * 1024;
+/** Foto profil dan foto grup diunduh sendiri oleh semua yang melihatnya, jadi harus kecil. */
+export const AVATAR_MAX = 1024 * 1024;
 
 export const requestUploadSchema = z.object({
   /** Dibuat di perangkat, supaya permintaan yang diulang memakai tempat yang sama. */

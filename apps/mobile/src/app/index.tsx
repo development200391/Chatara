@@ -1,4 +1,4 @@
-import { type Chat, formatShort, previewOf, titleOf } from "@chatara/client-core";
+import { type Chat, formatShort, photoOf, previewOf, titleOf } from "@chatara/client-core";
 import { Stack, useRouter } from "expo-router";
 import { useCallback } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
@@ -62,6 +62,7 @@ function ChatRow({ chat, onOpen }: { chat: Chat; onOpen: (id: string) => void })
     <Row
       id={conversation.id}
       title={titleOf(conversation, ownId)}
+      photo={photoOf(conversation, ownId)}
       detail={previewOf(chat, ownId)}
       note={last && formatShort(last.createdAt)}
       onPress={onOpen}

@@ -2,7 +2,7 @@ import { formatPhone, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
 import { type Attachment, packFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
-import { initialOf, previewOf, titleOf } from "../src/labels.ts";
+import { initialOf, photoOf, previewOf, titleOf } from "../src/labels.ts";
 import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
@@ -41,6 +41,19 @@ describe("titleOf", () => {
     const chat = withMembers(user(USER, "Ani"), user("budi", "Budi"));
     expect(titleOf({ ...chat, type: "group", title: "Keluarga" }, USER)).toBe("Keluarga");
   });
+});
+
+test("photoOf: foto lawan bicara, atau foto grup", () => {
+  const members = [
+    { ...user(USER, "Ani"), avatarKey: "saya" },
+    { ...user("budi", "Budi"), avatarKey: "budi" },
+  ];
+  const direct = { ...conversation(), members, hasOlder: false };
+  expect(photoOf(direct, USER)).toBe("budi");
+  expect(photoOf({ ...direct, members: [members[0] as Member] }, USER)).toBeNull();
+  const group = { ...direct, type: "group" as const };
+  expect(photoOf(group, USER)).toBeNull();
+  expect(photoOf({ ...group, avatarKey: "grup" }, USER)).toBe("grup");
 });
 
 test.each([

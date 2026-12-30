@@ -21,7 +21,7 @@ export default function GroupTitleScreen() {
       return;
     }
     change(
-      () => api.renameGroup(id, title),
+      () => api.updateGroup(id, { title }),
       () => router.back(),
     );
   }

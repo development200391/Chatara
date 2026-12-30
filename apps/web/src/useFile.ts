@@ -1,34 +1,47 @@
 import type { Transfers } from "@chatara/client-core";
 import { useDownload } from "@chatara/client-core/react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { type RefObject, useEffect } from "react";
+import { createContext, type RefObject, useContext, useEffect } from "react";
 import type { StoredFiles } from "./store.ts";
 import { useBlobUrl } from "./useBlobUrl.ts";
 
-export interface FileSource {
+interface FileSource {
   files: StoredFiles;
   transfers: Transfers;
+  online: boolean;
+}
+
+/** Diisi `ChatApp`, karena foto dan file tampil di banyak halaman. */
+export const FileSourceContext = createContext<FileSource | undefined>(undefined);
+
+export function useFileSource(): FileSource {
+  const source = useContext(FileSourceContext);
+  if (!source) throw new Error("useFileSource dipakai di luar ChatApp");
+  return source;
 }
 
 /** File di browser ini, dan cara mengunduhnya kalau belum ada. */
-export function useFile(
-  file: { id: string; size: number; mime?: string },
-  { files, transfers }: FileSource,
-) {
+export function useFile(file: { id: string; size: number; mime?: string }) {
   const { id, mime } = file;
+  const { files, transfers } = useFileSource();
   // `null` berarti belum ada di browser ini, dan `undefined` berarti belum dicek.
   const blob = useLiveQuery(async () => (await files.get(id)) ?? null, [files, id]);
   const url = useBlobUrl(blob ?? undefined, mime);
   return { ...useDownload(transfers, file), url, isMissing: blob === null };
 }
 
-/** Mengunduh begitu terlihat di layar, jadi foto lama tidak terunduh kalau tidak dibuka. */
+/**
+ * Mengunduh begitu terlihat di layar, jadi foto lama tidak terunduh kalau tidak dibuka. Yang
+ * gagal dicoba lagi setelah tersambung kembali.
+ */
 export function useDownloadOnView(
   element: RefObject<HTMLElement | null>,
   { isMissing, download }: { isMissing: boolean; download: () => void },
 ) {
+  const { online } = useFileSource();
+
   useEffect(() => {
-    if (!isMissing || !element.current) return;
+    if (!isMissing || !online || !element.current) return;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return;
       observer.disconnect();
@@ -36,5 +49,5 @@ export function useDownloadOnView(
     });
     observer.observe(element.current);
     return () => observer.disconnect();
-  }, [element, isMissing, download]);
+  }, [element, isMissing, online, download]);
 }

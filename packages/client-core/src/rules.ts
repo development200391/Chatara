@@ -1,4 +1,4 @@
-import type { Conversation, Message, MessagePage } from "@chatara/shared";
+import type { Conversation, Message, MessagePage, User } from "@chatara/shared";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 
 // Aturan sinkron yang sama untuk IndexedDB dan SQLite. Isinya hanya perhitungan,
@@ -39,6 +39,24 @@ export function mergeConversation(
       ...former.map((member) => ({ ...member, role: "left" as const })),
     ],
   };
+}
+
+/** `undefined` kalau orangnya tidak ada di percakapan ini. */
+export function updateMember(known: LocalConversation, user: User): LocalConversation | undefined {
+  if (!known.members.some(({ id }) => id === user.id)) return undefined;
+  const members = known.members.map((member) =>
+    member.id === user.id ? { ...member, ...user } : member,
+  );
+  return { ...known, members };
+}
+
+const photosOf = ({ avatarKey, members }: Conversation) =>
+  [avatarKey, ...members.map((member) => member.avatarKey)].filter((key) => key !== null);
+
+/** Foto profil dan foto grup yang tidak dipakai lagi setelah `known` menjadi `next`. */
+export function replacedPhotos(known: Conversation | undefined, next: Conversation): string[] {
+  const current = new Set(photosOf(next));
+  return known ? photosOf(known).filter((key) => !current.has(key)) : [];
 }
 
 /** `undefined` kalau ada pesan sebelumnya yang belum diterima. */

@@ -1,21 +1,17 @@
 import { type DocumentFile, formatSize } from "@chatara/client-core";
 import { Icon } from "./Icon.tsx";
-import { type FileSource, useFile } from "./useFile.ts";
-
-interface DocumentMessageProps {
-  document: DocumentFile;
-  source: FileSource;
-}
+import { useFile, useFileSource } from "./useFile.ts";
 
 /** File di dalam chat. Sekali tekan untuk mengunduh, lalu langsung disimpan. */
-export function DocumentMessage({ document: file, source }: DocumentMessageProps) {
-  const { isMissing, progress, failed, download, cancel } = useFile(file, source);
+export function DocumentMessage({ document: file }: { document: DocumentFile }) {
+  const { files } = useFileSource();
+  const { isMissing, progress, failed, download, cancel } = useFile(file);
   const isLoading = isMissing && progress !== undefined;
 
   async function handleClick() {
     if (isLoading) return cancel();
     if (isMissing && !(await download())) return;
-    const blob = await source.files.get(file.id);
+    const blob = await files.get(file.id);
     if (blob) save(blob, file.name);
   }
 

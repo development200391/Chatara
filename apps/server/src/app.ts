@@ -41,6 +41,10 @@ async function statusOf(check: () => Promise<unknown>): Promise<ServiceStatus> {
 export function buildApp({ checks, auth, push = {}, logger = false }: AppOptions) {
   const app = Fastify({ logger });
   app.setErrorHandler(handleError);
+  // Tanpa ini, Android menyimpan jawaban server di HP, dan isinya tertinggal setelah keluar.
+  app.addHook("onRequest", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+  });
 
   app.get("/health", { logLevel: "warn" }, async (_request, reply) => {
     const [database, redis] = await Promise.all([

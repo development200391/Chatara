@@ -32,7 +32,7 @@ export function PeoplePicker({ people, selected, toggle, ...search }: People) {
               checked={selected.has(user.id)}
               onChange={() => toggle(user.id)}
             />
-            <Avatar name={contactName} />
+            <Avatar name={contactName} photo={user.avatarKey} />
             <span className="summary">
               <strong>{contactName}</strong>
               <small>{formatPhone(user.phone)}</small>

@@ -7,6 +7,7 @@ import type {
   MessagesQuery,
   NewMessage,
   ServerEvents,
+  User,
 } from "@chatara/shared";
 import { io, type Socket } from "socket.io-client";
 import { ApiFailure } from "./api.ts";
@@ -43,6 +44,8 @@ interface ChatClientOptions {
   store: ChatStore;
   files: FileTransport;
   onOnlineChange?: (online: boolean) => void;
+  /** Profil sendiri diubah, bisa juga dari perangkat lain. */
+  onProfileChange?: (user: User) => void;
   /** Apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
   isVisible: () => boolean;
 }
@@ -58,6 +61,7 @@ export function createChatClient({
   store,
   files,
   onOnlineChange,
+  onProfileChange,
   isVisible,
 }: ChatClientOptions) {
   let renewToken = false;
@@ -118,9 +122,26 @@ export function createChatClient({
       if (syncedSeq === undefined || syncedSeq < lastSeq) await catchUp(id);
     });
 
-  const sync = createWorker(async () => {
+  const removeFiles = (ids: string[]) => Promise.allSettled(ids.map((id) => files.remove(id)));
+
+  /** Ada profil atau percakapan yang berubah sejak daftar percakapan mulai diambil. */
+  let isListOutdated = false;
+
+  const saveConversations = async (conversations: Conversation[]) => {
+    isListOutdated = true;
+    await removeFiles(await store.saveConversations(conversations));
+  };
+
+  /** Diambil ulang kalau isinya bisa lebih lama daripada yang baru saja disimpan. */
+  async function listConversations(): Promise<Conversation[]> {
+    isListOutdated = false;
     const conversations = await api.listConversations();
-    await store.saveConversations(conversations);
+    return isListOutdated ? listConversations() : conversations;
+  }
+
+  const sync = createWorker(async () => {
+    const conversations = await listConversations();
+    await saveConversations(conversations);
     // Satu antrean dikerjakan bersama, karena perangkat baru bisa punya ratusan percakapan.
     const waiting = conversations.values();
     const workers = Array.from({ length: SYNC_AT_ONCE }, async () => {
@@ -248,11 +269,20 @@ export function createChatClient({
 
   socket.on("conversation:updated", ({ conversation, messages }) => {
     inOrder(conversation.id, async () => {
-      await store.saveConversations([conversation]);
+      await saveConversations([conversation]);
       for (const message of messages) {
         if (!(await store.receive(message))) return catchUp(conversation.id);
       }
     }).catch(() => sync.run());
+  });
+
+  socket.on("user:updated", (user) => {
+    if (user.id === userId) onProfileChange?.(user);
+    isListOutdated = true;
+    store
+      .saveUser(user)
+      .then(removeFiles)
+      .catch(() => sync.run());
   });
 
   /** Menyimpan pesan baru di perangkat. Pengirimannya berjalan sendiri setelah itu. */
@@ -289,7 +319,7 @@ export function createChatClient({
 
     /** Untuk percakapan yang baru dibuka, dibuat, atau diubah dari perangkat ini. */
     async addConversation(conversation: Conversation) {
-      await store.saveConversations([conversation]);
+      await saveConversations([conversation]);
       syncConversation(conversation).catch(() => sync.run());
     },
 
@@ -328,6 +358,23 @@ export function createChatClient({
       if (!file) return;
       transfers.cancel(file.id);
       await files.remove(file.id);
+    },
+
+    /**
+     * Mengunggah foto profil atau foto grup, lalu memasangnya dengan `attach`. Fotonya harus
+     * sudah tersimpan di perangkat ini.
+     */
+    async uploadPhoto(
+      { id, size }: { id: string; size: number },
+      attach: (id: string) => Promise<void>,
+    ) {
+      try {
+        await transfers.upload(id, size);
+        await attach(id);
+      } catch (error) {
+        await files.remove(id);
+        throw error;
+      }
     },
 
     loadOlder(conversationId: string) {

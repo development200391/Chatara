@@ -13,23 +13,22 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { malam, useTheme } from "../theme.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Text } from "../ui/Text.tsx";
-import { type FileSource, useFile } from "./useFile.ts";
+import { useFile } from "./useFile.ts";
 import { stopVoice } from "./voicePlayer.ts";
 
 interface PictureMessageProps {
   picture: Photo | Video;
   own: boolean;
-  source: FileSource;
 }
 
 /**
  * Foto atau video di dalam chat. Selama belum diunduh, yang tampil gambar kecilnya.
  * Foto langsung diunduh. Video bisa besar, jadi baru diunduh setelah ditekan.
  */
-export function PictureMessage({ picture, own, source }: PictureMessageProps) {
+export function PictureMessage({ picture, own }: PictureMessageProps) {
   const theme = useTheme();
   const isPhoto = picture.kind === "image";
-  const file = useFile(picture, { ...source, isAutomatic: isPhoto });
+  const file = useFile(picture, { isAutomatic: isPhoto });
   const { local, isLoading, progress, failed, download, cancel } = file;
   const [isOpen, setIsOpen] = useState(false);
 

@@ -1,5 +1,6 @@
 import {
   type Attachment,
+  AVATAR_SIDE,
   cleanFileName,
   createId,
   findMetadata,
@@ -73,6 +74,22 @@ async function preparePhoto(file: File): Promise<Prepared> {
     };
   } finally {
     image.close();
+  }
+}
+
+/** Untuk foto profil dan foto grup: bagian tengah fotonya, dipotong persegi. */
+export async function prepareAvatar(file: File): Promise<{ id: string; blob: Blob }> {
+  const image = await createImageBitmap(file).catch(() => {
+    throw new ShownError(`${file.name} tidak bisa dibuka. Pilih foto lain.`);
+  });
+  const side = Math.min(image.width, image.height);
+  const [x, y] = [Math.floor((image.width - side) / 2), Math.floor((image.height - side) / 2)];
+  const square = await createImageBitmap(image, x, y, side, side);
+  try {
+    return { id: createId(), blob: await toJpeg(square, fitInside(square, AVATAR_SIDE), 0.8) };
+  } finally {
+    image.close();
+    square.close();
   }
 }
 

@@ -2,15 +2,15 @@ import { formatDuration, type Voice } from "@chatara/client-core";
 import { useRef, useState } from "react";
 import { Icon } from "./Icon.tsx";
 import { playOnly } from "./playOnly.ts";
-import { type FileSource, useDownloadOnView, useFile } from "./useFile.ts";
+import { useDownloadOnView, useFile } from "./useFile.ts";
 
 /** Pesan suara. Ukurannya kecil, jadi diunduh begitu terlihat. */
-export function VoiceMessage({ voice, source }: { voice: Voice; source: FileSource }) {
+export function VoiceMessage({ voice }: { voice: Voice }) {
   const box = useRef<HTMLDivElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [time, setTime] = useState(0);
-  const file = useFile(voice, source);
+  const file = useFile(voice);
   const { url, failed, download } = file;
   useDownloadOnView(box, file);
 

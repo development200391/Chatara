@@ -101,6 +101,7 @@ test("subscribe dipanggil setelah setiap perubahan, sampai berhenti", async () =
     () => store.receive(message(4)),
     () => store.addPending(pending("p1")),
     () => store.setStatus("p1", "failed"),
+    () => store.saveUser({ id: "budi", phone: "+62812", name: null, about: null, avatarKey: null }),
   ];
   for (const [index, change] of changes.entries()) {
     await change();
@@ -147,6 +148,18 @@ describe("kesalahan di tengah transaksi", () => {
       BEGIN SELECT RAISE(ABORT, 'disk penuh'); END`);
     await expect(store.receive(message(1))).rejects.toThrow("disk penuh");
     expect(await store.listMessages(A, 10)).toEqual([]);
+  });
+
+  test("profil tidak tersimpan sebagian", async () => {
+    const db = open();
+    const store = createSqliteStore(db);
+    const budi = { id: "budi", phone: "+62812", name: null, about: null, avatarKey: "lama" };
+    const members = [{ ...budi, role: "member" as const }];
+    await store.saveConversations([A, B].map((id) => ({ ...conversation(id), members })));
+    db.execSync(`CREATE TRIGGER gagal BEFORE INSERT ON conversations WHEN NEW.id = '${B}'
+      BEGIN SELECT RAISE(ABORT, 'disk penuh'); END`);
+    await expect(store.saveUser({ ...budi, avatarKey: "baru" })).rejects.toThrow("disk penuh");
+    expect((await store.getConversation(A))?.members).toEqual(members);
   });
 
   test("daftar percakapan tidak tersimpan sebagian", async () => {

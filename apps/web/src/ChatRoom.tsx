@@ -7,6 +7,7 @@ import {
   formatTime,
   type LocalMessage,
   partnerOf,
+  photoOf,
   readRoom,
   roleOf,
   senderNameOf,
@@ -27,7 +28,6 @@ import { PhotoMessage, VideoMessage } from "./PictureMessage.tsx";
 import { closeNotifications } from "./push.ts";
 import { paths } from "./route.ts";
 import type { WebStore } from "./store.ts";
-import type { FileSource } from "./useFile.ts";
 import { VoiceMessage } from "./VoiceMessage.tsx";
 
 const PAGE_SIZE = 50;
@@ -78,7 +78,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
         <a className="link only-narrow" href={paths.list}>
           Kembali
         </a>
-        <Avatar name={title} />
+        <Avatar name={title} photo={photoOf(conversation, user.id)} />
         {isGroup ? (
           <a className="summary" href={paths.group(id)}>
             <strong>{title}</strong>
@@ -116,7 +116,6 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
                   <MessageBubble
                     message={message}
                     client={client}
-                    store={store}
                     own={own}
                     sender={
                       isGroup && !own && isNewSender
@@ -179,13 +178,12 @@ function OlderButton({ onLoad }: { onLoad: () => Promise<void> }) {
 interface MessageBubbleProps {
   message: LocalMessage;
   client: ChatClient;
-  store: WebStore;
   own: boolean;
   /** Nama pengirim, hanya di grup. */
   sender: string | undefined;
 }
 
-function MessageBubble({ message, client, store, own, sender }: MessageBubbleProps) {
+function MessageBubble({ message, client, own, sender }: MessageBubbleProps) {
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
 
@@ -193,7 +191,7 @@ function MessageBubble({ message, client, store, own, sender }: MessageBubblePro
     <article className={own ? "message is-own" : "message"}>
       {sender && <strong>{sender}</strong>}
       {file ? (
-        <FileContent file={file} source={{ files: store.files, transfers: client.transfers }} />
+        <FileContent file={file} />
       ) : (
         <p className="bubble">
           {text ?? <em>Pesan ini belum didukung. Muat ulang halamannya.</em>}
@@ -227,16 +225,16 @@ function MessageBubble({ message, client, store, own, sender }: MessageBubblePro
   );
 }
 
-function FileContent({ file, source }: { file: Attachment; source: FileSource }) {
+function FileContent({ file }: { file: Attachment }) {
   switch (file.kind) {
     case "image":
-      return <PhotoMessage photo={file} source={source} />;
+      return <PhotoMessage photo={file} />;
     case "video":
-      return <VideoMessage video={file} source={source} />;
+      return <VideoMessage video={file} />;
     case "voice":
-      return <VoiceMessage voice={file} source={source} />;
+      return <VoiceMessage voice={file} />;
     case "file":
-      return <DocumentMessage document={file} source={source} />;
+      return <DocumentMessage document={file} />;
   }
 }
 

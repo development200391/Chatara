@@ -38,6 +38,8 @@ describe("describeEvent", () => {
   test.each<[GroupEvent, string]>([
     [{ type: "created", title: "Arisan" }, 'membuat grup "Arisan"'],
     [{ type: "renamed", title: "Arisan" }, 'mengganti judul menjadi "Arisan"'],
+    [{ type: "photo", isRemoved: false }, "mengganti foto grup"],
+    [{ type: "photo", isRemoved: true }, "menghapus foto grup"],
     [{ type: "added", userIds: [uuid(2)] }, "menambahkan budi"],
     [{ type: "removed", userId: uuid(2) }, "mengeluarkan budi"],
     [{ type: "left" }, "keluar"],

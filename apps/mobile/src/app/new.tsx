@@ -45,6 +45,7 @@ function NewChat({ user }: { user: User }) {
         <Row
           id={owner.id}
           title={contactName}
+          photo={owner.avatarKey}
           detail={formatPhone(owner.phone)}
           disabled={friend.busy}
           onPress={() => friend.submit(() => openChat(owner.phone, owner.id))}

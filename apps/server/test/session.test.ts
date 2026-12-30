@@ -284,7 +284,7 @@ describe.skipIf(!hasServices)("sesi: refresh, logout, dan me", () => {
 
   test("ubah profil: kolom lain seperti phone atau id tidak pernah berubah", async () => {
     const { user, accessToken } = await login();
-    const other = { id: randomUUID(), phone: newPhone(), avatarKey: "x" };
+    const other = { id: randomUUID(), phone: newPhone(), avatarUrl: "x" };
     expectError(await patchMe(other, accessToken), 400, "invalid_request");
     expect(await profileOf(accessToken)).toEqual(user);
     expect(await saved({ ...other, name: "Budi" }, accessToken)).toEqual({ ...user, name: "Budi" });

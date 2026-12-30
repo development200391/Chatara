@@ -7,6 +7,7 @@ import { Hint, Text } from "./Text.tsx";
 interface RowProps {
   id: string;
   title: string;
+  photo: string | null;
   detail: string;
   /** Tulisan kecil di pojok kanan atas. */
   note?: string | undefined;
@@ -23,6 +24,7 @@ interface RowProps {
 export const Row = memo(function Row({
   id,
   title,
+  photo,
   detail,
   note,
   selected,
@@ -39,7 +41,7 @@ export const Row = memo(function Row({
       onPress={() => onPress(id)}
       style={styles.row}
     >
-      <Avatar name={title} />
+      <Avatar name={title} photo={photo} />
       <View style={styles.summary}>
         <Text style={styles.title} numberOfLines={1}>
           {title}

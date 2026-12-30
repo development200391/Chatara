@@ -2,6 +2,16 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Foto profil dan foto grup
+
+- **Memakai jalur file yang sama dengan foto di chat.** `avatar_key` berisi ID di tabel `files`, dan database menolak kalau filenya tidak ada. Foto yang sudah diganti langsung tidak bisa dibuka, lalu isinya dihapus oleh pembersihan rutin yang melewati file berumur kurang dari 7 hari.
+- **Selalu persegi, 512 piksel, dan maksimal 1 MB.** Fotonya diunduh sendiri oleh semua yang melihatnya, jadi server menolak yang besar. Hasilnya biasanya di bawah 60 KB.
+- **Dipotong di layar potong bawaan di Android, dan diambil bagian tengahnya di web.** Layar potong untuk web bisa ditambah kalau ada yang membutuhkan.
+- **Foto lama dihapus dari perangkat semua orang** begitu perubahannya diterima. Yang sedang offline menghapusnya saat menyambung lagi.
+- **Perubahan profil disiarkan ke teman chat lewat `user:updated`.** Karena satu perubahan bisa dikirim ke banyak orang, batasnya 30 kali per jam. Lawan bicara di chat yang masih kosong tidak dikabari, supaya tidak ketahuan siapa yang baru membuka chat dengannya.
+- **Yang sudah keluar dari grup melihat huruf awal judulnya**, bukan foto grup. Foto yang dipasang setelah ia keluar tidak boleh terlihat.
+- **Semua jawaban server memakai `no-store`.** Tanpa itu, Android menyimpan salinannya sendiri di HP. Saat dicek, isi pesan masih ada di sana setelah keluar dari akun.
+
 ## 30 Desember 2026: Video, file, dan pesan suara
 
 - **Video tidak dikompres ulang.** Batasnya 100 MB per file. Mengompres di browser butuh pustaka puluhan megabita, dan di Android butuh modul tambahan. Bisa ditambah nanti tanpa mengubah bentuk pesannya.

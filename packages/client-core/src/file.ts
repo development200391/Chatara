@@ -99,6 +99,8 @@ export const BATCH_MAX = 10;
 /** Sisi terpanjang foto yang dikirim, dan gambar kecilnya, dalam piksel. */
 export const PHOTO_SIDE = 1600;
 export const PREVIEW_SIDE = 160;
+/** Sisi foto profil dan foto grup, yang selalu persegi. */
+export const AVATAR_SIDE = 512;
 /** Pesan suara terpanjang, dalam detik. */
 export const VOICE_MAX = 15 * 60;
 

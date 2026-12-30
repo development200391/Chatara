@@ -1,8 +1,10 @@
+import type { ChatClient } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useState } from "react";
 import { api } from "./api.ts";
 import { DevicesPage } from "./DevicesPage.tsx";
+import { PhotoSetting } from "./PhotoSetting.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
 import type { Push } from "./push.ts";
 import { paths } from "./route.ts";
@@ -10,12 +12,13 @@ import { countUnsent } from "./store.ts";
 
 interface AccountPageProps {
   user: User;
+  client: ChatClient;
   push: Push;
   onChange: (user: User) => void;
   onLogout: () => void;
 }
 
-export function AccountPage({ user, push, onChange, onLogout }: AccountPageProps) {
+export function AccountPage({ user, client, push, onChange, onLogout }: AccountPageProps) {
   const [page, setPage] = useState<"account" | "profile" | "devices">("account");
   const { busy, error, submit } = useSubmit();
 
@@ -46,6 +49,12 @@ export function AccountPage({ user, push, onChange, onLogout }: AccountPageProps
       <a className="link back" href={paths.list}>
         Kembali ke chat
       </a>
+      <PhotoSetting
+        name={user.name ?? ""}
+        photo={user.avatarKey}
+        client={client}
+        onChange={async (avatarKey) => onChange(await api.updateProfile({ avatarKey }))}
+      />
       <h1>{user.name}</h1>
       <div className="row">
         <p className="bubble bubble-answer">

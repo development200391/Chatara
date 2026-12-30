@@ -22,7 +22,7 @@ export const useChat = () => useContext(ChatContext);
 
 /** Menyimpan dan mengirim pesan selama pengguna login. */
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const { user, signedOutId } = useSession();
+  const { user, setUser, signedOutId } = useSession();
   const [chat, setChat] = useState<Chat>();
   const [online, setOnline] = useState(false);
   const userId = user?.name ? user.id : undefined;
@@ -38,6 +38,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       store,
       files,
       onOnlineChange: setOnline,
+      onProfileChange: setUser,
       isVisible: () => AppState.currentState === "active",
     });
     client.start();
@@ -47,7 +48,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       client.stop();
       store.close();
     };
-  }, [userId]);
+  }, [userId, setUser]);
 
   // Harus setelah efek di atas, karena penyimpanannya baru bisa dihapus setelah ditutup.
   useEffect(() => {

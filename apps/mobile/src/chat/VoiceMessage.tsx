@@ -5,20 +5,14 @@ import { kunyit, malam, useTheme } from "../theme.ts";
 import { bubble } from "../ui/Bubble.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Text } from "../ui/Text.tsx";
-import { type FileSource, useFile } from "./useFile.ts";
+import { useFile } from "./useFile.ts";
 import { seekVoice, toggleVoice, usePlaying } from "./voicePlayer.ts";
 
-interface VoiceMessageProps {
-  voice: Voice;
-  own: boolean;
-  source: FileSource;
-}
-
 /** Pesan suara. Ukurannya kecil, jadi langsung diunduh. */
-export function VoiceMessage({ voice, own, source }: VoiceMessageProps) {
+export function VoiceMessage({ voice, own }: { voice: Voice; own: boolean }) {
   const { id, duration } = voice;
   const theme = useTheme();
-  const { local, failed, download } = useFile(voice, { ...source, isAutomatic: true });
+  const { local, failed, download } = useFile(voice, { isAutomatic: true });
   const playing = usePlaying(id);
   const [width, setWidth] = useState(0);
 

@@ -7,6 +7,8 @@ import {
   mergeConversation,
   newestFirst,
   receiveMessage,
+  replacedPhotos,
+  updateMember,
 } from "../src/rules.ts";
 import type { LocalConversation, LocalMessage, LocalStore } from "../src/store.ts";
 
@@ -40,10 +42,20 @@ export function memoryStore() {
 
   const store: LocalStore = {
     async saveConversations(all) {
-      for (const conversation of all) {
+      return all.flatMap((conversation) => {
         const known = conversations.get(conversation.id);
-        conversations.set(conversation.id, mergeConversation(known, conversation));
-      }
+        const next = mergeConversation(known, conversation);
+        conversations.set(conversation.id, next);
+        return replacedPhotos(known, next);
+      });
+    },
+    async saveUser(user) {
+      return [...conversations.values()].flatMap((known) => {
+        const next = updateMember(known, user);
+        if (!next) return [];
+        conversations.set(known.id, next);
+        return replacedPhotos(known, next);
+      });
     },
     async getConversation(id) {
       const known = conversations.get(id);

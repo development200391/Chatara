@@ -6,18 +6,17 @@ import { useTheme } from "../theme.ts";
 import { bubble } from "../ui/Bubble.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Text } from "../ui/Text.tsx";
-import { type FileSource, useFile } from "./useFile.ts";
+import { useFile } from "./useFile.ts";
 
 interface DocumentMessageProps {
   document: DocumentFile;
   own: boolean;
-  source: FileSource;
 }
 
 /** File di dalam chat. Tekan untuk mengunduh, lalu tekan lagi untuk membukanya. */
-export function DocumentMessage({ document, own, source }: DocumentMessageProps) {
+export function DocumentMessage({ document, own }: DocumentMessageProps) {
   const theme = useTheme();
-  const { local, isLoading, progress, failed, download, cancel } = useFile(document, source);
+  const { local, isLoading, progress, failed, download, cancel } = useFile(document);
   const [note, setNote] = useState<keyof typeof notes>();
   const color = own ? "#FFFFFF" : theme.text;
 

@@ -22,6 +22,7 @@ import {
   pushConfigSchema,
   type Role,
   tokensSchema,
+  type UpdateGroup,
   type UpdateProfile,
   type User,
   uploadSchema,
@@ -299,8 +300,8 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     createGroup: (group: { id: string; title: string; memberIds: string[] }) =>
       changeConversation("POST", "/conversations", { type: "group", ...group }),
 
-    renameGroup: (id: string, title: string) =>
-      changeConversation("PATCH", `/conversations/${id}`, { title }),
+    updateGroup: (id: string, change: UpdateGroup) =>
+      changeConversation("PATCH", `/conversations/${id}`, change),
 
     addMembers: (id: string, userIds: string[]) =>
       changeConversation("POST", `/conversations/${id}/members`, { userIds }),

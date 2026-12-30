@@ -9,13 +9,13 @@ import {
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Icon } from "./Icon.tsx";
 import { playOnly } from "./playOnly.ts";
-import { type FileSource, useDownloadOnView, useFile } from "./useFile.ts";
+import { useDownloadOnView, useFile } from "./useFile.ts";
 
 /** Foto di dalam chat. Diunduh begitu terlihat, dan sebelum itu tampil gambar kecilnya. */
-export function PhotoMessage({ photo, source }: { photo: Photo; source: FileSource }) {
+export function PhotoMessage({ photo }: { photo: Photo }) {
   const box = useRef<HTMLButtonElement>(null);
   const viewer = useRef<HTMLDialogElement>(null);
-  const file = useFile(photo, source);
+  const file = useFile(photo);
   const { url, failed, download } = file;
   useDownloadOnView(box, file);
 
@@ -42,10 +42,10 @@ export function PhotoMessage({ photo, source }: { photo: Photo; source: FileSour
 }
 
 /** Video di dalam chat. Karena bisa besar, baru diunduh setelah ditekan. */
-export function VideoMessage({ video, source }: { video: Video; source: FileSource }) {
+export function VideoMessage({ video }: { video: Video }) {
   const viewer = useRef<HTMLDialogElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const { url, isMissing, progress, failed, download, cancel } = useFile(video, source);
+  const { url, isMissing, progress, failed, download, cancel } = useFile(video);
   const isLoading = isMissing && progress !== undefined;
 
   function handleClick() {

@@ -6,6 +6,7 @@ import {
   nameOf,
   openDirect,
   roleOf,
+  titleOf,
 } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import { type Conversation, formatPhone, type Member, TITLE_MAX, type User } from "@chatara/shared";
@@ -16,6 +17,7 @@ import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
 import { MissingChat } from "./MissingChat.tsx";
 import { PeoplePicker, useChatPeople, withCount } from "./PeoplePicker.tsx";
+import { PhotoSetting } from "./PhotoSetting.tsx";
 import { paths, replaceWith } from "./route.ts";
 
 interface GroupPageProps {
@@ -59,6 +61,7 @@ function Info({ id, client, store, user, group, onEditTitle, onAddPeople }: Info
   const members = currentMembers(group);
   const role = roleOf(group, user.id);
   const isAdmin = role === "admin";
+  const title = titleOf(group, user.id);
 
   const change = (request: () => Promise<Conversation>) =>
     submit(async () => client.addConversation(await request()));
@@ -85,7 +88,19 @@ function Info({ id, client, store, user, group, onEditTitle, onAddPeople }: Info
       <a className="link back" href={paths.chat(id)}>
         Kembali ke chat
       </a>
-      <h1>{group.title}</h1>
+      {isAdmin ? (
+        <PhotoSetting
+          name={title}
+          photo={group.avatarKey}
+          client={client}
+          onChange={async (avatarKey) =>
+            client.addConversation(await api.updateGroup(id, { avatarKey }))
+          }
+        />
+      ) : (
+        <Avatar name={title} photo={group.avatarKey} isLarge />
+      )}
+      <h1>{title}</h1>
       {error && (
         <p className="hint is-error" role="alert">
           {error}
@@ -176,7 +191,7 @@ function Info({ id, client, store, user, group, onEditTitle, onAddPeople }: Info
 function MemberName({ member, name }: { member: Member; name: string }) {
   return (
     <span className="member">
-      <Avatar name={name} />
+      <Avatar name={name} photo={member.avatarKey} />
       <span className="summary">
         <strong>{name}</strong>
         <small>{formatPhone(member.phone)}</small>
@@ -197,7 +212,7 @@ function TitleForm({ id, client, group, onClose }: GroupProps & { onClose: () =>
       return;
     }
     submit(async () => {
-      await client.addConversation(await api.renameGroup(id, title));
+      await client.addConversation(await api.updateGroup(id, { title }));
       onClose();
     });
   }

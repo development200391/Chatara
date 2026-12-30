@@ -1,5 +1,6 @@
 import {
   type Attachment,
+  AVATAR_SIDE,
   BATCH_MAX,
   cleanFileName,
   createId,
@@ -81,6 +82,25 @@ async function preparePhoto({ uri, mimeType }: ImagePickerAsset): Promise<Prepar
     attachment: { ...base, size: new File(saved).size, mime, width, height },
     uri: saved,
   };
+}
+
+/** Memilih foto profil atau foto grup, yang dipotong persegi di layar potong bawaan. */
+export async function pickAvatar() {
+  const { assets } = await launchImageLibraryAsync({
+    mediaTypes: ["images"],
+    allowsEditing: true,
+    aspect: [1, 1],
+  });
+  const uri = assets?.[0]?.uri;
+  if (!uri) return undefined;
+  try {
+    const image = await shrink(uri, AVATAR_SIDE);
+    const saved = await image.saveAsync({ compress: 0.8, format: SaveFormat.WEBP });
+    new File(uri).delete();
+    return { id: createId(), size: new File(saved.uri).size, uri: saved.uri };
+  } catch {
+    throw new ShownError("Foto ini tidak bisa dibuka. Pilih foto lain.");
+  }
 }
 
 /** Isi videonya tidak diubah, hanya lokasi dan data kameranya yang dibuang. */

@@ -1,11 +1,13 @@
 import {
   type Attachment,
+  type ChatClient,
   currentMembers,
   describeEvent,
   formatDay,
   formatTime,
   type LocalMessage,
   partnerOf,
+  photoOf,
   readRoom,
   roleOf,
   senderNameOf,
@@ -22,13 +24,12 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { type Chat, useChat } from "../../chat/ChatProvider.tsx";
+import { useChat } from "../../chat/ChatProvider.tsx";
 import { Composer } from "../../chat/Composer.tsx";
 import { DocumentMessage } from "../../chat/DocumentMessage.tsx";
 import { MissingChat } from "../../chat/MissingChat.tsx";
 import { PictureMessage } from "../../chat/PictureMessage.tsx";
 import type { SqliteStore } from "../../chat/store.ts";
-import type { FileSource } from "../../chat/useFile.ts";
 import { useStored } from "../../chat/useStored.ts";
 import { VoiceMessage } from "../../chat/VoiceMessage.tsx";
 import { stopVoice } from "../../chat/voicePlayer.ts";
@@ -103,6 +104,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
           headerTitle: () => (
             <ChatTitle
               title={title}
+              photo={photoOf(conversation, user.id)}
               detail={isGroup ? memberCount : partner?.name && formatPhone(partner.phone)}
               onPress={isGroup ? () => router.push(`/group/${id}`) : undefined}
             />
@@ -117,7 +119,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         renderItem={({ item, index }) => (
           <MessageItem
             message={item}
-            chat={chat}
+            client={client}
             previous={messages[index + 1]}
             own={item.senderId === user.id}
             sender={isGroup ? senderNameOf(conversation, item.senderId) : undefined}
@@ -162,12 +164,13 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
 
 interface ChatTitleProps {
   title: string;
+  photo: string | null;
   detail: string | null | undefined;
   /** Hanya di grup, untuk membuka infonya. */
   onPress: (() => void) | undefined;
 }
 
-function ChatTitle({ title, detail, onPress }: ChatTitleProps) {
+function ChatTitle({ title, photo, detail, onPress }: ChatTitleProps) {
   return (
     <Pressable
       style={styles.title}
@@ -176,7 +179,7 @@ function ChatTitle({ title, detail, onPress }: ChatTitleProps) {
       accessibilityRole={onPress && "button"}
       accessibilityHint={onPress && "Membuka info grup"}
     >
-      <Avatar name={title} />
+      <Avatar name={title} photo={photo} />
       <View style={styles.fill}>
         <Text style={styles.name} numberOfLines={1}>
           {title}
@@ -189,7 +192,7 @@ function ChatTitle({ title, detail, onPress }: ChatTitleProps) {
 
 interface MessageItemProps {
   message: LocalMessage;
-  chat: Chat;
+  client: ChatClient;
   /** Pesan tepat sebelumnya, untuk tahu kapan harinya berganti. */
   previous: LocalMessage | undefined;
   own: boolean;
@@ -206,9 +209,8 @@ const statusText: Record<LocalMessage["status"], string> = {
   failed: "Gagal terkirim",
 };
 
-function MessageItem({ message, chat, previous, own, sender, event }: MessageItemProps) {
+function MessageItem({ message, client, previous, own, sender, event }: MessageItemProps) {
   const theme = useTheme();
-  const { client, files } = chat;
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
   const time = formatTime(message.createdAt);
@@ -237,7 +239,7 @@ function MessageItem({ message, chat, previous, own, sender, event }: MessageIte
           </Hint>
         )}
         {file ? (
-          <FileContent file={file} own={own} source={{ files, transfers: client.transfers }} />
+          <FileContent file={file} own={own} />
         ) : (
           <View
             style={[
@@ -276,21 +278,15 @@ function MessageItem({ message, chat, previous, own, sender, event }: MessageIte
   );
 }
 
-interface FileContentProps {
-  file: Attachment;
-  own: boolean;
-  source: FileSource;
-}
-
-function FileContent({ file, own, source }: FileContentProps) {
+function FileContent({ file, own }: { file: Attachment; own: boolean }) {
   switch (file.kind) {
     case "image":
     case "video":
-      return <PictureMessage picture={file} own={own} source={source} />;
+      return <PictureMessage picture={file} own={own} />;
     case "voice":
-      return <VoiceMessage voice={file} own={own} source={source} />;
+      return <VoiceMessage voice={file} own={own} />;
     case "file":
-      return <DocumentMessage document={file} own={own} source={source} />;
+      return <DocumentMessage document={file} own={own} />;
   }
 }
 

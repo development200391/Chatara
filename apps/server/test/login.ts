@@ -74,11 +74,13 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
       if (ids.length)
         await redis.del(
           ...ids.flatMap((id) =>
-            ["lookup", "contacts", "invites", "uploads", "upload-bytes"].map(
+            ["lookup", "contacts", "invites", "uploads", "upload-bytes", "profile"].map(
               (key) => `${key}:${id}`,
             ),
           ),
         );
+      // Foto profil menunjuk ke file, jadi dilepas dulu.
+      await database.db.update(users).set({ avatarKey: null }).where(inArray(users.id, ids));
       await database.db.delete(files).where(inArray(files.ownerId, ids));
       await database.db.delete(users).where(inArray(users.phone, phones));
       const keys = phones.flatMap((p) => [`otp:code:${p}`, `otp:resend:${p}`, `otp:phone:${p}`]);

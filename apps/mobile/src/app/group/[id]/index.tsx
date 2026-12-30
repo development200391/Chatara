@@ -1,4 +1,4 @@
-import { currentMembers, nameOf, openDirect, roleOf } from "@chatara/client-core";
+import { currentMembers, nameOf, openDirect, roleOf, titleOf } from "@chatara/client-core";
 import { formatPhone } from "@chatara/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, FlatList, StyleSheet, View } from "react-native";
@@ -8,7 +8,9 @@ import { useChat } from "../../../chat/ChatProvider.tsx";
 import { MissingChat } from "../../../chat/MissingChat.tsx";
 import { showChat } from "../../../chat/showChat.ts";
 import { useGroup } from "../../../groups/useGroup.ts";
+import { PhotoSetting } from "../../../PhotoSetting.tsx";
 import { useSession } from "../../../session.tsx";
+import { Avatar } from "../../../ui/Avatar.tsx";
 import { Button } from "../../../ui/Button.tsx";
 import { Row } from "../../../ui/Row.tsx";
 import { Hint, Text, Title } from "../../../ui/Text.tsx";
@@ -27,11 +29,12 @@ export default function GroupScreen() {
   const members = currentMembers(group);
   const role = roleOf(group, user.id);
   const isAdmin = role === "admin";
+  const title = titleOf(group, user.id);
 
   if (role === "left") {
     return (
       <View style={styles.header}>
-        <Title>{group.title}</Title>
+        <Title>{title}</Title>
         <Text style={styles.left}>Kamu sudah bukan anggota grup ini.</Text>
       </View>
     );
@@ -84,6 +87,7 @@ export default function GroupScreen() {
         <Row
           id={item.id}
           title={item.id === user.id ? "Kamu" : nameOf(item)}
+          photo={item.avatarKey}
           detail={formatPhone(item.phone)}
           note={item.role === "admin" ? "Admin" : undefined}
           disabled={busy || item.id === user.id}
@@ -92,7 +96,20 @@ export default function GroupScreen() {
       )}
       ListHeaderComponent={
         <View style={styles.header}>
-          <Title>{group.title}</Title>
+          {isAdmin ? (
+            <PhotoSetting
+              name={title}
+              photo={group.avatarKey}
+              onChange={async (avatarKey) =>
+                chat.client.addConversation(await api.updateGroup(id, { avatarKey }))
+              }
+            />
+          ) : (
+            <View style={styles.photo}>
+              <Avatar name={title} photo={group.avatarKey} size={96} />
+            </View>
+          )}
+          <Title>{title}</Title>
           {error && <Hint isError>{error}</Hint>}
           {isAdmin && (
             <View style={styles.actions}>
@@ -126,6 +143,7 @@ export default function GroupScreen() {
 
 const styles = StyleSheet.create({
   header: { paddingHorizontal: 16, paddingTop: 16 },
+  photo: { marginBottom: 12 },
   left: { marginTop: 12 },
   actions: { marginTop: 8 },
   count: { marginTop: 24, fontWeight: "700" },

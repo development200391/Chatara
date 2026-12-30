@@ -1,4 +1,4 @@
-import { formatShort, type LocalStore, previewOf, titleOf } from "@chatara/client-core";
+import { formatShort, type LocalStore, photoOf, previewOf, titleOf } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Avatar } from "./Avatar.tsx";
@@ -42,7 +42,7 @@ export function ChatList({ store, user, selectedId, online, push }: ChatListProp
                 href={paths.chat(conversation.id)}
                 aria-current={conversation.id === selectedId ? "page" : undefined}
               >
-                <Avatar name={title} />
+                <Avatar name={title} photo={photoOf(conversation, user.id)} />
                 <span className="summary">
                   <strong>{title}</strong>
                   <small>{previewOf(chat, user.id)}</small>

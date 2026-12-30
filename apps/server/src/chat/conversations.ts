@@ -1,5 +1,6 @@
 import type { Conversation } from "@chatara/shared";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Database, Transaction } from "../db/client.ts";
 import { conversationMembers, conversations, users } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
@@ -45,7 +46,7 @@ export function viewOf(
   const hasLeft = leftSeq !== null;
   return {
     ...conversation,
-    ...(hasLeft && { title: leftTitle, lastSeq: leftSeq }),
+    ...(hasLeft && { title: leftTitle, avatarKey: null, lastSeq: leftSeq }),
     joinedSeq,
     members: members
       // Yang tidak pernah menjadi anggota di waktu yang sama tidak ikut.
@@ -80,6 +81,22 @@ export async function findConversations(
     const viewer = members.find((member) => member.user.id === userId);
     return viewer ? [viewOf(conversation, members, viewer)] : [];
   });
+}
+
+/** Yang percakapannya masih berjalan dengan pengguna ini. */
+export async function findPartnerIds(db: Database, userId: string): Promise<string[]> {
+  const own = alias(conversationMembers, "own");
+  const partners = await db
+    .selectDistinct({ id: conversationMembers.userId })
+    .from(own)
+    // Chat yang belum ada pesannya belum diketahui lawan bicaranya.
+    .innerJoin(
+      conversations,
+      and(eq(conversations.id, own.conversationId), gt(conversations.lastSeq, 0)),
+    )
+    .innerJoin(conversationMembers, eq(conversationMembers.conversationId, own.conversationId))
+    .where(and(eq(own.userId, userId), isNull(own.leftSeq), isNull(conversationMembers.leftSeq)));
+  return partners.map(({ id }) => id);
 }
 
 /** Membuka chat 1-on-1, atau membuatnya kalau belum ada. */

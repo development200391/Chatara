@@ -60,6 +60,7 @@ export function PeoplePicker({
           <Row
             id={user.id}
             title={contactName}
+            photo={user.avatarKey}
             detail={formatPhone(user.phone)}
             selected={selected.has(user.id)}
             onPress={toggle}
