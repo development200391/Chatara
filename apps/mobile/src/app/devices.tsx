@@ -1,7 +1,8 @@
 import { timeAgo } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import type { Device } from "@chatara/shared";
-import { useEffect, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import { api } from "../api.ts";
 import { useTheme } from "../theme.ts";
@@ -10,16 +11,19 @@ import { Screen } from "../ui/Screen.tsx";
 import { Hint, Text } from "../ui/Text.tsx";
 
 export default function DevicesScreen() {
+  const router = useRouter();
   const theme = useTheme();
   const [devices, setDevices] = useState<Device[]>();
   const { busy, error, submit } = useSubmit();
 
   const load = async () => setDevices(await api.listDevices());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cukup dimuat sekali saat dibuka
-  useEffect(() => {
-    submit(load);
-  }, []);
+  useFocusEffect(
+    // biome-ignore lint/correctness/useExhaustiveDependencies: cukup dimuat setiap kali dibuka
+    useCallback(() => {
+      submit(load);
+    }, []),
+  );
 
   function remove(device: Device) {
     const run = () =>
@@ -35,6 +39,7 @@ export default function DevicesScreen() {
 
   return (
     <Screen>
+      <Button title="Hubungkan perangkat" onPress={() => router.push("/link")} disabled={busy} />
       {error && <Hint isError>{error}</Hint>}
       {devices?.map((device) => (
         <View key={device.id} style={[styles.device, { borderColor: theme.pending }]}>

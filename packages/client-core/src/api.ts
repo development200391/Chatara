@@ -7,6 +7,10 @@ import {
   deviceListSchema,
   type ErrorCode,
   errorSchema,
+  type Link,
+  type LinkDevice,
+  linkDeviceSchema,
+  linkSchema,
   loginResultSchema,
   matchedUsersSchema,
   messagePageSchema,
@@ -37,6 +41,9 @@ class ApiFailure extends Error {
 
 export const messageOf = (error: unknown) =>
   error instanceof ApiFailure ? error.message : "Terjadi kesalahan. Coba lagi.";
+
+export const isOffline = (error: unknown) =>
+  error instanceof ApiFailure && error.code === "offline";
 
 const isUnauthorized = (error: unknown) =>
   error instanceof ApiFailure && error.code === "unauthorized";
@@ -111,6 +118,14 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     const tokens = tokensSchema.parse(await send("POST", "/auth/refresh", body));
     if (tokens.refreshToken) await refreshTokens?.write(tokens.refreshToken);
     accessToken = tokens.accessToken;
+  }
+
+  /** Menyimpan token dari login yang baru berhasil. */
+  async function startSession(data: unknown): Promise<User> {
+    const result = loginResultSchema.parse(data);
+    if (result.refreshToken) await refreshTokens?.write(result.refreshToken);
+    accessToken = result.accessToken;
+    return result.user;
   }
 
   async function forgetTokens() {
@@ -188,12 +203,28 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     },
 
     async verifyOtp(phone: string, code: string): Promise<User> {
-      const result = loginResultSchema.parse(
-        await send("POST", "/auth/verify", { phone, code, device }),
-      );
-      if (result.refreshToken) await refreshTokens?.write(result.refreshToken);
-      accessToken = result.accessToken;
-      return result.user;
+      return startSession(await send("POST", "/auth/verify", { phone, code, device }));
+    },
+
+    /** Kode QR untuk masuk di perangkat ini lewat HP yang sudah masuk. */
+    async createLink(): Promise<Link> {
+      return linkSchema.parse(await send("POST", "/auth/link", { device }));
+    },
+
+    /** `null` selama belum disetujui di HP. */
+    async claimLink({ code, secret }: Link): Promise<User | null> {
+      const result = await send("POST", "/auth/link/claim", { code, secret });
+      return result === undefined ? null : startSession(result);
+    },
+
+    /** Perangkat yang menampilkan kode QR ini. */
+    async findLink(code: string): Promise<LinkDevice> {
+      return linkDeviceSchema.parse(await sendAsUser("GET", `/link/${code}`));
+    },
+
+    /** Mengizinkan perangkat itu masuk ke akun ini. */
+    async approveLink(code: string) {
+      await sendAsUser("POST", `/link/${code}`);
     },
 
     async logout() {

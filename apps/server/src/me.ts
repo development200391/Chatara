@@ -4,16 +4,13 @@ import type { FastifyInstance } from "fastify";
 import { type PrivateOptions, requireLogin, unauthorized } from "./auth/guard.ts";
 import { users } from "./db/schema.ts";
 import { parseInput } from "./errors.ts";
-import { userColumns } from "./users.ts";
+import { findUserById, userColumns } from "./users.ts";
 
 export async function meRoutes(app: FastifyInstance, { db, jwtSecret }: PrivateOptions) {
   requireLogin(app, db, jwtSecret);
 
   app.get("/", async (request): Promise<User> => {
-    const [user] = await db
-      .select(userColumns)
-      .from(users)
-      .where(eq(users.id, request.session.userId));
+    const user = await findUserById(db, request.session.userId);
     if (!user) throw unauthorized();
     return user;
   });

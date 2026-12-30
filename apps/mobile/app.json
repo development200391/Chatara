@@ -46,6 +46,7 @@
           }
         }
       ],
+      ["expo-camera", { "recordAudioAndroid": false }],
       "expo-router",
       "expo-secure-store",
       "expo-status-bar",

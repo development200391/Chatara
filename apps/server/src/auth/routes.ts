@@ -1,9 +1,14 @@
 import {
+  claimLinkSchema,
+  createLinkSchema,
+  type Link,
+  type LinkDevice,
   type LoginResult,
   type OtpSent,
   refreshSchema,
   requestOtpSchema,
   type Tokens,
+  type User,
   verifyOtpSchema,
 } from "@chatara/shared";
 import cookie from "@fastify/cookie";
@@ -13,10 +18,20 @@ import type { Database } from "../db/client.ts";
 import { ApiError, parseInput } from "../errors.ts";
 import { enforceLimits, type RateLimit } from "../rateLimit.ts";
 import type { Realtime } from "../realtime.ts";
+import { findUserById } from "../users.ts";
 import { unauthorized } from "./guard.ts";
+import { linkExpired } from "./linkRoutes.ts";
+import { claimLink, createLink } from "./links.ts";
 import { issueOtp, OTP_TTL_SECONDS, verifyOtp } from "./otp.ts";
-import { createSession, refreshSession, revokeSession, SESSION_TTL_SECONDS } from "./sessions.ts";
-import { createRefreshToken, hashRefreshToken, signAccessToken } from "./tokens.ts";
+import {
+  addDevice,
+  findOrCreateUser,
+  isActive,
+  refreshSession,
+  revokeSession,
+  SESSION_TTL_SECONDS,
+} from "./sessions.ts";
+import { createRefreshToken, hashToken, signAccessToken } from "./tokens.ts";
 
 export const REFRESH_COOKIE = "chatara_refresh";
 const REFRESH_COOKIE_OPTIONS = {
@@ -45,6 +60,11 @@ const otpLimits = (ip: string, phone: string): RateLimit[] => [
   { key: `otp:phone:${phone}`, max: 5, windowSeconds: HOUR },
 ];
 
+// Satu layar cukup sekali setiap 3 menit. Sisanya untuk banyak orang di belakang satu alamat.
+const linkLimits = (ip: string): RateLimit[] => [
+  { key: `link:ip:${ip}`, max: 200, windowSeconds: HOUR },
+];
+
 const setRefreshCookie = (reply: FastifyReply, token: string) =>
   reply.setCookie(REFRESH_COOKIE, token, {
     ...REFRESH_COOKIE_OPTIONS,
@@ -64,6 +84,25 @@ export async function authRoutes(
 ) {
   await app.register(cookie);
 
+  /** Mencatat perangkat yang baru masuk, lalu memberinya token. */
+  async function startSession(
+    reply: FastifyReply,
+    user: User,
+    device: LinkDevice,
+  ): Promise<LoginResult> {
+    const refreshToken = createRefreshToken();
+    const deviceId = await addDevice(db, {
+      ...device,
+      userId: user.id,
+      refreshTokenHash: hashToken(refreshToken),
+    });
+    const accessToken = await signAccessToken(jwtSecret, { userId: user.id, deviceId });
+    if (device.platform !== "web") return { user, deviceId, accessToken, refreshToken };
+
+    setRefreshCookie(reply, refreshToken);
+    return { user, deviceId, accessToken };
+  }
+
   app.post("/otp", async (request): Promise<OtpSent> => {
     const { phone } = parseInput(requestOtpSchema, request.body);
 
@@ -81,17 +120,25 @@ export async function authRoutes(
       throw new ApiError(401, "otp_expired", "Kode sudah tidak berlaku. Minta kode baru.");
     }
 
-    const refreshToken = createRefreshToken();
-    const { user, deviceId } = await createSession(db, phone, {
-      ...device,
-      refreshTokenHash: hashRefreshToken(refreshToken),
-    });
-    const accessToken = await signAccessToken(jwtSecret, { userId: user.id, deviceId });
+    return startSession(reply, await findOrCreateUser(db, phone), device);
+  });
 
-    if (device.platform !== "web") return { user, deviceId, accessToken, refreshToken };
+  app.post("/link", async (request): Promise<Link> => {
+    const { device } = parseInput(createLinkSchema, request.body);
+    await enforceLimits(redis, "meminta kode QR", linkLimits(request.ip));
+    return createLink(redis, device);
+  });
 
-    setRefreshCookie(reply, refreshToken);
-    return { user, deviceId, accessToken };
+  // Ditanyakan berulang oleh layar yang menampilkan QR. 204 berarti belum disetujui.
+  app.post("/link/claim", async (request, reply): Promise<LoginResult | undefined> => {
+    const { code, secret } = parseInput(claimLinkSchema, request.body);
+    const link = await claimLink(redis, code, secret);
+    if (link === "waiting") return reply.code(204).send();
+    // HP yang menyetujui bisa saja baru dikeluarkan, contohnya karena hilang.
+    if (link === "expired" || !(await isActive(db, link.approvedBy))) throw linkExpired();
+    const user = await findUserById(db, link.approvedBy.userId);
+    if (!user) throw linkExpired();
+    return startSession(reply, user, link.device);
   });
 
   app.post("/refresh", async (request, reply): Promise<Tokens> => {

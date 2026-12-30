@@ -260,6 +260,9 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | POST | `/v1/auth/verify` | Tukar kode OTP dengan token |
 | POST | `/v1/auth/refresh` | Perbarui token |
 | POST | `/v1/auth/logout` | Keluar dari perangkat ini |
+| POST | `/v1/auth/link` | Minta kode QR untuk masuk lewat HP |
+| POST | `/v1/auth/link/claim` | Tukar kode QR yang sudah disetujui dengan token. 204 kalau belum disetujui |
+| GET, POST | `/v1/link/:code` | Lihat perangkat yang menampilkan kode QR, dan izinkan masuk |
 | GET, PATCH | `/v1/me` | Lihat dan ubah profil |
 | DELETE | `/v1/me` | Hapus akun |
 | GET | `/v1/devices` | Daftar perangkat yang login |
@@ -478,7 +481,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [ ] Notifikasi FCM untuk Android
 - [x] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
 - [ ] Ketuk notifikasi langsung membuka chat yang benar (sudah di web, belum di Android)
-- [ ] Login web lewat scan QR dari HP
+- [x] Login web lewat scan QR dari HP
 - [x] Pasang ikon dan splash dari `assets/logo/png`
 
 **Selesai kalau:** notifikasi masuk saat aplikasi ditutup di HP Android sungguhan, juga di iPhone yang memasang versi web di layar utama, dan chat yang sama terlihat identik di semuanya.

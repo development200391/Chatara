@@ -15,14 +15,19 @@ export const otpSentSchema = z.object({
   resendIn: z.number().int(),
 });
 
+/** Perangkat yang sedang masuk. */
+const newDeviceSchema = z.object({
+  platform: platformSchema,
+  name: withoutNull(z.string().trim().min(1).max(60)),
+});
+
 export const verifyOtpSchema = z.object({
   phone: phoneSchema,
   code: z.string().regex(/^\d{6}$/),
-  device: z.object({
-    platform: platformSchema,
-    name: withoutNull(z.string().trim().min(1).max(60)),
-  }),
+  device: newDeviceSchema,
 });
+
+export const createLinkSchema = z.object({ device: newDeviceSchema });
 
 /** Web tidak mengirim ini, karena tokennya ada di cookie httpOnly. */
 export const refreshSchema = z.object({

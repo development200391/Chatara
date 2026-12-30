@@ -47,6 +47,7 @@ function Screens() {
         <Stack.Screen name="account" options={{ title: "Akun" }} />
         <Stack.Screen name="profile" options={{ title: "Ubah profil" }} />
         <Stack.Screen name="devices" options={{ title: "Perangkat yang masuk" }} />
+        <Stack.Screen name="link" options={{ title: "Hubungkan perangkat" }} />
       </Stack.Protected>
       <Stack.Protected guard={user !== null && !user.name}>
         <Stack.Screen name="welcome" options={{ headerShown: false }} />

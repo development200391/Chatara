@@ -2,6 +2,16 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Masuk di web lewat QR
+
+- **QR hanya berisi kode, bukan rahasianya.** Layar yang menampilkan QR memegang rahasia terpisah untuk menukar kode itu dengan token. Jadi orang yang memotret QR tidak bisa ikut masuk.
+- **HP selalu menanyakan dulu**, dengan nama perangkat dari server dan peringatan untuk hanya melanjutkan kalau layarnya ada di depan mata. Penipuan yang paling umum di fitur seperti ini adalah mengirim gambar QR ke korban.
+- **Isi QR sengaja bukan tautan.** Kode hanya bisa disetujui lewat pemindai di dalam Chatara, tidak bisa dengan mengetuk tautan di pesan atau situs lain.
+- **Persetujuan batal kalau HP yang menyetujui dikeluarkan** sebelum layarnya sempat masuk. Tanpa ini, HP yang dicuri masih bisa membuka jalan masuk baru.
+- **Kode berlaku 3 menit dan sekali pakai**, disimpan di Redis. Setelah itu pengguna menekan tombol untuk kode baru, supaya halaman yang ditinggalkan tidak terus bertanya ke server.
+- **Web bertanya ke server setiap 2 detik**, tidak lewat Socket.IO, karena Socket.IO hanya menerima yang sudah masuk.
+- **Pemindainya `CameraView` dari `expo-camera`**, yang membaca QR di HP tanpa layanan Google Play. Izin mikrofon bawaannya dimatikan lewat `recordAudioAndroid: false`.
+
 ## 30 Desember 2026: Versi web yang bisa dipasang, dan notifikasinya
 
 - **Penerima yang menentukan perlu tidaknya notifikasi.** Setiap pesan yang sampai lewat Socket.IO dibalas dengan `visible`. Kalau tidak ada tab yang terlihat, atau tidak ada jawaban dalam 5 detik, server mengirim notifikasi. Hanya melihat apakah perangkat tersambung tidak cukup, karena tab di latar belakang tetap tersambung.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createApi, messageOf, type TokenStorage } from "../src/api.ts";
+import { createApi, isOffline, messageOf, type TokenStorage } from "../src/api.ts";
 
 const OFFLINE = "Tidak bisa terhubung ke server. Cek internetmu, lalu coba lagi.";
 const USER = {
@@ -331,5 +331,80 @@ describe("notifikasi", () => {
       ["DELETE", "/push", undefined],
     ]);
     expect(sent.every((request) => request.token === server.state.token)).toBe(true);
+  });
+});
+
+describe("masuk lewat QR", () => {
+  const link = { code: "c".repeat(22), secret: "s".repeat(43), expiresIn: 180 };
+  const claimed = (refreshToken?: string) =>
+    json({ accessToken: "akses-qr", refreshToken, user: USER, deviceId: crypto.randomUUID() });
+
+  test("createLink mengirim perangkat ini", async () => {
+    const { api, server } = setup();
+    server.state.override = () => json(link);
+    await expect(api.createLink()).resolves.toEqual(link);
+    expect(server.last("/auth/link")).toMatchObject({
+      method: "POST",
+      body: { device: { platform: "web", name: "Uji" } },
+    });
+  });
+
+  test("claimLink null selama belum disetujui, token tidak berubah", async () => {
+    const tokens = memoryTokens();
+    const { api, server } = setup(tokens);
+    server.state.override = () => new Response(null, { status: 204 });
+    await expect(api.claimLink(link)).resolves.toBeNull();
+    expect(server.last("/auth/link/claim")).toMatchObject({
+      method: "POST",
+      body: { code: link.code, secret: link.secret },
+    });
+    expect(tokens.saved.token).toBeNull();
+  });
+
+  test.each([
+    ["mobile", "refresh-qr"],
+    ["web", undefined],
+  ])("claimLink di %s memakai token hasilnya", async (kind, refreshToken) => {
+    const tokens = kind === "mobile" ? memoryTokens() : undefined;
+    const { api, server } = setup(tokens);
+    server.state.token = "akses-qr";
+    server.state.override = ({ path }) =>
+      path === "/auth/link/claim" ? claimed(refreshToken) : undefined;
+
+    await expect(api.claimLink(link)).resolves.toEqual(USER);
+    expect(tokens?.saved.token).toBe(refreshToken);
+    await api.listDevices();
+    expect(server.last("/devices")?.token).toBe("akses-qr");
+    expect(server.count("/auth/refresh")).toBe(0);
+  });
+
+  test("findLink dan approveLink memanggil alamat yang benar dengan token", async () => {
+    const { api, server } = setup();
+    await login(api);
+    const device = { platform: "web", name: "Chrome" };
+    server.state.override = ({ method }) =>
+      method === "GET" ? json(device) : new Response(null, { status: 204 });
+
+    await expect(api.findLink(link.code)).resolves.toEqual(device);
+    await api.approveLink(link.code);
+    const sent = server.state.requests.slice(1);
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["GET", `/link/${link.code}`, undefined],
+      ["POST", `/link/${link.code}`, undefined],
+    ]);
+    expect(sent.every((request) => request.token === server.state.token)).toBe(true);
+  });
+
+  test("isOffline benar untuk gagal jaringan, salah untuk 404", async () => {
+    const { api, server } = setup();
+    const errorOf = () => api.claimLink(link).catch((error: unknown) => error);
+    server.state.offline = true;
+    expect(isOffline(await errorOf())).toBe(true);
+    server.state.offline = false;
+    server.state.override = () => json({ error: "not_found", message: "Hangus." }, 404);
+    const gone = await errorOf();
+    expect(isOffline(gone)).toBe(false);
+    expect(messageOf(gone)).toBe("Hangus.");
+    expect(isOffline(new Error("boom"))).toBe(false);
   });
 });

@@ -3,32 +3,28 @@ import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
 import { devices, users } from "../db/schema.ts";
 import { userColumns } from "../users.ts";
-import { hashRefreshToken, nextRefreshToken, type Session } from "./tokens.ts";
+import { hashToken, nextRefreshToken, type Session } from "./tokens.ts";
 
 /** Perangkat yang tidak dipakai selama ini harus login ulang. */
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-type NewDevice = Omit<typeof devices.$inferInsert, "userId">;
+/** Akun dengan nomor ini. Dibuat dulu kalau belum ada. */
+export async function findOrCreateUser(db: Database, phone: string): Promise<User> {
+  const [user] = await db
+    .insert(users)
+    .values({ phone })
+    // Mengisi nilai yang sama, supaya baris yang sudah ada ikut dikembalikan.
+    .onConflictDoUpdate({ target: users.phone, set: { phone: sql`excluded.phone` } })
+    .returning(userColumns);
+  if (!user) throw new Error("Pengguna gagal disimpan");
+  return user;
+}
 
-/** Masuk ke akun dengan nomor ini, atau membuatnya kalau belum ada, lalu mencatat perangkatnya. */
-export function createSession(db: Database, phone: string, device: NewDevice) {
-  return db.transaction(async (tx): Promise<{ user: User; deviceId: string }> => {
-    const [user] = await tx
-      .insert(users)
-      .values({ phone })
-      // Mengisi nilai yang sama, supaya baris yang sudah ada ikut dikembalikan.
-      .onConflictDoUpdate({ target: users.phone, set: { phone: sql`excluded.phone` } })
-      .returning(userColumns);
-    if (!user) throw new Error("Pengguna gagal disimpan");
-
-    const [saved] = await tx
-      .insert(devices)
-      .values({ ...device, userId: user.id })
-      .returning({ id: devices.id });
-    if (!saved) throw new Error("Perangkat gagal disimpan");
-
-    return { user, deviceId: saved.id };
-  });
+/** Mencatat perangkat yang baru masuk, lalu mengembalikan ID-nya. */
+export async function addDevice(db: Database, device: typeof devices.$inferInsert) {
+  const [saved] = await db.insert(devices).values(device).returning({ id: devices.id });
+  if (!saved) throw new Error("Perangkat gagal disimpan");
+  return saved.id;
 }
 
 /** Belum dikeluarkan, dan belum terlalu lama tidak dipakai. */
@@ -42,8 +38,8 @@ export const isUsable = () =>
 const ownsToken = (secret: string, token: string) =>
   and(
     inArray(devices.refreshTokenHash, [
-      hashRefreshToken(token),
-      hashRefreshToken(nextRefreshToken(secret, token)),
+      hashToken(token),
+      hashToken(nextRefreshToken(secret, token)),
     ]),
     isNull(devices.revokedAt),
   );
@@ -60,7 +56,7 @@ export async function refreshSession(
   const refreshToken = nextRefreshToken(secret, token);
   const [session] = await db
     .update(devices)
-    .set({ refreshTokenHash: hashRefreshToken(refreshToken), lastSeenAt: sql`now()` })
+    .set({ refreshTokenHash: hashToken(refreshToken), lastSeenAt: sql`now()` })
     .where(and(ownsToken(secret, token), isUsable()))
     .returning({ userId: devices.userId, deviceId: devices.id });
   return session && { ...session, refreshToken };

@@ -1,6 +1,7 @@
 import type { Health, ServiceStatus } from "@chatara/shared";
 import Fastify, { type FastifyServerOptions } from "fastify";
 import packageJson from "../package.json" with { type: "json" };
+import { linkRoutes } from "./auth/linkRoutes.ts";
 import { type AuthOptions, authRoutes } from "./auth/routes.ts";
 import { chatRoutes } from "./chat/routes.ts";
 import { deviceRoutes } from "./devices.ts";
@@ -58,6 +59,7 @@ export function buildApp({ checks, auth, push, logger = false }: AppOptions) {
     const notify = push && createNotifier({ db: auth.db, send: push.send, log: app.log });
     const options = { ...auth, realtime: createRealtime(app, { ...auth, notify }) };
     app.register(authRoutes, { ...options, prefix: "/v1/auth" });
+    app.register(linkRoutes, { ...options, prefix: "/v1/link" });
     app.register(meRoutes, { ...options, prefix: "/v1/me" });
     app.register(deviceRoutes, { ...options, prefix: "/v1/devices" });
     app.register(chatRoutes, { ...options, prefix: "/v1" });

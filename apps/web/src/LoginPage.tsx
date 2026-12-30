@@ -3,6 +3,7 @@ import { formatPhone, normalizePhone, type User } from "@chatara/shared";
 import { type SubmitEvent, useState } from "react";
 import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
+import { QrLogin } from "./QrLogin.tsx";
 
 const PHONE_QUESTION = "Nomor HP kamu berapa?";
 const CODE_LENGTH = 6;
@@ -21,13 +22,14 @@ async function sendCode(phone: string): Promise<Sent> {
 export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
   const [phoneInput, setPhoneInput] = useState("");
   const [sent, setSent] = useState<Sent>();
-  const [step, setStep] = useState<"phone" | "code">("phone");
+  const [step, setStep] = useState<"phone" | "code" | "qr">("phone");
 
   function handleSent(next: Sent) {
     setSent(next);
     setStep("code");
   }
 
+  if (step === "qr") return <QrLogin onLogin={onLogin} onBack={() => setStep("phone")} />;
   return (
     <>
       <h1>Masuk atau daftar</h1>
@@ -39,7 +41,13 @@ export function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
           onLogin={onLogin}
         />
       ) : (
-        <PhoneStep value={phoneInput} onChange={setPhoneInput} sent={sent} onSent={handleSent} />
+        <PhoneStep
+          value={phoneInput}
+          onChange={setPhoneInput}
+          sent={sent}
+          onSent={handleSent}
+          onUseQr={() => setStep("qr")}
+        />
       )}
     </>
   );
@@ -50,9 +58,10 @@ interface PhoneStepProps {
   onChange: (value: string) => void;
   sent: Sent | undefined;
   onSent: (sent: Sent) => void;
+  onUseQr: () => void;
 }
 
-function PhoneStep({ value, onChange, sent, onSent }: PhoneStepProps) {
+function PhoneStep({ value, onChange, sent, onSent, onUseQr }: PhoneStepProps) {
   const { busy, error, setError, submit } = useSubmit();
 
   function handleSubmit(event: SubmitEvent) {
@@ -86,6 +95,9 @@ function PhoneStep({ value, onChange, sent, onSent }: PhoneStepProps) {
       />
       <button type="submit" className="button" disabled={busy}>
         {busy ? "Mengirim kode" : "Minta kode"}
+      </button>
+      <button type="button" className="button button-quiet" onClick={onUseQr} disabled={busy}>
+        Masuk lewat HP dengan kode QR
       </button>
     </form>
   );
