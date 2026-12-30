@@ -1,0 +1,93 @@
+import type { Conversation } from "@chatara/shared";
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import type { Database } from "../db/client.ts";
+import { conversationMembers, conversations, users } from "../db/schema.ts";
+import { ApiError } from "../errors.ts";
+import { userColumns } from "../users.ts";
+
+/** Dijawab sama, baik percakapannya tidak ada maupun pengirimnya bukan anggota. */
+export const conversationNotFound = () =>
+  new ApiError(404, "not_found", "Percakapan tidak ditemukan.");
+
+export const isMember = (userId: string) =>
+  and(eq(conversationMembers.userId, userId), isNull(conversationMembers.leftSeq));
+
+/** Percakapan milik pengguna ini. Yang belum ada pesannya hanya ikut kalau diminta lewat `id`. */
+export async function findConversations(
+  db: Database,
+  userId: string,
+  id?: string,
+): Promise<Conversation[]> {
+  const found = await db
+    .select({
+      id: conversations.id,
+      type: conversations.type,
+      title: conversations.title,
+      avatarKey: conversations.avatarKey,
+      lastSeq: conversations.lastSeq,
+    })
+    .from(conversations)
+    .innerJoin(conversationMembers, eq(conversationMembers.conversationId, conversations.id))
+    .where(and(isMember(userId), id ? eq(conversations.id, id) : gt(conversations.lastSeq, 0)));
+  if (found.length === 0) return [];
+
+  const members = await db
+    .select({ conversationId: conversationMembers.conversationId, user: userColumns })
+    .from(conversationMembers)
+    .innerJoin(users, eq(users.id, conversationMembers.userId))
+    .where(
+      and(
+        inArray(
+          conversationMembers.conversationId,
+          found.map((conversation) => conversation.id),
+        ),
+        isNull(conversationMembers.leftSeq),
+      ),
+    );
+  const byConversation = Map.groupBy(members, (member) => member.conversationId);
+
+  return found.map((conversation) => ({
+    ...conversation,
+    members: byConversation.get(conversation.id)?.map((member) => member.user) ?? [],
+  }));
+}
+
+/** Membuka chat 1-on-1, atau membuatnya kalau belum ada. */
+export async function openDirect(
+  db: Database,
+  userId: string,
+  otherId: string,
+): Promise<Conversation> {
+  if (userId === otherId) {
+    throw new ApiError(400, "invalid_request", "Tidak bisa chat dengan diri sendiri.");
+  }
+
+  const id = await db.transaction(async (tx) => {
+    const [other] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, otherId), isNull(users.deletedAt)));
+    if (!other) throw new ApiError(404, "not_found", "Pengguna tidak ditemukan.");
+
+    const [conversation] = await tx
+      .insert(conversations)
+      .values({ type: "direct", directKey: [userId, otherId].sort().join(":") })
+      // Mengisi nilai yang sama, supaya baris yang sudah ada ikut dikembalikan.
+      .onConflictDoUpdate({
+        target: conversations.directKey,
+        set: { directKey: sql`excluded.direct_key` },
+      })
+      .returning({ id: conversations.id });
+    if (!conversation) throw new Error("Percakapan gagal disimpan");
+
+    await tx
+      .insert(conversationMembers)
+      .values([userId, otherId].map((id) => ({ conversationId: conversation.id, userId: id })))
+      .onConflictDoNothing();
+    return conversation.id;
+  });
+
+  const [conversation] = await findConversations(db, userId, id);
+  if (!conversation) throw conversationNotFound();
+  return conversation;
+}

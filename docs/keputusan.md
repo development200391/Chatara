@@ -2,6 +2,14 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Pengiriman pesan
+
+- **Nomor urut `seq` dibuat dengan mengunci baris percakapan.** Dua pesan yang datang bersamaan menunggu giliran, jadi nomornya tidak pernah kembar atau terlewat. Aplikasi bisa tahu ada pesan yang hilang hanya dari nomor yang melompat.
+- **Pengiriman ulang disiarkan lagi.** Kalau server mati tepat setelah menyimpan pesan, siaran pertamanya tidak pernah terjadi. Aplikasi mengabaikan pesan dengan ID yang sudah dimilikinya.
+- **Sambungan Socket.IO diputus begitu perangkat dikeluarkan**, dan perangkatnya dicek lagi di setiap pengiriman pesan.
+- **Pencarian nomor HP dibatasi 60 kali per jam per akun**, supaya tidak ada yang mendata semua nomor pemakai Chatara.
+- **Chat yang belum ada pesannya tidak muncul di daftar lawan bicara.**
+
 ## 30 Desember 2026: Token refresh tahan sinyal putus
 
 - **Token pengganti dihitung dari token lama, bukan diacak.** Kalau jawaban server hilang di jalan, aplikasi mengirim ulang token lama dan mendapat pengganti yang sama. Dengan token acak, pengguna terpaksa login ulang dan server membayar SMS lagi. Cara ini juga membuat beberapa tab browser bisa memperpanjang login bersamaan.

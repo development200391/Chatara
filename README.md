@@ -169,7 +169,7 @@ Bagian tersulit dari aplikasi chat adalah sinkronisasi. Aturan ini mencegah pesa
 ```text
 Chatara/
 ├── apps/
-│   ├── server/          REST API, nanti juga Socket.IO dan notifikasi
+│   ├── server/          REST API dan Socket.IO, nanti juga notifikasi
 │   ├── web/             Aplikasi web (React + Vite)
 │   ├── mobile/          Aplikasi Android (Expo), dibuat di Tahap 2
 │   └── desktop/         Pembungkus Electron untuk versi web, dibuat di Tahap 4
@@ -266,7 +266,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | DELETE | `/v1/devices/:id` | Keluarkan perangkat lain |
 | POST | `/v1/users/lookup` | Cari pengguna lewat nomor HP |
 | GET, POST | `/v1/conversations` | Daftar dan buat percakapan |
-| GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu |
+| GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
 | POST, DELETE | `/v1/conversations/:id/members` | Tambah dan keluarkan anggota grup |
 | POST | `/v1/uploads` | Minta alamat unggah file sementara |
 
@@ -419,10 +419,10 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Daftar perangkat dan tombol keluarkan perangkat
 
 **Chat**
-- [ ] Tabel `conversations`, `conversation_members`, `messages`
+- [x] Tabel `conversations`, `conversation_members`, `messages`
 - [ ] Cari pengguna lewat nomor HP dan mulai chat
-- [ ] `message:send` dan `message:new` lewat Socket.IO
-- [ ] Nomor urut `seq` dibuat dalam satu transaksi database
+- [x] `message:send` dan `message:new` lewat Socket.IO
+- [x] Nomor urut `seq` dibuat dalam satu transaksi database
 - [ ] `packages/client-core`: antrean kirim, kirim ulang, dan sinkron
 - [ ] Simpan riwayat di IndexedDB
 - [ ] Daftar chat, layar chat, dan muat pesan lama saat digulir ke atas

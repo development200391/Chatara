@@ -2,9 +2,11 @@ import type { Health, ServiceStatus } from "@chatara/shared";
 import Fastify, { type FastifyServerOptions } from "fastify";
 import packageJson from "../package.json" with { type: "json" };
 import { type AuthOptions, authRoutes } from "./auth/routes.ts";
+import { chatRoutes } from "./chat/routes.ts";
 import { deviceRoutes } from "./devices.ts";
 import { handleError } from "./errors.ts";
 import { meRoutes } from "./me.ts";
+import { createRealtime } from "./realtime.ts";
 
 export interface HealthChecks {
   database: () => Promise<unknown>;
@@ -48,9 +50,11 @@ export function buildApp({ checks, auth, logger = false }: AppOptions) {
   });
 
   if (auth) {
-    app.register(authRoutes, { ...auth, prefix: "/v1/auth" });
-    app.register(meRoutes, { ...auth, prefix: "/v1/me" });
-    app.register(deviceRoutes, { ...auth, prefix: "/v1/devices" });
+    const options = { ...auth, realtime: createRealtime(app, auth) };
+    app.register(authRoutes, { ...options, prefix: "/v1/auth" });
+    app.register(meRoutes, { ...options, prefix: "/v1/me" });
+    app.register(deviceRoutes, { ...options, prefix: "/v1/devices" });
+    app.register(chatRoutes, { ...options, prefix: "/v1" });
   }
 
   return app;

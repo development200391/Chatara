@@ -1,4 +1,5 @@
 import type { Redis } from "ioredis";
+import { ApiError } from "./errors.ts";
 
 // Satu skrip, supaya hitungan tidak pernah tersimpan tanpa batas waktu.
 const HIT = `
@@ -15,6 +16,21 @@ export interface RateLimit {
 }
 
 /** Mencatat satu percobaan. Hasilnya 0 kalau masih boleh, atau sisa detik sampai boleh lagi. */
-export async function hit(redis: Redis, { key, max, windowSeconds }: RateLimit): Promise<number> {
+async function hit(redis: Redis, { key, max, windowSeconds }: RateLimit): Promise<number> {
   return (await redis.eval(HIT, 1, key, max, windowSeconds)) as number;
+}
+
+/** `action` mengisi pesan "Terlalu sering ...". */
+export async function enforceLimits(redis: Redis, action: string, limits: RateLimit[]) {
+  for (const limit of limits) {
+    const retryAfter = await hit(redis, limit);
+    if (retryAfter > 0) {
+      throw new ApiError(
+        429,
+        "rate_limited",
+        `Terlalu sering ${action}. Coba lagi dalam ${retryAfter} detik.`,
+        retryAfter,
+      );
+    }
+  }
 }

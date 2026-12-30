@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { platformSchema } from "./device.ts";
 import { phoneSchema } from "./phone.ts";
+import { withoutNull } from "./text.ts";
+import { userSchema } from "./user.ts";
 
 export const requestOtpSchema = z.object({
   phone: phoneSchema,
@@ -18,30 +20,9 @@ export const verifyOtpSchema = z.object({
   code: z.string().regex(/^\d{6}$/),
   device: z.object({
     platform: platformSchema,
-    name: z.string().trim().min(1).max(60),
+    name: withoutNull(z.string().trim().min(1).max(60)),
   }),
 });
-
-export const userSchema = z.object({
-  id: z.uuid(),
-  phone: phoneSchema,
-  /** `null` berarti profil belum diisi. */
-  name: z.string().nullable(),
-  about: z.string().nullable(),
-  avatarKey: z.string().nullable(),
-});
-
-export const NAME_MAX = 50;
-export const ABOUT_MAX = 140;
-
-/** Hanya kolom yang dikirim yang diubah. */
-export const updateProfileSchema = z
-  .object({
-    name: z.string().trim().min(1).max(NAME_MAX),
-    about: z.string().trim().min(1).max(ABOUT_MAX).nullable(),
-  })
-  .partial()
-  .refine((profile) => Object.keys(profile).length > 0);
 
 /** Web tidak mengirim ini, karena tokennya ada di cookie httpOnly. */
 export const refreshSchema = z.object({
@@ -60,7 +41,5 @@ export const loginResultSchema = tokensSchema.extend({
 });
 
 export type OtpSent = z.infer<typeof otpSentSchema>;
-export type User = z.infer<typeof userSchema>;
-export type UpdateProfile = z.infer<typeof updateProfileSchema>;
 export type Tokens = z.infer<typeof tokensSchema>;
 export type LoginResult = z.infer<typeof loginResultSchema>;

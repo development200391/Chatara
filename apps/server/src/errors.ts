@@ -1,6 +1,6 @@
-import type { ErrorBody, ErrorCode } from "@chatara/shared";
-import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
-import type { z } from "zod";
+import { type ErrorBody, type ErrorCode, idSchema } from "@chatara/shared";
+import type { FastifyBaseLogger, FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 
 /** Kegagalan yang memang ingin diberitahukan ke pengguna. */
 export class ApiError extends Error {
@@ -29,26 +29,35 @@ export function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.ou
   );
 }
 
-export function handleError(
-  error: FastifyError | ApiError,
-  request: FastifyRequest,
-  reply: FastifyReply,
-) {
+export const idParamsSchema = z.object({ id: idSchema });
+
+interface Failure {
+  status: number;
+  body: ErrorBody;
+}
+
+/** Bentuk jawaban gagal untuk REST dan Socket.IO. Kesalahan yang tidak terduga dicatat di log. */
+export function toFailure(error: unknown, log: FastifyBaseLogger): Failure {
   if (error instanceof ApiError) {
     const { status, code, message, retryAfter } = error;
-    if (retryAfter !== undefined) reply.header("retry-after", retryAfter);
-    return reply.code(status).send({ error: code, message, retryAfter } satisfies ErrorBody);
+    return { status, body: { error: code, message, ...(retryAfter && { retryAfter }) } };
   }
 
   // Penolakan dari Fastify sendiri, contohnya JSON yang rusak.
-  if (error.statusCode && error.statusCode < 500) {
-    return reply
-      .code(error.statusCode)
-      .send({ error: "invalid_request", message: error.message } satisfies ErrorBody);
+  const { statusCode, message } = error as Partial<FastifyError>;
+  if (statusCode && statusCode < 500) {
+    return {
+      status: statusCode,
+      body: { error: "invalid_request", message: message ?? "Permintaan tidak valid." },
+    };
   }
 
-  request.log.error(error);
-  return reply
-    .code(500)
-    .send({ error: "internal", message: "Terjadi kesalahan di server." } satisfies ErrorBody);
+  log.error(error);
+  return { status: 500, body: { error: "internal", message: "Terjadi kesalahan di server." } };
+}
+
+export function handleError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
+  const { status, body } = toFailure(error, request.log);
+  if (body.retryAfter) reply.header("retry-after", body.retryAfter);
+  return reply.code(status).send(body);
 }

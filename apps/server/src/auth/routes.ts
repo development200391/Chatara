@@ -11,7 +11,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import type { Database } from "../db/client.ts";
 import { ApiError, parseInput } from "../errors.ts";
-import { hit, type RateLimit } from "../rateLimit.ts";
+import { enforceLimits, type RateLimit } from "../rateLimit.ts";
+import type { Realtime } from "../realtime.ts";
 import { unauthorized } from "./guard.ts";
 import { issueOtp, OTP_TTL_SECONDS, verifyOtp } from "./otp.ts";
 import { createSession, refreshSession, revokeSession, SESSION_TTL_SECONDS } from "./sessions.ts";
@@ -59,25 +60,14 @@ function readRefreshToken(request: FastifyRequest) {
 
 export async function authRoutes(
   app: FastifyInstance,
-  { db, redis, jwtSecret, sendOtp }: AuthOptions,
+  { db, redis, jwtSecret, sendOtp, realtime }: AuthOptions & { realtime: Realtime },
 ) {
   await app.register(cookie);
 
   app.post("/otp", async (request): Promise<OtpSent> => {
     const { phone } = parseInput(requestOtpSchema, request.body);
 
-    for (const limit of otpLimits(request.ip, phone)) {
-      const retryAfter = await hit(redis, limit);
-      if (retryAfter > 0) {
-        throw new ApiError(
-          429,
-          "rate_limited",
-          `Terlalu sering meminta kode. Coba lagi dalam ${retryAfter} detik.`,
-          retryAfter,
-        );
-      }
-    }
-
+    await enforceLimits(redis, "meminta kode", otpLimits(request.ip, phone));
     await sendOtp(phone, await issueOtp(redis, jwtSecret, phone));
     return { expiresIn: OTP_TTL_SECONDS, resendIn: RESEND_SECONDS };
   });
@@ -120,7 +110,8 @@ export async function authRoutes(
   // Token yang sudah tidak berlaku tetap dijawab berhasil, karena hasilnya sama: sudah keluar.
   app.post("/logout", async (request, reply) => {
     const { token } = readRefreshToken(request);
-    if (token) await revokeSession(db, jwtSecret, token);
+    const deviceId = token && (await revokeSession(db, jwtSecret, token));
+    if (deviceId) realtime.disconnectDevice(deviceId);
     return reply.clearCookie(REFRESH_COOKIE, REFRESH_COOKIE_OPTIONS).code(204).send();
   });
 }

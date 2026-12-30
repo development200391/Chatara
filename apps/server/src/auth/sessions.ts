@@ -66,8 +66,18 @@ export async function refreshSession(
   return session && { ...session, refreshToken };
 }
 
-export async function revokeSession(db: Database, secret: string, token: string) {
-  await db.update(devices).set({ revokedAt: sql`now()` }).where(ownsToken(secret, token));
+/** Mengembalikan ID perangkat yang dikeluarkan, atau `undefined` kalau tokennya tidak berlaku. */
+export async function revokeSession(
+  db: Database,
+  secret: string,
+  token: string,
+): Promise<string | undefined> {
+  const [revoked] = await db
+    .update(devices)
+    .set({ revokedAt: sql`now()` })
+    .where(ownsToken(secret, token))
+    .returning({ id: devices.id });
+  return revoked?.id;
 }
 
 export async function isActive(db: Database, { userId, deviceId }: Session): Promise<boolean> {

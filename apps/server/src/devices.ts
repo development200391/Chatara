@@ -1,15 +1,16 @@
 import type { Device } from "@chatara/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { z } from "zod";
 import { type PrivateOptions, requireLogin } from "./auth/guard.ts";
 import { isUsable } from "./auth/sessions.ts";
 import { devices } from "./db/schema.ts";
-import { ApiError, parseInput } from "./errors.ts";
+import { ApiError, idParamsSchema, parseInput } from "./errors.ts";
+import type { Realtime } from "./realtime.ts";
 
-const paramsSchema = z.object({ id: z.uuid() });
-
-export async function deviceRoutes(app: FastifyInstance, { db, jwtSecret }: PrivateOptions) {
+export async function deviceRoutes(
+  app: FastifyInstance,
+  { db, jwtSecret, realtime }: PrivateOptions & { realtime: Realtime },
+) {
   requireLogin(app, db, jwtSecret);
 
   app.get("/", async (request): Promise<Device[]> => {
@@ -34,13 +35,14 @@ export async function deviceRoutes(app: FastifyInstance, { db, jwtSecret }: Priv
 
   // Perangkat yang sudah dikeluarkan tetap dijawab berhasil, supaya aman kalau dikirim dua kali.
   app.delete("/:id", async (request, reply) => {
-    const { id } = parseInput(paramsSchema, request.params);
+    const { id } = parseInput(idParamsSchema, request.params);
     const revoked = await db
       .update(devices)
       .set({ revokedAt: sql`coalesce(${devices.revokedAt}, now())` })
       .where(and(eq(devices.id, id), eq(devices.userId, request.session.userId)))
       .returning({ id: devices.id });
     if (revoked.length === 0) throw new ApiError(404, "not_found", "Perangkat tidak ditemukan.");
+    realtime.disconnectDevice(id);
     return reply.code(204).send();
   });
 }

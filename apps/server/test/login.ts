@@ -1,11 +1,11 @@
 // Persiapan bersama untuk tes yang butuh login, memakai database dan Redis lokal.
-import { randomInt } from "node:crypto";
-import { errorSchema, loginResultSchema } from "@chatara/shared";
+import { randomBytes, randomInt } from "node:crypto";
+import { conversationSchema, errorSchema, loginResultSchema } from "@chatara/shared";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect } from "vitest";
 import { buildApp } from "../src/app.ts";
 import { createDatabase } from "../src/db/client.ts";
-import { devices, users } from "../src/db/schema.ts";
+import { conversationMembers, conversations, devices, messages, users } from "../src/db/schema.ts";
 import { createRedis } from "../src/redis.ts";
 
 const { DATABASE_URL, REDIS_URL } = process.env;
@@ -41,6 +41,18 @@ export function useLogin() {
 
   afterAll(async () => {
     if (phones.length) {
+      const own = await database.db
+        .select({ id: users.id })
+        .from(users)
+        .where(inArray(users.phone, phones));
+      const ids = own.map((user) => user.id);
+      // Pesan dan anggota ikut terhapus lewat cascade percakapan.
+      const joined = database.db
+        .select({ id: conversationMembers.conversationId })
+        .from(conversationMembers)
+        .where(inArray(conversationMembers.userId, ids));
+      await database.db.delete(conversations).where(inArray(conversations.id, joined));
+      if (ids.length) await redis.del(...ids.map((id) => `lookup:${id}`));
       await database.db.delete(users).where(inArray(users.phone, phones));
       const keys = phones.flatMap((p) => [`otp:code:${p}`, `otp:resend:${p}`, `otp:phone:${p}`]);
       await redis.del(...keys, ...ips.map((ip) => `otp:ip:${ip}`));
@@ -109,3 +121,36 @@ export const ageDevice = (id: string, days: number) =>
     .update(devices)
     .set({ lastSeenAt: sql`now() - make_interval(days => ${days})` })
     .where(eq(devices.id, id));
+
+export const call = (
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  url: string,
+  accessToken?: string,
+  payload?: object,
+) =>
+  app.inject({
+    method,
+    url,
+    remoteAddress: newIp(),
+    headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {},
+    ...(payload === undefined ? {} : { payload }),
+  });
+export const openChat = async (accessToken: string, userId: string) => {
+  const response = await call("POST", "/v1/conversations", accessToken, { type: "direct", userId });
+  expect(response.statusCode).toBe(200);
+  return conversationSchema.parse(response.json());
+};
+export const uuidv7 = () => {
+  const bytes = randomBytes(16);
+  bytes.writeUIntBE(Date.now(), 0, 6);
+  bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x70, 6);
+  bytes.writeUInt8((bytes.readUInt8(8) & 0x3f) | 0x80, 8);
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+export const messagesIn = (conversationId: string) =>
+  database.db.select().from(messages).where(eq(messages.conversationId, conversationId));
+export const lastSeqOf = async (id: string) => {
+  const [row] = await database.db.select().from(conversations).where(eq(conversations.id, id));
+  return row?.lastSeq;
+};

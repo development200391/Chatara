@@ -2,7 +2,17 @@
 // Setelah mengubah file ini, jalankan: pnpm db:generate, lalu pnpm db:migrate
 import type { Platform } from "@chatara/shared";
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().default(sql`uuidv7()`),
@@ -29,4 +39,60 @@ export const devices = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (table) => [index("devices_user_id_idx").on(table.userId)],
+);
+
+export const conversations = pgTable("conversations", {
+  id: uuid("id").primaryKey().default(sql`uuidv7()`),
+  type: text("type").$type<"direct" | "group">().notNull(),
+  title: text("title"),
+  avatarKey: text("avatar_key"),
+  /** Dua ID pengguna yang diurutkan, supaya satu pasangan hanya punya satu chat. */
+  directKey: text("direct_key").unique(),
+  lastSeq: integer("last_seq").notNull().default(0),
+});
+
+export const conversationMembers = pgTable(
+  "conversation_members",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").$type<"member" | "admin">().notNull().default("member"),
+    joinedSeq: integer("joined_seq").notNull().default(0),
+    /** Terisi kalau sudah keluar dari percakapan. */
+    leftSeq: integer("left_seq"),
+    lastDeliveredSeq: integer("last_delivered_seq").notNull().default(0),
+    lastReadSeq: integer("last_read_seq").notNull().default(0),
+    mutedUntil: timestamp("muted_until", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.userId] }),
+    index("conversation_members_user_id_idx").on(table.userId),
+  ],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    senderId: uuid("sender_id")
+      .notNull()
+      .references(() => users.id),
+    senderDeviceId: uuid("sender_device_id")
+      .notNull()
+      .references(() => devices.id),
+    kind: text("kind").notNull(),
+    targetId: uuid("target_id"),
+    enc: smallint("enc").notNull(),
+    payload: text("payload").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique("messages_conversation_id_seq_unique").on(table.conversationId, table.seq)],
 );
