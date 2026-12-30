@@ -21,11 +21,12 @@ const hasKeyboard = !window.matchMedia("(pointer: coarse)").matches;
 
 interface ComposerProps {
   title: string;
+  onTyping: () => void;
   /** `text` boleh kosong kalau ada filenya. */
   onSend: (text: string, files: Prepared[]) => Promise<void>;
 }
 
-export function Composer({ title, onSend }: ComposerProps) {
+export function Composer({ title, onTyping, onSend }: ComposerProps) {
   const [text, setText] = useState("");
   const [isChoosing, setIsChoosing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -154,7 +155,10 @@ export function Composer({ title, onSend }: ComposerProps) {
         rows={Math.min(6, text.split("\n").length)}
         maxLength={TEXT_MAX}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={({ target }) => {
+          setText(target.value);
+          if (target.value) onTyping();
+        }}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
       />

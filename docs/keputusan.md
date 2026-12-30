@@ -2,6 +2,16 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Online, terakhir dilihat, dan sedang mengetik
+
+- **Online berarti Chatara sedang terlihat di layar**, di salah satu perangkatnya. Tersambung saja tidak cukup, karena tab di latar belakang tetap tersambung.
+- **Statusnya hanya terlihat oleh orang yang pernah dibalas.** Kalau tidak, siapa saja yang tahu nomor seseorang bisa memulai chat lalu mengintai jam berapa ia bangun dan tidur.
+- **Satu tombol untuk ketiganya, dan berlaku dua arah.** Yang menyembunyikan statusnya juga tidak melihat status orang lain. Aturan ini dijalankan di server, jadi aplikasi yang diubah pun tidak bisa mengakalinya.
+- **Aplikasi hanya melihat status satu orang, yaitu yang chatnya sedang terbuka.** Kalau setiap perubahan disiarkan ke semua teman chat, orang dengan ratusan teman memicu ratusan kabar setiap membuka HP.
+- **Terakhir dilihat disimpan di Redis selama 30 hari**, bukan di PostgreSQL, karena berubah terus dan tidak apa-apa kalau hilang.
+- **Statusnya kosong selama perangkat sendiri terputus.** "Online" dari sepuluh menit lalu lebih menyesatkan daripada tidak ada. Sambungan yang mati tanpa ketahuan baru disadari setelah paling lama 45 detik.
+- **"Sedang mengetik" dikirim paling sering setiap 3 detik dan hilang sendiri setelah 7 detik**, jadi tidak perlu kabar "berhenti mengetik" yang bisa hilang di jalan. Pesan yang datang langsung menghapusnya.
+
 ## 30 Desember 2026: Centang dan pesan belum dibaca
 
 - **Yang dicatat hanya satu nomor per anggota**, bukan status setiap pesan: "sudah sampai hingga 42" dan "sudah dibaca hingga 42". Grup 256 orang dengan ribuan pesan tetap hanya punya 256 baris.

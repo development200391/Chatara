@@ -43,7 +43,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     });
     client.start();
     setChat({ client, store, files });
+    const appState = AppState.addEventListener("change", client.activity.reportVisibility);
     return () => {
+      appState.remove();
       setChat(undefined);
       client.stop();
       store.close();

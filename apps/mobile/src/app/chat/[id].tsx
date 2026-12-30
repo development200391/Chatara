@@ -19,7 +19,7 @@ import {
   unpackFile,
   unpackText,
 } from "@chatara/client-core";
-import { useProgress, useSubmit } from "@chatara/client-core/react";
+import { useActivity, useProgress, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { dismissNotificationAsync } from "expo-notifications";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -82,6 +82,13 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
 
   useEffect(() => stopVoice, []);
 
+  const activity = useActivity({
+    activity: client?.activity,
+    conversation: room?.conversation,
+    ownId: user.id,
+    isShown: focused,
+  });
+
   if (!chat || !client || !room || !messages) return null;
   const { conversation, hasMoreHere } = room;
   if (!conversation) return <MissingChat />;
@@ -94,6 +101,8 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const memberCount = hasLeft
     ? "Bukan anggota lagi"
     : `${currentMembers(conversation).length} anggota`;
+
+  const phone = partner?.name && formatPhone(partner.phone);
 
   const loadOlder = () =>
     older.submit(async () => {
@@ -117,7 +126,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
             <ChatTitle
               title={title}
               photo={photoOf(conversation, user.id)}
-              detail={isGroup ? memberCount : partner?.name && formatPhone(partner.phone)}
+              detail={activity ?? (isGroup ? memberCount : phone)}
               onPress={isGroup ? () => router.push(`/group/${id}`) : undefined}
             />
           ),
@@ -161,6 +170,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         ) : (
           <Composer
             title={title}
+            onTyping={() => client.activity.reportTyping(id)}
             onSend={async (text, prepared) => {
               for (const { attachment, uri } of prepared) {
                 await files.adopt(attachment.id, uri);

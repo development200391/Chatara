@@ -18,7 +18,7 @@ import {
   unpackFile,
   unpackText,
 } from "@chatara/client-core";
-import { useProgress } from "@chatara/client-core/react";
+import { useActivity, useProgress } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -68,6 +68,13 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
     if (isVisible && syncedSeq > 0) client.markRead(id).catch(() => {});
   }, [client, id, isVisible, syncedSeq]);
 
+  const activity = useActivity({
+    activity: client.activity,
+    conversation: room?.conversation,
+    ownId: user.id,
+    isShown: true,
+  });
+
   if (!room) return null;
   const { conversation, messages } = room;
   if (!conversation) return <MissingChat />;
@@ -76,6 +83,11 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
   const hasLeft = roleOf(conversation, user.id) === "left";
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
+  const memberCount = hasLeft
+    ? "Bukan anggota lagi"
+    : `${currentMembers(conversation).length} anggota`;
+  const phone = partner?.name && formatPhone(partner.phone);
+  const detail = activity ?? (isGroup ? memberCount : phone);
   const sentCount = messages.filter((message) => message.status === "sent").length;
 
   return (
@@ -88,14 +100,12 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
         {isGroup ? (
           <a className="summary" href={paths.group(id)}>
             <strong>{title}</strong>
-            <small>
-              {hasLeft ? "Bukan anggota lagi" : `${currentMembers(conversation).length} anggota`}
-            </small>
+            <small>{detail}</small>
           </a>
         ) : (
           <span className="summary">
             <strong>{title}</strong>
-            {partner?.name && <small>{formatPhone(partner.phone)}</small>}
+            {detail && <small>{detail}</small>}
           </span>
         )}
       </header>
@@ -141,6 +151,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
       ) : (
         <Composer
           title={title}
+          onTyping={() => client.activity.reportTyping(id)}
           onSend={async (text, files) => {
             for (const { attachment, blob } of files) {
               await store.files.save(attachment.id, blob);

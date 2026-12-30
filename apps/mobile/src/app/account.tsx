@@ -1,4 +1,5 @@
-import { useSubmit } from "@chatara/client-core/react";
+import { activityHint } from "@chatara/client-core";
+import { useActivitySetting, useSubmit } from "@chatara/client-core/react";
 import { formatPhone } from "@chatara/shared";
 import { useRouter } from "expo-router";
 import { Alert, StyleSheet, View } from "react-native";
@@ -56,8 +57,25 @@ export default function AccountScreen() {
         disabled={busy}
       />
       <PushSetting />
+      <ActivitySetting />
       <Button kind="quiet" title="Keluar" onPress={handleLogout} disabled={busy} />
     </Screen>
+  );
+}
+
+function ActivitySetting() {
+  const { isShown, busy, error, toggle } = useActivitySetting(api);
+  if (isShown === undefined) return null;
+  return (
+    <>
+      <Button
+        kind="quiet"
+        title={isShown ? "Sembunyikan status online" : "Perlihatkan status online"}
+        onPress={toggle}
+        disabled={busy}
+      />
+      <Hint isError={error !== undefined}>{error ?? activityHint(isShown)}</Hint>
+    </>
   );
 }
 

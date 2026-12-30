@@ -1,13 +1,18 @@
 import {
   type ClientEvents,
+  idSchema,
   type Message,
   newMessageSchema,
+  type Presence,
   receiptSchema,
   type ServerEvents,
   type User,
 } from "@chatara/shared";
 import type { FastifyInstance } from "fastify";
+import type { Redis } from "ioredis";
 import { type DefaultEventsMap, Server } from "socket.io";
+import { z } from "zod";
+import { canSeeActivity, findTypingAudience, lastSeenOf, markSeen } from "./activity.ts";
 import { type PrivateOptions, unauthorized } from "./auth/guard.ts";
 import { isActive } from "./auth/sessions.ts";
 import { readAccessToken, type Session } from "./auth/tokens.ts";
@@ -22,9 +27,27 @@ import type { Notify } from "./push/notify.ts";
 
 /** Perangkat yang tidak menjawab selama ini dianggap sudah tidak terhubung. */
 const REPLY_TIMEOUT_MS = 5000;
+/** Aplikasinya mengirim paling sering setiap detik. Yang lebih sering dari ini diabaikan. */
+const TYPING_INTERVAL_MS = 500;
 
 const userRoom = (userId: string) => `user:${userId}`;
 const deviceRoom = (deviceId: string) => `device:${deviceId}`;
+/** Yang sedang melihat status pengguna ini. */
+const watcherRoom = (userId: string) => `watcher:${userId}`;
+
+const unknownPresence = (userId: string): Presence => ({
+  userId,
+  isOnline: false,
+  lastSeenAt: null,
+});
+
+interface SocketData {
+  session: Session;
+  /** Aplikasinya sedang terlihat di layar. */
+  isActive?: boolean;
+  /** Orang yang statusnya sedang dilihat. */
+  watching?: string | null;
+}
 
 export interface Realtime {
   /** Memutus sambungan perangkat yang dikeluarkan. */
@@ -33,16 +56,24 @@ export interface Realtime {
   announceGroup: (update: GroupUpdate) => void;
   /** Memberi tahu perangkat pengguna ini dan teman chatnya bahwa profilnya berubah. */
   announceUser: (user: User) => Promise<void>;
+  /** Dipanggil begitu statusnya disembunyikan. */
+  hideActivity: (userId: string) => Promise<void>;
+}
+
+interface RealtimeOptions extends PrivateOptions {
+  redis: Redis;
+  notify: Notify;
+  storage: FileStorage;
 }
 
 export function createRealtime(
   app: FastifyInstance,
-  { db, jwtSecret, notify, storage }: PrivateOptions & { notify: Notify; storage: FileStorage },
+  { db, redis, jwtSecret, notify, storage }: RealtimeOptions,
 ): Realtime {
-  const io = new Server<ClientEvents, ServerEvents, DefaultEventsMap, { session: Session }>(
-    app.server,
-    { serveClient: false, maxHttpBufferSize: 256 * 1024 },
-  );
+  const io = new Server<ClientEvents, ServerEvents, DefaultEventsMap, SocketData>(app.server, {
+    serveClient: false,
+    maxHttpBufferSize: 256 * 1024,
+  });
 
   // Tanpa ini, Fastify menunggu semua sambungan putus sendiri saat server dimatikan.
   app.addHook("preClose", async () => {
@@ -94,22 +125,84 @@ export function createRealtime(
       }
     });
 
-    // Tanpa balasan. Yang hilang di jalan dikirim lagi saat perangkatnya menyambung lagi.
-    socket.on("receipt:send", async (input) => {
-      try {
+    // Event di bawah ini tidak dibalas. Kabar baca yang hilang di jalan dikirim lagi saat
+    // perangkatnya menyambung lagi, dan yang lain cepat tergantikan.
+    const { userId } = session;
+    const quietly =
+      <Input>(handle: (input: Input) => Promise<void>) =>
+      (input: Input) => {
+        handle(input).catch((error) => toFailure(error, app.log));
+      };
+
+    socket.on(
+      "receipt:send",
+      quietly(async (input) => {
         const receipt = parseInput(receiptSchema, input);
-        const { userId } = session;
         const saved = await saveReceipt(db, userId, receipt);
         if (!saved) return;
         const { seq, senderIds } = saved;
         socket
           .to([userId, ...senderIds].map(userRoom))
           .emit("receipt:new", { ...receipt, seq, userId });
-      } catch (error) {
-        toFailure(error, app.log);
-      }
-    });
+      }),
+    );
+
+    async function setActive(isActive: boolean) {
+      if ((socket.data.isActive ?? false) === isActive) return;
+      socket.data.isActive = isActive;
+      // Juga saat mulai aktif, supaya ada catatannya kalau servernya mati mendadak.
+      await markSeen(redis, userId);
+      io.in(watcherRoom(userId)).emit("presence", await presenceOf(userId));
+    }
+    socket.on(
+      "presence:active",
+      quietly(async (input) => setActive(parseInput(z.boolean(), input))),
+    );
+    socket.on(
+      "disconnect",
+      quietly(() => setActive(false)),
+    );
+
+    socket.on(
+      "presence:watch",
+      quietly(async (input) => {
+        const wanted = parseInput(idSchema.nullable(), input);
+        const { watching } = socket.data;
+        if (watching) socket.leave(watcherRoom(watching));
+        socket.data.watching = wanted;
+        if (!wanted || !(await canSeeActivity(db, userId, wanted))) return;
+        // Selama dicek, bisa saja sudah pindah ke orang lain.
+        if (socket.data.watching !== wanted) return;
+        // Masuk dulu, supaya perubahan selama statusnya diambil tidak terlewat.
+        await socket.join(watcherRoom(wanted));
+        socket.emit("presence", await presenceOf(wanted));
+      }),
+    );
+
+    let lastTyping = 0;
+    socket.on(
+      "typing",
+      quietly(async (input) => {
+        const conversationId = parseInput(idSchema, input);
+        if (Date.now() - lastTyping < TYPING_INTERVAL_MS) return;
+        lastTyping = Date.now();
+        const audience = await findTypingAudience(db, userId, conversationId);
+        // Tanpa tujuan, Socket.IO mengirimnya ke semua orang.
+        if (audience.length === 0) return;
+        io.to(audience.map(userRoom)).emit("typing", { conversationId, userId });
+      }),
+    );
   });
+
+  /** Online berarti Chatara sedang terlihat di salah satu perangkatnya. */
+  async function presenceOf(userId: string): Promise<Presence> {
+    const sockets = await io.in(userRoom(userId)).fetchSockets();
+    return {
+      userId,
+      isOnline: sockets.some(({ data }) => data.isActive),
+      lastSeenAt: await lastSeenOf(redis, userId),
+    };
+  }
 
   /** Ke semua perangkat semua anggota, termasuk perangkat lain milik pengirim. */
   async function publish(message: Message, memberIds: string[], senderSocketId: string) {
@@ -144,6 +237,18 @@ export function createRealtime(
     announceUser: async (user) => {
       const ids = [user.id, ...(await findPartnerIds(db, user.id))];
       io.in(ids.map(userRoom)).emit("user:updated", user);
+    },
+    hideActivity: async (userId) => {
+      const watchers = io.in(watcherRoom(userId));
+      watchers.emit("presence", unknownPresence(userId));
+      watchers.socketsLeave(watcherRoom(userId));
+      // Perangkatnya sendiri juga berhenti melihat status orang lain.
+      for (const socket of await io.in(userRoom(userId)).fetchSockets()) {
+        const { watching } = socket.data;
+        if (!watching) continue;
+        socket.leave(watcherRoom(watching));
+        socket.emit("presence", unknownPresence(watching));
+      }
     },
   };
 }

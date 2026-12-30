@@ -92,7 +92,10 @@ function useChat(userId: string, onProfileChange: (user: User) => void) {
     });
     client.start();
     setChat({ client, store });
+    const { reportVisibility } = client.activity;
+    document.addEventListener("visibilitychange", reportVisibility);
     return () => {
+      document.removeEventListener("visibilitychange", reportVisibility);
       client.stop();
       store.close();
     };

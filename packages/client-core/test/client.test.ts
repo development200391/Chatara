@@ -59,6 +59,9 @@ async function fakeServer(pageSize = 50) {
     answers: [] as { visible: boolean }[],
     /** Semua `receipt:send` yang datang. */
     receipts: [] as Receipt[],
+    /** Semua `presence:active` dan `typing` yang datang. */
+    active: [] as boolean[],
+    typing: [] as string[],
   };
   const answer = (status: { visible: boolean }) => state.answers.push(status);
 
@@ -115,6 +118,8 @@ async function fakeServer(pageSize = 50) {
     state.sockets.add(socket);
     socket.on("disconnect", () => state.sockets.delete(socket));
     socket.on("receipt:send", (receipt) => state.receipts.push(receipt));
+    socket.on("presence:active", (isActive) => state.active.push(isActive));
+    socket.on("typing", (conversationId) => state.typing.push(conversationId));
     socket.on("message:send", (input, reply: (result: SendReply) => void) => {
       state.received.push(input);
       const { reject, stored } = state.behave(input);
@@ -164,6 +169,9 @@ async function fakeServer(pageSize = 50) {
     },
     receipt: (receipt: MemberReceipt) => {
       for (const socket of state.sockets) socket.emit("receipt:new", receipt);
+    },
+    typing: (conversationId: string, userId: string) => {
+      for (const socket of state.sockets) socket.emit("typing", { conversationId, userId });
     },
     updateUser: (user: User) => {
       for (const socket of state.sockets) socket.emit("user:updated", user);
@@ -1314,5 +1322,59 @@ describe("centang", () => {
     me.client.stop();
     await settle();
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("aktivitas", () => {
+  test("presence:active saat tersambung, mengikuti terlihat atau tidak", async () => {
+    const server = await fakeServer();
+    let visible = false;
+    const me = setup(server, () => visible);
+    await me.connect();
+    visible = true;
+    me.client.activity.reportVisibility();
+    await until(() => expect(server.state.active).toEqual([false, true]));
+  });
+
+  test("pesan datang menghapus yang mengetik; terputus dan stop mengosongkan", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 0);
+    const typists = () => me.client.activity.typistsIn(chat.id);
+
+    server.typing(chat.id, OTHER);
+    await until(() => expect(typists()).toEqual([OTHER]));
+    server.emit(server.add(chat.id));
+    await until(() => expect(typists()).toEqual([]));
+
+    server.typing(chat.id, OTHER);
+    await until(() => expect(typists()).toEqual([OTHER]));
+    server.drop();
+    await until(() => expect(typists()).toEqual([]));
+
+    await until(() => expect(me.online.at(-1)).toBe(true));
+    server.typing(chat.id, OTHER);
+    await until(() => expect(typists()).toEqual([OTHER]));
+    me.client.stop();
+    expect(typists()).toEqual([]);
+  });
+
+  test("setelah send, mengetik dikabarkan lagi sesudah 1 detik", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    cleanups.push(() => clock.mockRestore());
+
+    me.client.activity.reportTyping(chat.id);
+    await me.client.send(chat.id, "halo");
+    clock.mockReturnValue(start + 1000);
+    me.client.activity.reportTyping(chat.id);
+    await until(() => expect(server.state.typing).toEqual([chat.id, chat.id]));
   });
 });

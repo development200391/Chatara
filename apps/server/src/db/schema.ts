@@ -4,6 +4,7 @@ import type { Platform } from "@chatara/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  boolean,
   index,
   integer,
   pgTable,
@@ -23,6 +24,8 @@ export const users = pgTable(
     name: text("name"),
     about: text("about"),
     avatarKey: uuid("avatar_key").references((): AnyPgColumn => files.id),
+    /** Status online, terakhir dilihat, dan sedang mengetik boleh dilihat orang lain. */
+    showsActivity: boolean("shows_activity").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },

@@ -109,6 +109,9 @@ export async function findPartnerIds(db: Database, userId: string): Promise<stri
   return partners.map(({ id }) => id);
 }
 
+/** Sama dari sisi mana pun, supaya satu pasangan hanya punya satu chat. */
+export const directKeyOf = (userId: string, otherId: string) => [userId, otherId].sort().join(":");
+
 /** Membuka chat 1-on-1, atau membuatnya kalau belum ada. */
 export async function openDirect(
   db: Database,
@@ -128,7 +131,7 @@ export async function openDirect(
 
     const [conversation] = await tx
       .insert(conversations)
-      .values({ type: "direct", directKey: [userId, otherId].sort().join(":") })
+      .values({ type: "direct", directKey: directKeyOf(userId, otherId) })
       // Mengisi nilai yang sama, supaya baris yang sudah ada ikut dikembalikan.
       .onConflictDoUpdate({
         target: conversations.directKey,

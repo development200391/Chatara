@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type Activity, describePresence, describeTyping } from "./activity.ts";
 import { type Api, messageOf } from "./api.ts";
 import type { Friend } from "./contacts.ts";
 import { nameOf } from "./group.ts";
+import { partnerOf } from "./labels.ts";
 import { parseOtherPhone } from "./people.ts";
+import type { LocalConversation } from "./store.ts";
 import type { Transfers } from "./transfers.ts";
 
 /** Menjalankan satu aksi ke server, lengkap dengan status sibuk dan pesan gagalnya. */
@@ -102,6 +105,57 @@ export function useDownload(transfers: Transfers, { id, size }: { id: string; si
   }, [transfers, id]);
 
   return { progress, failed, download, cancel };
+}
+
+interface ActivityOptions {
+  activity: Activity | undefined;
+  conversation: LocalConversation | undefined;
+  ownId: string;
+  /** Layarnya sedang yang paling depan. */
+  isShown: boolean;
+}
+
+/** Contoh "online" atau "Rani sedang mengetik". `undefined` kalau tidak ada. */
+export function useActivity({ activity, conversation, ownId, isShown }: ActivityOptions) {
+  const partnerId = conversation && partnerOf(conversation, ownId)?.id;
+  useEffect(() => {
+    if (activity && partnerId && isShown) return activity.watch(partnerId);
+  }, [activity, partnerId, isShown]);
+
+  const subscribe = useCallback(
+    (listener: () => void) => activity?.subscribe(listener) ?? (() => {}),
+    [activity],
+  );
+  const presence = useSyncExternalStore(subscribe, () =>
+    partnerId ? activity?.presenceOf(partnerId) : undefined,
+  );
+  const typists = useSyncExternalStore(subscribe, () =>
+    conversation ? activity?.typistsIn(conversation.id) : undefined,
+  );
+  const typing = conversation && typists && describeTyping(conversation, typists);
+  return typing ?? describePresence(presence);
+}
+
+/** Pengaturan siapa yang boleh melihat status online. `undefined` selama belum dimuat. */
+export function useActivitySetting(api: Pick<Api, "getPrivacy" | "updatePrivacy">) {
+  const [isShown, setIsShown] = useState<boolean>();
+  const { busy, error, submit } = useSubmit();
+
+  useEffect(() => {
+    // Kalau gagal dimuat, pengaturannya tidak ditampilkan.
+    api.getPrivacy().then(
+      ({ showsActivity }) => setIsShown(showsActivity),
+      () => {},
+    );
+  }, [api]);
+
+  const toggle = () =>
+    submit(async () => {
+      const { showsActivity } = await api.updatePrivacy({ showsActivity: !isShown });
+      setIsShown(showsActivity);
+    });
+
+  return { isShown, busy, error, toggle };
 }
 
 /** Hitung mundur sampai `time` (dalam milidetik), untuk tombol yang belum boleh ditekan. */

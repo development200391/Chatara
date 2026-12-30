@@ -1,5 +1,5 @@
-import type { ChatClient } from "@chatara/client-core";
-import { useSubmit } from "@chatara/client-core/react";
+import { activityHint, type ChatClient } from "@chatara/client-core";
+import { useActivitySetting, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useState } from "react";
 import { api } from "./api.ts";
@@ -79,6 +79,7 @@ export function AccountPage({ user, client, push, onChange, onLogout }: AccountP
         Perangkat yang masuk
       </button>
       <PushSetting {...push} />
+      <ActivitySetting />
       <button
         type="button"
         className="button button-quiet"
@@ -87,6 +88,25 @@ export function AccountPage({ user, client, push, onChange, onLogout }: AccountP
       >
         Keluar
       </button>
+    </>
+  );
+}
+
+function ActivitySetting() {
+  const { isShown, busy, error, toggle } = useActivitySetting(api);
+  if (isShown === undefined) return null;
+  return (
+    <>
+      <button type="button" className="button button-quiet" onClick={toggle} disabled={busy}>
+        {isShown ? "Sembunyikan status online" : "Perlihatkan status online"}
+      </button>
+      {error ? (
+        <p className="hint is-error" role="alert">
+          {error}
+        </p>
+      ) : (
+        <p className="hint">{activityHint(isShown)}</p>
+      )}
     </>
   );
 }

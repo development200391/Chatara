@@ -24,11 +24,12 @@ import { type Recording, VoiceRecorder } from "./VoiceRecorder.tsx";
 
 interface ComposerProps {
   title: string;
+  onTyping: () => void;
   /** `text` boleh kosong kalau ada filenya. */
   onSend: (text: string, files: Prepared[]) => Promise<void>;
 }
 
-export function Composer({ title, onSend }: ComposerProps) {
+export function Composer({ title, onTyping, onSend }: ComposerProps) {
   const theme = useTheme();
   const [text, setText] = useState("");
   const [isChoosing, setIsChoosing] = useState(false);
@@ -132,7 +133,10 @@ export function Composer({ title, onSend }: ComposerProps) {
           multiline
           maxLength={TEXT_MAX}
           value={text}
-          onChangeText={setText}
+          onChangeText={(value) => {
+            setText(value);
+            if (value) onTyping();
+          }}
           style={[styles.input, { color: theme.text, borderColor: theme.line }]}
         />
         {isEmpty ? (

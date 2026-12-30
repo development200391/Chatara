@@ -338,6 +338,26 @@ describe("grup", () => {
   });
 });
 
+describe("privasi", () => {
+  test("getPrivacy dan updatePrivacy memakai metode, alamat, dan isi yang benar", async () => {
+    const { api, server } = setup();
+    await login(api);
+    server.state.override = ({ path }) =>
+      path === "/me/privacy" ? json({ showsActivity: false }) : undefined;
+
+    await expect(api.getPrivacy()).resolves.toEqual({ showsActivity: false });
+    await expect(api.updatePrivacy({ showsActivity: false })).resolves.toEqual({
+      showsActivity: false,
+    });
+    const sent = server.state.requests.slice(1);
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["GET", "/me/privacy", undefined],
+      ["PATCH", "/me/privacy", { showsActivity: false }],
+    ]);
+    expect(sent.every((request) => request.token === server.state.token)).toBe(true);
+  });
+});
+
 describe("notifikasi", () => {
   test("ambil kunci, simpan, dan hapus langganan", async () => {
     const { api, server } = setup();

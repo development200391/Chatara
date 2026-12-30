@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Presence, Typing } from "./activity.ts";
 import { errorSchema } from "./error.ts";
 import { clientIdSchema, idSchema } from "./id.ts";
 import { phoneSchema } from "./phone.ts";
@@ -159,6 +160,12 @@ export type MemberReceipt = Receipt & { userId: string };
 export interface ClientEvents {
   "message:send": (message: NewMessage, reply: (result: SendReply) => void) => void;
   "receipt:send": (receipt: Receipt) => void;
+  /** Aplikasinya mulai atau berhenti terlihat di layar. */
+  "presence:active": (isActive: boolean) => void;
+  /** Mulai melihat status satu orang, menggantikan yang sebelumnya. `null` berarti berhenti. */
+  "presence:watch": (userId: string | null) => void;
+  /** Diulang selama masih mengetik di percakapan ini. */
+  typing: (conversationId: string) => void;
 }
 
 /** Event Socket.IO dari server ke aplikasi. */
@@ -169,6 +176,9 @@ export interface ServerEvents {
   "conversation:updated": (update: { conversation: Conversation; messages: Message[] }) => void;
   /** Hanya ke pengirim pesannya, dan ke perangkat lain milik pembacanya. */
   "receipt:new": (receipt: MemberReceipt) => void;
+  /** Status orang yang sedang dilihat, sekali di awal lalu setiap berubah. */
+  presence: (presence: Presence) => void;
+  typing: (typing: Typing) => void;
   /** Profil sendiri atau orang yang pernah chat denganmu berubah. */
   "user:updated": (user: User) => void;
 }

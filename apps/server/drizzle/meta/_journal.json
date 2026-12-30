@@ -50,6 +50,13 @@
       "when": 1798634060761,
       "tag": "0006_foto_profil",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798637940613,
+      "tag": "0007_status_online",
+      "breakpoints": true
     }
   ]
 }

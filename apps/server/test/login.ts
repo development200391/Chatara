@@ -74,7 +74,7 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
       if (ids.length)
         await redis.del(
           ...ids.flatMap((id) =>
-            ["lookup", "contacts", "invites", "uploads", "upload-bytes", "profile"].map(
+            ["lookup", "contacts", "invites", "uploads", "upload-bytes", "profile", "seen"].map(
               (key) => `${key}:${id}`,
             ),
           ),

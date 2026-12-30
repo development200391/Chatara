@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, dan dengan centang dibaca. Berikutnya status online dan sedang mengetik, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, centang dibaca, dan status online. Berikutnya balas, edit, dan hapus pesan, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -199,6 +199,7 @@ Chatara/
 | `phone` | Nomor HP format internasional, contoh `+62812...`, unik |
 | `name`, `about` | Profil |
 | `avatar_key` | ID foto profil di tabel `files` |
+| `shows_activity` | Status online, terakhir dilihat, dan sedang mengetik boleh dilihat orang lain |
 | `created_at`, `deleted_at` | Waktu dibuat dan dihapus |
 
 **devices**: satu baris untuk setiap perangkat yang login
@@ -266,6 +267,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | POST | `/v1/auth/link/claim` | Tukar kode QR yang sudah disetujui dengan token. 204 kalau belum disetujui |
 | GET, POST | `/v1/link/:code` | Lihat perangkat yang menampilkan kode QR, dan izinkan masuk |
 | GET, PATCH | `/v1/me` | Lihat dan ubah profil |
+| GET, PATCH | `/v1/me/privacy` | Lihat dan ubah siapa yang boleh melihat status online |
 | DELETE | `/v1/me` | Hapus akun |
 | GET | `/v1/devices` | Daftar perangkat yang login |
 | DELETE | `/v1/devices/:id` | Keluarkan perangkat lain |
@@ -289,8 +291,10 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `message:new` | Server ke aplikasi | Pesan masuk, juga ke perangkat lain milik pengirim. Dibalas dengan `visible`: apakah Chatara sedang terlihat di layar. Kalau tidak, server mengirim notifikasi |
 | `receipt:send` | Aplikasi ke server | Pesan sudah sampai (`delivered`) atau dibaca (`read`) hingga `seq` tertentu |
 | `receipt:new` | Server ke aplikasi | Kabar yang sama, hanya ke pengirim pesannya dan perangkat lain milik pembacanya |
-| `typing` | Dua arah | Sedang mengetik, tidak disimpan |
-| `presence` | Server ke aplikasi | Online atau terakhir dilihat |
+| `typing` | Dua arah | Sedang mengetik di percakapan tertentu. Tidak disimpan, dan diulang selama masih mengetik |
+| `presence:active` | Aplikasi ke server | Chatara mulai atau berhenti terlihat di layar |
+| `presence:watch` | Aplikasi ke server | Mulai melihat status satu orang, atau berhenti |
+| `presence` | Server ke aplikasi | Online atau terakhir dilihat, untuk orang yang sedang dilihat |
 | `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system` |
 | `user:updated` | Server ke aplikasi | Profil sendiri atau teman chat berubah. Berisi profil terbarunya |
 | `call:offer`, `call:answer`, `call:ice`, `call:end` | Dua arah | Sinyal untuk memulai dan mengakhiri panggilan |
@@ -306,6 +310,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
 - **Foto profil:** bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
+- **Status online:** hanya terlihat oleh orang yang pernah dibalas di chat 1-on-1, dan bisa disembunyikan. Yang menyembunyikannya juga tidak melihat status orang lain.
 - **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
 - **Tidak ada sisa di HP:** jawaban server dikirim dengan `no-store`, jadi tidak ada salinannya di luar penyimpanan Chatara, yang dihapus saat keluar.
@@ -522,7 +527,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 **Status dan interaksi**
 - [x] Centang satu, dua, dan terbaca, termasuk untuk grup
-- [ ] Sedang mengetik, online, dan terakhir dilihat, dengan opsi menyembunyikan
+- [x] Sedang mengetik, online, dan terakhir dilihat, dengan opsi menyembunyikan
 - [ ] Balas, edit, dan hapus pesan
 - [ ] Blokir dan laporkan pengguna
 

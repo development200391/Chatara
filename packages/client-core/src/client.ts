@@ -12,6 +12,7 @@ import type {
   User,
 } from "@chatara/shared";
 import { io, type Socket } from "socket.io-client";
+import { createActivity } from "./activity.ts";
 import { ApiFailure } from "./api.ts";
 import { type Attachment, keepsOrder, packFile, unpackFile } from "./file.ts";
 import { createId } from "./id.ts";
@@ -85,6 +86,8 @@ export function createChatClient({
       );
     },
   });
+
+  const activity = createActivity(socket, isVisible);
 
   // Perubahan pada satu percakapan dikerjakan berurutan, supaya sinkron dan pesan yang
   // baru masuk tidak saling mendahului.
@@ -308,6 +311,7 @@ export function createChatClient({
   // Kalau gagal mengambil pesan yang terlewat, sinkron mengulanginya sampai berhasil.
   socket.on("message:new", (message, reply) => {
     reply({ visible: isVisible() });
+    activity.noteMessage(message);
     receive(message).catch(() => sync.run());
   });
 
@@ -361,6 +365,7 @@ export function createChatClient({
 
   return {
     transfers,
+    activity,
 
     start() {
       socket.connect();
@@ -377,6 +382,7 @@ export function createChatClient({
       for (const upload of uploads.values()) upload.stop();
       transfers.cancelAll();
       socket.disconnect();
+      activity.clear();
     },
 
     /** Untuk percakapan yang baru dibuka, dibuat, atau diubah dari perangkat ini. */
@@ -392,6 +398,7 @@ export function createChatClient({
         payload: packText(text),
         status: "pending",
       });
+      activity.resetTyping();
       outbox.run();
     },
 

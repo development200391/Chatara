@@ -17,8 +17,10 @@ import {
   type OtpSent,
   otpSentSchema,
   type Platform,
+  type Privacy,
   type PushConfig,
   type PushTarget,
+  privacySchema,
   pushConfigSchema,
   type Role,
   tokensSchema,
@@ -255,6 +257,14 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
 
     async updateProfile(profile: UpdateProfile): Promise<User> {
       return userSchema.parse(await sendAsUser("PATCH", "/me", profile));
+    },
+
+    async getPrivacy(): Promise<Privacy> {
+      return privacySchema.parse(await sendAsUser("GET", "/me/privacy"));
+    },
+
+    async updatePrivacy(privacy: Privacy): Promise<Privacy> {
+      return privacySchema.parse(await sendAsUser("PATCH", "/me/privacy", privacy));
     },
 
     async listDevices(): Promise<Device[]> {
