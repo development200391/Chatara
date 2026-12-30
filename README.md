@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 1, sedang dikerjakan.** Login dan chat 1-on-1 sudah jalan di web, termasuk menulis pesan saat offline. Yang tersisa: memutuskan pustaka enkripsi, lihat [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
+> **Status: Tahap 1 selesai.** Login dan chat 1-on-1 sudah jalan di web, termasuk menulis pesan saat offline. Berikutnya aplikasi Android, lihat [Tahap 2](#tahap-2-aplikasi-android-dan-notifikasi).
 
 ## Daftar isi
 
@@ -302,12 +302,7 @@ Sebelum Tahap 6 selesai, pesan hanya terlindungi selama perjalanan (TLS), dan **
 
 Rancangannya sudah disiapkan dari awal: server memperlakukan `payload` sebagai data tertutup, dan kolom `enc` menandai versi enkripsinya. Konsekuensinya, pencarian pesan dilakukan di perangkat, bukan di server.
 
-Enkripsinya memakai pustaka yang sudah teruji, tidak membuat sendiri. Kandidatnya:
-
-| Pustaka | Lisensi | Catatan |
-|---|---|---|
-| `@signalapp/libsignal-client` | AGPL-3.0 | Dari Signal. Lisensinya mewajibkan kode Chatara ikut dibuka saat didistribusikan. Paket npm-nya modul native Node, jadi tidak langsung jalan di browser |
-| `@matrix-org/matrix-sdk-crypto-wasm` | Apache-2.0 | Dari Matrix, jalan di browser. Dirancang untuk protokol Matrix, jadi perlu penyesuaian |
+Enkripsinya tidak dibuat sendiri, tetapi memakai [vodozemac](https://docs.rs/vodozemac/) dari Matrix (lisensi Apache-2.0). Alasannya ada di [catatan keputusan](docs/keputusan.md). Pustaka ini dicoba dulu di semua platform pada awal Tahap 6, sebelum benar-benar dipakai.
 
 ## Menjalankan projek
 
@@ -384,7 +379,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | Tahap | Isi | Status |
 |---|---|---|
 | 0 | Persiapan | Sedang dikerjakan |
-| 1 | Login dan chat 1-on-1 di web | Sedang dikerjakan |
+| 1 | Login dan chat 1-on-1 di web | Selesai |
 | 2 | Aplikasi Android dan notifikasi | Belum |
 | 3 | Grup, media, dan status pesan | Belum |
 | 4 | Aplikasi desktop | Belum |
@@ -428,7 +423,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Daftar chat, layar chat, dan muat pesan lama saat digulir ke atas
 
 **Keputusan**
-- [ ] Putuskan pustaka enkripsi end-to-end (lihat [Keputusan yang masih terbuka](#keputusan-yang-masih-terbuka))
+- [x] Putuskan pustaka enkripsi end-to-end: vodozemac
 
 **Selesai kalau:** dua akun di dua browser bisa saling chat. Matikan internet, tulis 10 pesan, nyalakan lagi: kesepuluhnya terkirim, urut, dan tidak ada yang dobel.
 
@@ -566,8 +561,7 @@ Skenario yang wajib selalu lolos:
 | Pertanyaan | Harus diputuskan | Pilihan sementara |
 |---|---|---|
 | Nama Chatara aman secara merek? | Sebelum rilis, idealnya di Tahap 0 | Baru dicek lewat pencarian web, belum di DJKI |
-| Kode dibuka (open source) atau tertutup? | Akhir Tahap 1 | Tertutup |
-| Pustaka enkripsi end-to-end | Akhir Tahap 1 | Tergantung jawaban di atas |
+| Lisensi kode | Sebelum rilis di Tahap 7 | Repo publik tanpa `LICENSE`: boleh dilihat, tidak boleh dipakai |
 | ID aplikasi, contoh `id.chatara.app` | Sebelum APK pertama dibagikan | Belum. Kalau diganti, Android menganggapnya aplikasi lain |
 | Layanan SMS untuk OTP | Tahap 7 | `console` |
 | Tempat server produksi | Tahap 7 | Belum |
@@ -602,4 +596,4 @@ Teks di atas Kunyit memakai warna Malam, bukan putih, supaya mudah dibaca. Tulis
 
 ## Lisensi
 
-Belum ditentukan. Selama belum ada file `LICENSE`, semua hak ada pada pemilik projek.
+Belum ditentukan. Kodenya boleh dilihat, tetapi selama belum ada file `LICENSE`, semua hak ada pada pemilik projek.

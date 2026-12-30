@@ -2,6 +2,12 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Repo publik, enkripsi memakai vodozemac
+
+- **Repo tetap publik**, karena Chatara juga dipakai sebagai portofolio. Belum ada file `LICENSE`, jadi kodenya boleh dilihat tetapi tidak boleh dipakai. Lisensinya ditentukan sebelum rilis.
+- **Enkripsi end-to-end memakai vodozemac**, bukan libsignal. Lisensi Apache-2.0 tidak membatasi pilihan lisensi Chatara nanti, sedangkan AGPL milik libsignal mewajibkan kode yang memakainya ikut dibuka dengan lisensi yang sama. Signal juga tidak mendukung pemakaian libsignal di luar aplikasinya.
+- **Konsekuensinya**, belum ditemukan versi siap pakai untuk React Native, jadi di Android kemungkinan perlu penghubung sendiri. Itu dibuktikan lewat percobaan kecil di awal Tahap 6. Kalau gagal, pilihan ini ditinjau lagi.
+
 ## 30 Desember 2026: Chat di perangkat
 
 - **Tampilan hanya membaca IndexedDB.** `client-core` menulis ke sana, dan layar berubah sendiri lewat Dexie, juga di tab lain. Karena itu chat tetap bisa dibaca dan ditulis saat offline.
