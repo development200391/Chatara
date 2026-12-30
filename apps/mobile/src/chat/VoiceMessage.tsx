@@ -8,8 +8,14 @@ import { Text } from "../ui/Text.tsx";
 import { useFile } from "./useFile.ts";
 import { seekVoice, toggleVoice, usePlaying } from "./voicePlayer.ts";
 
+interface VoiceMessageProps {
+  voice: Voice;
+  own: boolean;
+  onLongPress: () => void;
+}
+
 /** Pesan suara. Ukurannya kecil, jadi langsung diunduh. */
-export function VoiceMessage({ voice, own }: { voice: Voice; own: boolean }) {
+export function VoiceMessage({ voice, own, onLongPress }: VoiceMessageProps) {
   const { id, duration } = voice;
   const theme = useTheme();
   const { local, failed, download } = useFile(voice, { isAutomatic: true });
@@ -21,7 +27,10 @@ export function VoiceMessage({ voice, own }: { voice: Voice; own: boolean }) {
   const progress = duration > 0 ? Math.min(1, time / duration) : 0;
 
   return (
-    <View
+    <Pressable
+      // Pembaca layar memakai tombol putar di dalamnya.
+      accessible={false}
+      onLongPress={onLongPress}
       style={[
         styles.voice,
         own ? bubble.answer : bubble.ask,
@@ -30,6 +39,7 @@ export function VoiceMessage({ voice, own }: { voice: Voice; own: boolean }) {
     >
       <Pressable
         onPress={() => (local ? toggleVoice(id, local.uri) : download())}
+        onLongPress={onLongPress}
         accessibilityRole="button"
         accessibilityLabel={
           playing?.isPlaying ? "Jeda" : `Putar pesan suara, ${formatDuration(duration)}`
@@ -44,6 +54,7 @@ export function VoiceMessage({ voice, own }: { voice: Voice; own: boolean }) {
         onPress={({ nativeEvent }) =>
           width && seekVoice((nativeEvent.locationX / width) * duration)
         }
+        onLongPress={onLongPress}
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
         disabled={!playing}
         accessible={false}
@@ -55,7 +66,7 @@ export function VoiceMessage({ voice, own }: { voice: Voice; own: boolean }) {
       <Text style={[styles.time, { color }]}>
         {failed ? "Gagal" : formatDuration(playing ? time : duration)}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 

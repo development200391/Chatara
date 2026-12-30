@@ -19,13 +19,14 @@ import { stopVoice } from "./voicePlayer.ts";
 interface PictureMessageProps {
   picture: Photo | Video;
   own: boolean;
+  onLongPress: () => void;
 }
 
 /**
  * Foto atau video di dalam chat. Selama belum diunduh, yang tampil gambar kecilnya.
  * Foto langsung diunduh. Video bisa besar, jadi baru diunduh setelah ditekan.
  */
-export function PictureMessage({ picture, own }: PictureMessageProps) {
+export function PictureMessage({ picture, own, onLongPress }: PictureMessageProps) {
   const theme = useTheme();
   const isPhoto = picture.kind === "image";
   const file = useFile(picture, { isAutomatic: isPhoto });
@@ -46,6 +47,7 @@ export function PictureMessage({ picture, own }: PictureMessageProps) {
     <>
       <Pressable
         onPress={handlePress}
+        onLongPress={onLongPress}
         accessibilityRole="button"
         accessibilityLabel={failed ? `Gagal dimuat. ${label}` : label}
         style={[

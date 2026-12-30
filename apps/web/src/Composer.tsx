@@ -5,37 +5,52 @@ import {
   formatSize,
   messageOf,
   previewUrl,
-  TEXT_MAX,
+  type Quote,
 } from "@chatara/client-core";
-import { type ChangeEvent, type ClipboardEvent, type KeyboardEvent, useRef, useState } from "react";
-import { focusOnMount } from "./Field.tsx";
+import { type ChangeEvent, type ClipboardEvent, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon.tsx";
+import { hasKeyboard, MessageInput } from "./MessageInput.tsx";
 import { isMedia, type Prepared, prepareDocument, prepareMedia } from "./prepare.ts";
+import { QuoteText } from "./QuoteText.tsx";
 import { canRecord, type Recording } from "./recorder.ts";
 import { useBlobUrl } from "./useBlobUrl.ts";
 import { VoiceRecorder } from "./VoiceRecorder.tsx";
 
-// Di HP, Enter dipakai untuk baris baru dan pesan dikirim lewat tombol. Kotaknya juga tidak
-// langsung dipilih, supaya papan ketik tidak menutupi chat yang baru dibuka.
-const hasKeyboard = !window.matchMedia("(pointer: coarse)").matches;
-
 interface ComposerProps {
   title: string;
+  /** Digantikan `EditBox`. Yang sudah ditulis tidak boleh hilang, jadi hanya disembunyikan. */
+  isHidden: boolean;
+  /** Pesan yang sedang dibalas. */
+  reply: (Quote & { id: string }) | undefined;
+  onCancelReply: () => void;
   onTyping: () => void;
   /** `text` boleh kosong kalau ada filenya. */
   onSend: (text: string, files: Prepared[]) => Promise<void>;
 }
 
-export function Composer({ title, onTyping, onSend }: ComposerProps) {
+export function Composer({
+  title,
+  isHidden,
+  reply,
+  onCancelReply,
+  onTyping,
+  onSend,
+}: ComposerProps) {
   const [text, setText] = useState("");
   const [isChoosing, setIsChoosing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const media = useRef<HTMLInputElement>(null);
   const documents = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const { items, busy, error, setError, add, remove, clear } = useTray();
 
   const trimmed = text.trim();
   const isEmpty = !trimmed && items.length === 0 && !busy;
+
+  const replyId = reply?.id;
+  useEffect(() => {
+    if (!isHidden && (hasKeyboard || replyId)) input.current?.focus();
+  }, [isHidden, replyId]);
 
   async function deliver(message: string, files: Prepared[]) {
     try {
@@ -60,14 +75,6 @@ export function Composer({ title, onTyping, onSend }: ComposerProps) {
     return deliver("", [{ attachment: voice, blob }]);
   }
 
-  function handleKeyDown(event: KeyboardEvent) {
-    // Enter saat memilih huruf di papan ketik Jepang atau Mandarin bukan untuk mengirim.
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    if (!hasKeyboard) return;
-    event.preventDefault();
-    send();
-  }
-
   function handlePick({ target }: ChangeEvent<HTMLInputElement>) {
     setIsChoosing(false);
     add([...(target.files ?? [])], target === media.current ? prepareMedia : prepareDocument);
@@ -82,6 +89,21 @@ export function Composer({ title, onTyping, onSend }: ComposerProps) {
     add(files, (file) => (isMedia(file) ? prepareMedia(file) : prepareDocument(file)));
   }
 
+  const quote = reply && (
+    <div className="replying">
+      <QuoteText {...reply} />
+      <button
+        type="button"
+        className="round is-plain"
+        aria-label="Batal membalas"
+        title="Batal membalas"
+        onClick={onCancelReply}
+      >
+        ×
+      </button>
+    </div>
+  );
+
   if (isRecording) {
     return <VoiceRecorder onSend={sendVoice} onClose={() => setIsRecording(false)} />;
   }
@@ -89,11 +111,13 @@ export function Composer({ title, onTyping, onSend }: ComposerProps) {
   return (
     <form
       className="composer"
+      hidden={isHidden}
       onSubmit={(event) => {
         event.preventDefault();
         send();
       }}
     >
+      {quote}
       {isChoosing && (
         <div className="choices">
           <button
@@ -148,18 +172,16 @@ export function Composer({ title, onTyping, onSend }: ComposerProps) {
         onChange={handlePick}
       />
       <input ref={documents} type="file" multiple hidden onChange={handlePick} />
-      <textarea
-        ref={hasKeyboard ? focusOnMount : undefined}
-        aria-label={`Pesan untuk ${title}`}
-        placeholder="Tulis pesan"
-        rows={Math.min(6, text.split("\n").length)}
-        maxLength={TEXT_MAX}
+      <MessageInput
+        ref={input}
+        label={`Pesan untuk ${title}`}
         value={text}
-        onChange={({ target }) => {
-          setText(target.value);
-          if (target.value) onTyping();
+        onChange={(value) => {
+          setText(value);
+          if (value) onTyping();
         }}
-        onKeyDown={handleKeyDown}
+        onEnter={send}
+        onEscape={onCancelReply}
         onPaste={handlePaste}
       />
       {isEmpty && canRecord ? (

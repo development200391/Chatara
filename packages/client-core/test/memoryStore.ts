@@ -1,4 +1,5 @@
-import type { Message } from "@chatara/shared";
+import { isChangeKind, type Message } from "@chatara/shared";
+import { unpackFile } from "../src/file.ts";
 import {
   addNewerPage,
   addOlderPage,
@@ -12,6 +13,7 @@ import {
   receiveMessage,
   replacedPhotos,
   updateMember,
+  withChanges,
 } from "../src/rules.ts";
 import type { LocalConversation, LocalMessage, LocalStore } from "../src/store.ts";
 
@@ -24,10 +26,16 @@ export function memoryStore(ownId = "") {
   const bySeq = (a: LocalMessage, b: LocalMessage) => (a.seq ?? 0) - (b.seq ?? 0);
   const list = (filter: (message: LocalMessage) => boolean) =>
     [...messages.values()].filter(filter).map((message) => ({ ...message }));
+  /** Pesan yang tampil, dengan hasil edit dan hapusnya. */
+  const shown = (filter: (message: LocalMessage) => boolean) =>
+    withChanges(
+      list((message) => !isChangeKind(message.kind) && filter(message)),
+      list((message) => message.targetId !== null),
+    );
   const sent = (conversationId: string) =>
-    list((m) => m.conversationId === conversationId && m.status === "sent").sort(bySeq);
+    shown((m) => m.conversationId === conversationId && m.status === "sent").sort(bySeq);
   const unsent = (conversationId: string) =>
-    list((m) => m.conversationId === conversationId && m.status !== "sent").sort(byId);
+    shown((m) => m.conversationId === conversationId && m.status !== "sent").sort(byId);
 
   function save(change: Change | undefined) {
     if (!change) return false;
@@ -39,8 +47,8 @@ export function memoryStore(ownId = "") {
   /** Sama dengan `listMessages`, tetapi langsung, supaya mudah dibandingkan di tes. */
   function view(conversationId: string, limit = Number.POSITIVE_INFINITY) {
     const firstSeq = conversations.get(conversationId)?.firstSeq ?? 0;
-    const shown = sent(conversationId).filter((message) => (message.seq ?? 0) >= firstSeq);
-    return [...shown.slice(-limit), ...unsent(conversationId)];
+    const known = sent(conversationId).filter((message) => (message.seq ?? 0) >= firstSeq);
+    return [...known.slice(-limit), ...unsent(conversationId)];
   }
 
   const store: LocalStore = {
@@ -79,6 +87,14 @@ export function memoryStore(ownId = "") {
     async saveOlder(conversationId, page) {
       save(addOlderPage(conversations.get(conversationId), page));
     },
+    async erase(ids) {
+      const erased = list(({ id }) => ids.includes(id));
+      const edits = list(({ kind, targetId }) => kind === "edit" && ids.includes(targetId ?? ""));
+      for (const message of [...erased, ...edits]) {
+        messages.set(message.id, { ...message, payload: "" });
+      }
+      return erased.flatMap((message) => unpackFile(message)?.id ?? []);
+    },
     async addPending(message) {
       if (messages.has(message.id)) throw new Error("ID sudah ada");
       messages.set(message.id, { ...message });
@@ -111,6 +127,9 @@ export function memoryStore(ownId = "") {
     },
     async listMessages(conversationId, limit) {
       return view(conversationId, limit);
+    },
+    async findMessages(ids) {
+      return shown(({ id }) => ids.includes(id));
     },
     close() {},
   };

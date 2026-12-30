@@ -111,7 +111,10 @@ export const messages = pgTable(
     payload: text("payload").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [unique("messages_conversation_id_seq_unique").on(table.conversationId, table.seq)],
+  (table) => [
+    unique("messages_conversation_id_seq_unique").on(table.conversationId, table.seq),
+    index("messages_target_id_idx").on(table.targetId).where(sql`target_id is not null`),
+  ],
 );
 
 /** Hanya catatannya. Isi filenya ada di penyimpanan file, dengan ID ini sebagai namanya. */

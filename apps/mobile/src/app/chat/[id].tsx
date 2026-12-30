@@ -1,16 +1,22 @@
 import {
   type Attachment,
+  actionLabels,
+  actionsFor,
   type ChatClient,
   currentMembers,
   describeEvent,
   formatDay,
   formatTime,
+  isDeleted,
   type LocalMessage,
+  type MessageAction,
   type Progress,
   partnerOf,
   photoOf,
   progressLabels,
   progressOf,
+  type Quote,
+  quoteOf,
   readRoom,
   roleOf,
   senderNameOf,
@@ -21,17 +27,20 @@ import {
 } from "@chatara/client-core";
 import { useActivity, useProgress, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
+import { setStringAsync } from "expo-clipboard";
 import { dismissNotificationAsync } from "expo-notifications";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
+import { Alert, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChat } from "../../chat/ChatProvider.tsx";
 import { Composer } from "../../chat/Composer.tsx";
 import { DocumentMessage } from "../../chat/DocumentMessage.tsx";
+import { EditBox } from "../../chat/EditBox.tsx";
 import { MissingChat } from "../../chat/MissingChat.tsx";
 import { PictureMessage } from "../../chat/PictureMessage.tsx";
+import { QuoteText } from "../../chat/QuoteText.tsx";
 import type { SqliteStore } from "../../chat/store.ts";
 import { Ticks } from "../../chat/Ticks.tsx";
 import { useStored } from "../../chat/useStored.ts";
@@ -60,6 +69,11 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const insets = useSafeAreaInsets();
   const list = useRef<FlatList<LocalMessage>>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
+  /** Pesan yang tombol-tombolnya sedang terbuka. */
+  const [openId, setOpenId] = useState<string>();
+  /** Pesan yang sedang dibalas atau diedit. */
+  const [draft, setDraft] = useState<{ action: "reply" | "edit"; id: string }>();
+  const [jumpId, setJumpId] = useState<string>();
   const older = useSubmit();
   const active = useActive();
   const focused = useIsFocused();
@@ -82,6 +96,14 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
 
   useEffect(() => stopVoice, []);
 
+  useEffect(() => {
+    // Pesannya bisa baru tampil setelah `limit` dinaikkan.
+    const index = messages?.findIndex((message) => message.id === jumpId) ?? -1;
+    if (index < 0) return;
+    list.current?.scrollToIndex({ index, viewPosition: 0.5 });
+    setJumpId(undefined);
+  }, [messages, jumpId]);
+
   const activity = useActivity({
     activity: client?.activity,
     conversation: room?.conversation,
@@ -90,7 +112,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   });
 
   if (!chat || !client || !room || !messages) return null;
-  const { conversation, hasMoreHere } = room;
+  const { conversation, hasMoreHere, targets } = room;
   if (!conversation) return <MissingChat />;
 
   const { files } = chat;
@@ -103,6 +125,27 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
     : `${currentMembers(conversation).length} anggota`;
 
   const phone = partner?.name && formatPhone(partner.phone);
+
+  // Bisa saja dihapus selama ditulis.
+  const target = draft && messages.find((one) => one.id === draft.id && !isDeleted(one));
+  const isEditing = target !== undefined && draft?.action === "edit";
+  const reply = target && !isEditing ? target : undefined;
+  const closeDraft = () => setDraft(undefined);
+
+  function act(action: MessageAction, message: LocalMessage) {
+    setOpenId(undefined);
+    if (action !== "delete") return setDraft({ action, id: message.id });
+    Alert.alert("Hapus pesan ini untuk semua orang?", undefined, [
+      { text: "Batal", style: "cancel" },
+      { text: "Hapus", style: "destructive", onPress: () => client?.remove(message) },
+    ]);
+  }
+
+  /** Yang dibalas bisa lebih lama dari yang sedang ditampilkan. */
+  function showTarget({ id: targetId, seq = 0 }: LocalMessage) {
+    setLimit(Math.max(limit, syncedSeq - seq + 1));
+    setJumpId(targetId);
+  }
 
   const loadOlder = () =>
     older.submit(async () => {
@@ -137,11 +180,27 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         inverted
         data={messages}
         keyExtractor={(message) => message.id}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          // Tinggi pesannya belum diketahui, jadi didekati dulu supaya ikut digambar.
+          list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+          setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5 }), 100);
+        }}
         renderItem={({ item, index }) => (
           <MessageItem
             message={item}
             client={client}
             previous={messages[index + 1]}
+            quote={
+              item.targetId ? quoteOf(targets.get(item.targetId), conversation, user.id) : undefined
+            }
+            onQuotePress={() => {
+              const quoted = targets.get(item.targetId ?? "");
+              if (quoted) showTarget(quoted);
+            }}
+            actions={hasLeft ? [] : actionsFor(item, user.id)}
+            isOpen={item.id === openId}
+            onToggle={() => setOpenId(item.id === openId ? undefined : item.id)}
+            onAction={(action) => act(action, item)}
             progress={
               item.senderId === user.id ? progressOf(item, conversation, user.id) : undefined
             }
@@ -168,18 +227,35 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         {hasLeft ? (
           <Hint style={styles.closed}>Kamu sudah bukan anggota grup ini.</Hint>
         ) : (
-          <Composer
-            title={title}
-            onTyping={() => client.activity.reportTyping(id)}
-            onSend={async (text, prepared) => {
-              for (const { attachment, uri } of prepared) {
-                await files.adopt(attachment.id, uri);
-                await client.sendFile(id, attachment);
-              }
-              if (text) await client.send(id, text);
-              list.current?.scrollToOffset({ offset: 0 });
-            }}
-          />
+          <>
+            <Composer
+              title={title}
+              isHidden={isEditing}
+              reply={reply && { id: reply.id, ...quoteOf(reply, conversation, user.id) }}
+              onCancelReply={closeDraft}
+              onTyping={() => client.activity.reportTyping(id)}
+              onSend={async (text, prepared) => {
+                // Kalau yang dikirim beberapa sekaligus, hanya yang pertama yang membalas.
+                let targetId = reply?.id;
+                closeDraft();
+                for (const { attachment, uri } of prepared) {
+                  await files.adopt(attachment.id, uri);
+                  await client.sendFile(id, attachment, targetId);
+                  targetId = undefined;
+                }
+                if (text) await client.send(id, text, targetId);
+                list.current?.scrollToOffset({ offset: 0 });
+              }}
+            />
+            {isEditing && (
+              <EditBox
+                key={target.id}
+                original={unpackText(target.payload) ?? ""}
+                onSave={(text) => client.edit(target, text)}
+                onClose={closeDraft}
+              />
+            )}
+          </>
         )}
       </View>
     </KeyboardAvoidingView>
@@ -225,14 +301,43 @@ interface MessageItemProps {
   sender: string | undefined;
   /** Kalimat untuk perubahan grup, sebagai ganti isi pesan. */
   event: string | undefined;
+  /** Pesan yang dibalas. */
+  quote: Quote | undefined;
+  onQuotePress: () => void;
+  actions: MessageAction[];
+  isOpen: boolean;
+  onToggle: () => void;
+  onAction: (action: MessageAction) => void;
 }
 
-function MessageItem({ message, client, previous, progress, sender, event }: MessageItemProps) {
+function MessageItem({
+  message,
+  client,
+  previous,
+  progress,
+  sender,
+  event,
+  quote,
+  onQuotePress,
+  actions,
+  isOpen,
+  onToggle,
+  onAction,
+}: MessageItemProps) {
   const theme = useTheme();
   const own = progress !== undefined;
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
+  const deleted = isDeleted(message);
   const time = formatTime(message.createdAt);
+  const isWaiting = progress === "pending" || progress === "failed";
+  const infoLabel = [
+    time,
+    message.isEdited && "Diedit",
+    progress && (isWaiting || !deleted) && progressLabels[progress],
+  ]
+    .filter(Boolean)
+    .join(", ");
   const day = formatDay(message.createdAt);
   const isNewDay = !previous || formatDay(previous.createdAt) !== day;
   // Pesan beruntun dari orang yang sama cukup diberi nama sekali.
@@ -257,36 +362,72 @@ function MessageItem({ message, client, previous, progress, sender, event }: Mes
             {sender}
           </Hint>
         )}
+        {quote && !deleted && (
+          <Pressable
+            onPress={onQuotePress}
+            disabled={!quote.sender}
+            accessibilityRole="button"
+            accessibilityHint="Menampilkan pesan yang dibalas"
+            style={styles.quote}
+          >
+            <QuoteText {...quote} />
+          </Pressable>
+        )}
         {file ? (
-          <FileContent file={file} own={own} />
+          <FileContent file={file} own={own} onLongPress={onToggle} />
+        ) : deleted ? (
+          <View style={[styles.bubble, styles.deleted, { borderColor: theme.line }]}>
+            <Hint style={styles.deletedText}>Pesan ini dihapus</Hint>
+          </View>
         ) : (
-          <View
+          <Pressable
+            onLongPress={onToggle}
+            accessibilityHint={actions.length > 0 ? "Tekan lama untuk pilihan" : undefined}
             style={[
               styles.bubble,
               own ? bubble.answer : bubble.ask,
               { backgroundColor: own ? theme.ask : theme.pending },
             ]}
           >
-            <Text selectable style={own && styles.ownText}>
+            <Text style={own && styles.ownText}>
               {text ?? "Pesan ini belum didukung. Perbarui aplikasinya."}
             </Text>
-          </View>
+          </Pressable>
         )}
-        <View
-          style={styles.info}
-          accessible
-          accessibilityLabel={progress ? `${time}, ${progressLabels[progress]}` : time}
-        >
+        <View style={styles.info} accessible accessibilityLabel={infoLabel}>
           <Hint style={styles.time}>
             {time}
+            {message.isEdited && " · Diedit"}
             {message.status === "uploading" && file ? (
               <UploadProgress transfers={client.transfers} fileId={file.id} />
             ) : (
-              progress && message.status !== "sent" && ` · ${progressLabels[progress]}`
+              isWaiting && ` · ${progressLabels[progress]}`
             )}
           </Hint>
-          {progress && <Ticks progress={progress} />}
+          {progress && !deleted && <Ticks progress={progress} />}
         </View>
+        {isOpen && (
+          <View style={styles.actions}>
+            {text !== undefined && (
+              <Button
+                kind="link"
+                title="Salin"
+                onPress={() => {
+                  onToggle();
+                  setStringAsync(text);
+                }}
+              />
+            )}
+            {actions.map((action) => (
+              <Button
+                key={action}
+                kind="link"
+                title={actionLabels[action]}
+                onPress={() => onAction(action)}
+              />
+            ))}
+          </View>
+        )}
         {message.status === "uploading" && (
           <Button kind="link" title="Batal" onPress={() => client.discard(message)} />
         )}
@@ -301,15 +442,21 @@ function MessageItem({ message, client, previous, progress, sender, event }: Mes
   );
 }
 
-function FileContent({ file, own }: { file: Attachment; own: boolean }) {
+interface FileContentProps {
+  file: Attachment;
+  own: boolean;
+  onLongPress: () => void;
+}
+
+function FileContent({ file, ...props }: FileContentProps) {
   switch (file.kind) {
     case "image":
     case "video":
-      return <PictureMessage picture={file} own={own} />;
+      return <PictureMessage picture={file} {...props} />;
     case "voice":
-      return <VoiceMessage voice={file} own={own} />;
+      return <VoiceMessage voice={file} {...props} />;
     case "file":
-      return <DocumentMessage document={file} own={own} />;
+      return <DocumentMessage document={file} {...props} />;
   }
 }
 
@@ -332,8 +479,11 @@ const styles = StyleSheet.create({
   other: { alignSelf: "flex-start", alignItems: "flex-start" },
   bubble: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 22 },
   ownText: { color: "#FFFFFF" },
+  quote: { maxWidth: "100%", marginBottom: 4 },
+  deleted: { borderWidth: 1 },
+  deletedText: { fontStyle: "italic" },
   info: { flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 4 },
   time: { fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] },
-  actions: { flexDirection: "row", gap: 16 },
+  actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
   closed: { padding: 16, textAlign: "center" },
 });

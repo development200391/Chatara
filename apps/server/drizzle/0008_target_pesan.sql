@@ -1,0 +1,1 @@
+CREATE INDEX "messages_target_id_idx" ON "messages" USING btree ("target_id") WHERE target_id is not null;

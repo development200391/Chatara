@@ -610,6 +610,93 @@ a.summary {
   font-size: inherit;
 }
 
+.message .link.is-choice {
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+/* Baru terlihat saat pesannya ditunjuk. Di layar sentuh tidak ada yang ditunjuk, jadi selalu. */
+.more {
+  display: inline-grid;
+  width: 2rem;
+  height: 1.25rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 1rem;
+  background: none;
+  color: inherit;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.more:hover,
+.more[aria-expanded="true"] {
+  background: var(--pending);
+}
+
+@media (hover: hover) {
+  .more:not(:focus-visible, [aria-expanded="true"]) {
+    opacity: 0;
+  }
+
+  .message:hover .more {
+    opacity: 1;
+  }
+}
+
+.message .bubble.is-deleted {
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--text-soft);
+  font-style: italic;
+}
+
+/* Cuplikan pesan yang dibalas. */
+.quote {
+  display: block;
+  min-width: 0;
+  padding: 0 0.75rem;
+  border-left: 3px solid var(--kunyit);
+  color: var(--text-soft);
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.quote > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quote-button {
+  max-width: 100%;
+  margin: 0.25rem 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.quote-button:disabled {
+  cursor: auto;
+}
+
+.replying {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  min-width: 0;
+}
+
+.replying .quote {
+  flex: 1;
+}
+
 .composer {
   display: flex;
   flex: none;
@@ -620,6 +707,32 @@ a.summary {
   max-width: 48rem;
   margin: 0 auto;
   padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.composer[hidden] {
+  display: none;
+}
+
+.composer .note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+}
+
+.composer .is-error {
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* Di layar sempit, tombolnya turun ke bawah kotak tulis. */
+.composer.is-editing {
+  justify-content: flex-end;
+}
+
+.composer .buttons {
+  display: flex;
+  gap: 0.5rem;
 }
 
 p.composer {
@@ -639,6 +752,10 @@ p.composer {
   font: inherit;
   resize: none;
   field-sizing: content;
+}
+
+.composer.is-editing textarea {
+  flex-basis: 16rem;
 }
 
 .composer .button {
@@ -780,6 +897,10 @@ h2 {
   color: inherit;
 }
 
+.replying .round {
+  font-size: 1.5rem;
+}
+
 .round.is-plain:hover {
   background: var(--pending);
 }
@@ -867,7 +988,6 @@ h2 {
   font-size: 0.875rem;
 }
 
-.tray .is-error,
 .recorder .is-error {
   color: var(--error);
   font-weight: 600;

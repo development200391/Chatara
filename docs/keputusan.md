@@ -2,6 +2,18 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Balas, edit, dan hapus
+
+- **Edit dan hapus disimpan sebagai pesan baru**, lalu diterapkan setiap kali pesannya dibaca dari perangkat. Pesan aslinya tidak ditimpa, jadi hasilnya selalu sama walau kabarnya datang tidak berurutan atau baru sebagian. Cara ini juga tidak perlu diubah saat isi pesan nanti dienkripsi.
+- **Hapus benar-benar mengosongkan isinya**, bukan hanya menyembunyikan. Server mengosongkan pesan itu beserta semua editannya dan menghapus filenya. Setiap perangkat melakukan hal yang sama begitu menerima kabarnya. Yang tersisa hanya tulisan "Pesan ini dihapus".
+- **Tidak ada batas waktu.** Salah kirim sering baru disadari belakangan. Pesan yang pernah diedit selalu ditandai "Diedit", jadi tidak bisa diam-diam diganti.
+- **Hanya teks yang bisa diedit.** Foto dan file cukup dihapus lalu dikirim lagi.
+- **Balasan hanya menyimpan ID pesan yang dibalas**, bukan salinannya. Kutipannya selalu mengikuti editan terakhir dan ikut hilang kalau pesannya dihapus. Anggota baru juga tidak mendapat bocoran pesan sebelum ia bergabung. Akibatnya, di perangkat yang belum memuat pesan itu tertulis "Pesan lama".
+- **Editan dari pesan lama dikirim ke anggota baru tanpa isinya.** Nomor urutnya tetap ada, supaya sinkronnya tidak menganggap ada pesan yang hilang.
+- **Yang belum terkirim tidak bisa dibalas, diedit, atau dihapus dengan cara ini.** Server belum mengenal pesannya.
+- **Edit dan hapus tidak memicu notifikasi** dan tidak dihitung sebagai pesan yang belum dibaca.
+- **Di Android, tekan lama membuka pilihannya**, jadi teks di dalam balon tidak bisa lagi dipilih sebagian. Gantinya tombol "Salin", memakai `expo-clipboard`.
+
 ## 30 Desember 2026: Online, terakhir dilihat, dan sedang mengetik
 
 - **Online berarti Chatara sedang terlihat di layar**, di salah satu perangkatnya. Tersambung saja tidak cukup, karena tab di latar belakang tetap tersambung.

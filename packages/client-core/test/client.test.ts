@@ -17,7 +17,7 @@ import { Server, type Socket } from "socket.io";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiFailure } from "../src/api.ts";
 import { type ChatApi, createChatClient } from "../src/client.ts";
-import { type Attachment, type Photo, unpackFile } from "../src/file.ts";
+import { type Attachment, type Photo, packFile, unpackFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import type { LocalMessage } from "../src/store.ts";
 import { packText, unpackText } from "../src/text.ts";
@@ -101,6 +101,7 @@ async function fakeServer(pageSize = 50) {
       seq,
       senderId,
       kind: input.kind ?? "text",
+      targetId: input.targetId ?? null,
       enc: 0,
       payload: input.payload ?? packText(`pesan ${seq}`),
       createdAt: new Date().toISOString(),
@@ -125,6 +126,12 @@ async function fakeServer(pageSize = 50) {
       const { reject, stored } = state.behave(input);
       if (reject) return reply({ ok: false, error: reject, message: reject });
       const message = add(input.conversationId, input, ME);
+      // Seperti server asli, isi pesan yang dihapus ikut dikosongkan.
+      const chat = chatOf(input.conversationId);
+      if (input.kind === "delete") {
+        const erased = chat.messages.find((each) => each.id === input.targetId);
+        if (erased) erased.payload = "";
+      }
       if (stored?.(message, socket) === false) return;
       reply({ ok: true, seq: message.seq, createdAt: message.createdAt });
     });
@@ -1376,5 +1383,167 @@ describe("aktivitas", () => {
     clock.mockReturnValue(start + 1000);
     me.client.activity.reportTyping(chat.id);
     await until(() => expect(server.state.typing).toEqual([chat.id, chat.id]));
+  });
+});
+
+describe("balas, edit, dan hapus", () => {
+  const file = (): Attachment => ({ id: createId(), size: 1, kind: "file", name: "a.pdf" });
+  const id = () => createId();
+
+  /** Satu chat dengan satu pesan teks sendiri yang sudah tersimpan di perangkat. */
+  async function ready(input: Partial<NewMessage> = { payload: packText("awal") }) {
+    const server = await fakeServer();
+    const chat = server.open();
+    const first = server.add(chat.id, input, ME);
+    const me = setup(server);
+    await me.store.saveConversations([{ ...chat, lastSeq: 1 }]);
+    await me.store.saveNewer(chat.id, { messages: [{ ...first }], hasMore: false });
+    const target = () => me.store.view(chat.id)[0] as LocalMessage;
+    return { server, chat, first, me, target };
+  }
+
+  test("send dan sendFile membawa targetId", async () => {
+    const { server, chat, first, me } = await ready();
+    await me.connect();
+    await me.client.send(chat.id, "balasan", first.id);
+    await until(() => expect(server.state.received).toHaveLength(1));
+    await me.client.sendFile(chat.id, file(), first.id);
+    await until(() => expect(server.state.received).toHaveLength(2));
+    await me.client.send(chat.id, "biasa");
+    await until(() => expect(server.state.received).toHaveLength(3));
+    expect(server.state.received.map((m) => m.targetId)).toEqual([first.id, first.id, undefined]);
+    await until(() => expect(me.statuses(chat.id)).toEqual(Array(4).fill("sent")));
+    expect(me.store.view(chat.id).map((m) => m.targetId)).toEqual([null, first.id, first.id, null]);
+  });
+
+  test("edit: langsung terlihat, terkirim setelah tersambung", async () => {
+    const { server, chat, first, me, target } = await ready();
+    await me.client.edit(target(), "diubah");
+    expect(me.texts(chat.id)).toEqual(["diubah"]);
+    expect(target()).toMatchObject({ isEdited: true, isChanging: true });
+
+    await me.connect();
+    await until(() => expect(target().isChanging).toBe(false));
+    expect(server.state.received).toMatchObject([{ kind: "edit", targetId: first.id }]);
+    expect(me.texts(chat.id)).toEqual(["diubah"]);
+    expect(await me.store.countUnsent()).toBe(0);
+  });
+
+  test("remove: langsung kosong, filenya dibuang setelah server menerima", async () => {
+    const one = file();
+    const { server, chat, me, target } = await ready({
+      kind: "file",
+      fileId: one.id,
+      payload: packFile(one),
+    });
+    await me.client.remove(target());
+    expect(target()).toMatchObject({ payload: "", isChanging: true });
+    expect(me.files.removed).toEqual([]);
+
+    await me.connect();
+    await until(() => expect(me.files.removed).toEqual([one.id]));
+    await me.synced(chat.id, 2);
+    expect(target().payload).toBe("");
+    expect(target().isChanging).toBeFalsy();
+    expect(server.state.received).toMatchObject([{ kind: "delete", payload: "" }]);
+  });
+
+  test.each(["edit", "remove"] as const)("%s ditolak server: dibatalkan", async (action) => {
+    const { server, chat, me, target } = await ready();
+    server.state.behave = () => ({ reject: "invalid_request" });
+    if (action === "edit") await me.client.edit(target(), "diubah");
+    else await me.client.remove(target());
+    await me.connect();
+    await until(async () => expect(await me.store.countUnsent()).toBe(0));
+    expect(me.texts(chat.id)).toEqual(["awal"]);
+    expect(server.state.received).toHaveLength(1);
+  });
+
+  test.each(["langsung", "sinkron"])("delete yang datang %s mengosongkan pesan", async (way) => {
+    const one = file();
+    const { server, chat, first, me, target } = await ready({
+      kind: "file",
+      fileId: one.id,
+      payload: packFile(one),
+    });
+    if (way === "langsung") await me.connect();
+    const deletion = server.add(chat.id, { id: id(), kind: "delete", targetId: first.id }, ME);
+    deletion.payload = "";
+    if (way === "langsung") server.emit(deletion);
+    else await me.connect();
+
+    await until(() => expect(me.files.removed).toEqual([one.id]));
+    await me.synced(chat.id, 2);
+    expect(target().payload).toBe("");
+    expect(me.store.view(chat.id)).toHaveLength(1);
+  });
+
+  /** Pesan 1 dan 2, lalu `changes` edit, lalu tiga pesan baru yang sudah ada di perangkat. */
+  async function older(changes: number, hasVisible: boolean) {
+    const server = await fakeServer(3);
+    const chat = server.open(hasVisible ? 2 : 0);
+    const ids = server.messages(chat.id).map((m) => m.id);
+    for (let i = 0; i < changes; i++) {
+      server.add(chat.id, { kind: "edit", targetId: ids[0] ?? id() });
+    }
+    for (let i = 0; i < 3; i++) server.add(chat.id);
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, chat.lastSeq + changes + 3);
+    server.state.queries.length = 0;
+    return { server, chat, me };
+  }
+  const info = async (server: FakeServer, chatId: string) =>
+    server.messages(chatId).map((m) => m.seq);
+
+  test("loadOlder lanjut kalau satu halaman isinya hanya edit", async () => {
+    const { server, chat, me } = await older(4, true);
+    await me.client.loadOlder(chat.id);
+    expect(server.state.queries).toHaveLength(2);
+    expect(me.seqs(chat.id)).toEqual([1, 2, 7, 8, 9]);
+    expect(await info(server, chat.id)).toHaveLength(9);
+  });
+
+  test("loadOlder berhenti kalau sudah habis", async () => {
+    const { server, chat, me } = await older(6, false);
+    await me.client.loadOlder(chat.id);
+    expect(server.state.queries).toHaveLength(2);
+    expect((await me.store.getConversation(chat.id))?.hasOlder).toBe(false);
+    await me.client.loadOlder(chat.id);
+    expect(server.state.queries).toHaveLength(2);
+  });
+
+  /** Perangkat baru: `visible` pesan, lalu `changes` edit sebagai yang terbaru. */
+  async function fresh(visible: number, changes: number) {
+    const server = await fakeServer(3);
+    const chat = server.open(visible);
+    const targetId = server.messages(chat.id)[0]?.id ?? id();
+    for (let i = 0; i < changes; i++) server.add(chat.id, { kind: "edit", targetId });
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, visible + changes);
+    return { server, chat, me };
+  }
+
+  test.each([
+    [3, 2],
+    [7, 3],
+  ])("perangkat baru, %i edit terbaru: diambil sampai ada pesan", async (changes, pages) => {
+    const { server, chat, me } = await fresh(2, changes);
+    await until(() => expect(me.seqs(chat.id)).toEqual([1, 2]));
+    expect(server.state.queries).toHaveLength(pages);
+    expect(server.state.queries[0]).toEqual({});
+  });
+
+  test.each([
+    [2, 1],
+    [7, 3],
+  ])("perangkat baru, hanya %i edit: berhenti kalau habis", async (changes, pages) => {
+    const { server, chat, me } = await fresh(0, changes);
+    await until(async () =>
+      expect((await me.store.getConversation(chat.id))?.hasOlder).toBe(false),
+    );
+    expect(server.state.queries).toHaveLength(pages);
+    expect(me.seqs(chat.id)).toEqual([]);
   });
 });

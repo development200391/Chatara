@@ -1,5 +1,6 @@
 import type { Conversation, Member, Message } from "@chatara/shared";
 import { beforeEach, describe, expect, test } from "vitest";
+import { packFile } from "../src/file.ts";
 import type { LocalMessage, LocalStore } from "../src/store.ts";
 
 export const USER = "ani";
@@ -24,6 +25,7 @@ export const message = (seq: number, conversationId = A): Message => ({
   seq,
   senderId: "budi",
   kind: "text",
+  targetId: null,
   enc: 0,
   payload: `pesan ${seq}`,
   createdAt: at(seq),
@@ -34,6 +36,7 @@ export const pending = (id: string, minute = 100, conversationId = A): LocalMess
   conversationId,
   senderId: USER,
   kind: "text",
+  targetId: null,
   enc: 0,
   payload: id,
   createdAt: at(minute),
@@ -293,6 +296,112 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
         [A]: 1,
         [B]: 1,
       });
+    });
+  });
+
+  describe("balas, edit, dan hapus", () => {
+    const change = (seq: number, kind: "edit" | "delete", of: number): Message => ({
+      ...message(seq),
+      kind,
+      targetId: message(of).id,
+      payload: kind === "edit" ? `edit ${seq}` : "",
+    });
+    const reply = (seq: number, of: number) => ({ ...message(seq), targetId: message(of).id });
+    const fill = async (...all: Message[]) => {
+      await store.saveConversations([conversation()]);
+      for (const each of all) expect(await store.receive(each)).toBe(true);
+    };
+    const shown = async (limit = 100) =>
+      (await store.listMessages(A, limit)).map((each) => [each.seq ?? each.id, each.payload]);
+
+    test("listMessages: tanpa edit dan delete, isinya sudah diterapkan", async () => {
+      await fill(message(1), message(2), change(3, "edit", 1), change(4, "delete", 2));
+      expect(await shown()).toEqual([
+        [1, "edit 3"],
+        [2, ""],
+      ]);
+      expect((await store.listMessages(A, 1)).map((each) => each.seq)).toEqual([2]);
+    });
+
+    test("limit hanya menghitung pesan yang tampil", async () => {
+      await fill(message(1), message(2), change(3, "edit", 1), change(4, "edit", 1));
+      expect(await shown(2)).toEqual([
+        [1, "edit 4"],
+        [2, "pesan 2"],
+      ]);
+    });
+
+    test("perubahan yang belum terkirim langsung terlihat dan tidak tampil sendiri", async () => {
+      await fill(message(1));
+      const edit = { ...pending("p1"), kind: "edit", targetId: message(1).id, payload: "baru" };
+      await store.addPending(edit);
+      const list = await store.listMessages(A, 10);
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ payload: "baru", isEdited: true, isChanging: true });
+      expect((await store.listOutbox()).map((each) => [each.id, each.targetId])).toEqual([
+        ["p1", message(1).id],
+      ]);
+      expect(await store.countUnsent()).toBe(1);
+      expect((await store.listChats())[0]?.last).toMatchObject({
+        id: message(1).id,
+        payload: "baru",
+      });
+    });
+
+    test("listChats: last memakai hasil edit, unread tanpa edit dan delete", async () => {
+      const member: Member = {
+        id: USER,
+        phone: "+6281200000001",
+        name: null,
+        about: null,
+        avatarKey: null,
+        role: "member",
+        deliveredSeq: 0,
+        readSeq: 0,
+      };
+      await store.saveConversations([{ ...conversation(), members: [member] }]);
+      for (const each of [message(1), message(2), change(3, "edit", 2), change(4, "delete", 1)]) {
+        await store.receive(each);
+      }
+      const [chat] = await store.listChats();
+      expect(chat?.last).toMatchObject({ seq: 2, payload: "edit 3", isEdited: true });
+      expect(chat?.unread).toBe(2);
+    });
+
+    test("listChats: chat tanpa pesan yang tampil tidak gagal", async () => {
+      await store.saveConversations([conversation(A, 2), conversation(B)]);
+      await store.saveNewer(A, { messages: [change(2, "delete", 1)], hasMore: true });
+      const chats = await store.listChats();
+      expect(chats.map((each) => each.last)).toEqual([undefined, undefined]);
+      expect(await store.listMessages(A, 10)).toEqual([]);
+    });
+
+    test("findMessages: yang ada saja, dengan hasil editnya", async () => {
+      await fill(message(1), message(2), change(3, "edit", 1));
+      const found = await store.findMessages([message(1).id, "tidak-ada"]);
+      expect(found.map((each) => [each.seq, each.payload])).toEqual([[1, "edit 3"]]);
+      expect(await store.findMessages([])).toEqual([]);
+    });
+
+    test("erase: pesan dan editannya kosong, balasannya utuh, ID file dikembalikan", async () => {
+      const file = {
+        id: "01890a5d-ac96-774b-bcce-b302099a8057",
+        size: 1,
+        kind: "file" as const,
+        name: "a.pdf",
+      };
+      const document = { ...message(1), kind: "file", payload: packFile(file) };
+      await fill(document, message(2), change(3, "edit", 2), reply(4, 2), reply(5, 1));
+
+      expect(await store.erase([document.id, message(2).id, "tidak-ada"])).toEqual([file.id]);
+      expect(await shown()).toEqual([
+        [1, ""],
+        [2, ""],
+        [4, "pesan 4"],
+        [5, "pesan 5"],
+      ]);
+      // Diulang tidak mengembalikan file yang sama.
+      expect(await store.erase([document.id])).toEqual([]);
     });
   });
 

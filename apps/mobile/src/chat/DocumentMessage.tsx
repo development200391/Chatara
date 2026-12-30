@@ -11,10 +11,11 @@ import { useFile } from "./useFile.ts";
 interface DocumentMessageProps {
   document: DocumentFile;
   own: boolean;
+  onLongPress: () => void;
 }
 
 /** File di dalam chat. Tekan untuk mengunduh, lalu tekan lagi untuk membukanya. */
-export function DocumentMessage({ document, own }: DocumentMessageProps) {
+export function DocumentMessage({ document, own, onLongPress }: DocumentMessageProps) {
   const theme = useTheme();
   const { local, isLoading, progress, failed, download, cancel } = useFile(document);
   const [note, setNote] = useState<keyof typeof notes>();
@@ -45,6 +46,7 @@ export function DocumentMessage({ document, own }: DocumentMessageProps) {
     <Pressable
       // Gagalnya hanya kalau pengguna batal memilih folder.
       onPress={() => handlePress().catch(() => {})}
+      onLongPress={onLongPress}
       accessibilityRole="button"
       accessibilityLabel={`${document.name}, ${detail}`}
       accessibilityHint={isLoading ? "Membatalkan unduhan" : local ? "Membuka file" : "Mengunduh"}

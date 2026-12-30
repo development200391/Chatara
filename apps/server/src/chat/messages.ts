@@ -1,15 +1,23 @@
-import type { Message, MessagePage, MessagesQuery, NewMessage } from "@chatara/shared";
-import { and, asc, desc, eq, gt, isNull, lt, lte } from "drizzle-orm";
+import {
+  isChangeKind,
+  type Message,
+  type MessagePage,
+  type MessagesQuery,
+  type NewMessage,
+} from "@chatara/shared";
+import { and, asc, desc, eq, gt, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Session } from "../auth/tokens.ts";
-import type { Database } from "../db/client.ts";
+import type { Database, Transaction } from "../db/client.ts";
 import { conversationMembers, conversations, messages } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
-import { attachFile } from "../files/files.ts";
+import { attachFile, detachFile } from "../files/files.ts";
 import { conversationNotFound } from "./conversations.ts";
 
 const PAGE_SIZE = 50;
 
-const idTaken = () => new ApiError(400, "invalid_request", "ID pesan sudah dipakai.");
+const invalid = (message: string) => new ApiError(400, "invalid_request", message);
+const idTaken = () => invalid("ID pesan sudah dipakai.");
 
 export const messageColumns = {
   id: messages.id,
@@ -17,6 +25,7 @@ export const messageColumns = {
   seq: messages.seq,
   senderId: messages.senderId,
   kind: messages.kind,
+  targetId: messages.targetId,
   enc: messages.enc,
   payload: messages.payload,
   createdAt: messages.createdAt,
@@ -29,12 +38,52 @@ export const toMessage = (row: MessageRow): Message => ({
   createdAt: row.createdAt.toISOString(),
 });
 
-interface SavedMessage {
+export interface SavedMessage {
   message: Message;
   memberIds: string[];
   /** `false` kalau ini pengiriman ulang dari pesan yang sudah tersimpan. */
   isNew: boolean;
+  /** Anggota yang bergabung setelah pesan yang diedit, jadi tidak boleh melihat isinya. */
+  hiddenFrom?: string[];
+  /** File milik pesan yang baru dihapus. Isinya masih ada di penyimpanan file. */
+  detachedFileId?: string | undefined;
 }
+
+/**
+ * Yang dibalas boleh pesan siapa saja. Yang diubah hanya pesan sendiri yang belum dihapus.
+ * Hasilnya nomor urut pesan yang dituju.
+ */
+async function requireTarget(
+  tx: Transaction,
+  userId: string,
+  targetId: string,
+  { kind, conversationId }: Pick<NewMessage, "kind" | "conversationId">,
+) {
+  const [target] = await tx
+    .select({
+      seq: messages.seq,
+      senderId: messages.senderId,
+      kind: messages.kind,
+      payload: messages.payload,
+    })
+    .from(messages)
+    .where(and(eq(messages.id, targetId), eq(messages.conversationId, conversationId)));
+  if (!target || target.kind === "system" || isChangeKind(target.kind)) {
+    throw invalid("Pesan yang dituju tidak ditemukan.");
+  }
+  if (!isChangeKind(kind)) return target.seq;
+  if (target.senderId !== userId) throw invalid("Hanya pesan sendiri yang bisa diubah.");
+  if (target.payload === "") throw invalid("Pesan ini sudah dihapus.");
+  if (kind === "edit" && target.kind !== "text") throw invalid("Hanya teks yang bisa diedit.");
+  return target.seq;
+}
+
+/** Mengosongkan isi pesan dan semua editannya. */
+const eraseMessage = (tx: Transaction, id: string) =>
+  tx
+    .update(messages)
+    .set({ payload: "" })
+    .where(or(eq(messages.id, id), and(eq(messages.targetId, id), eq(messages.kind, "edit"))));
 
 /**
  * Menyimpan pesan dan memberinya nomor urut. Pesan dengan ID yang sama hanya disimpan sekali,
@@ -55,7 +104,7 @@ export function saveMessage(
       .for("update");
     // Dibaca setelah kuncinya didapat, supaya yang baru saja dikeluarkan tidak ikut terbaca.
     const members = await tx
-      .select({ userId: conversationMembers.userId })
+      .select({ userId: conversationMembers.userId, joinedSeq: conversationMembers.joinedSeq })
       .from(conversationMembers)
       .where(
         and(
@@ -77,6 +126,13 @@ export function saveMessage(
       return { message: toMessage(existing), memberIds, isNew: false };
     }
 
+    const { kind, targetId } = input;
+    const targetSeq = targetId ? await requireTarget(tx, userId, targetId, input) : undefined;
+    const hiddenFrom =
+      kind === "edit" && targetSeq !== undefined
+        ? members.filter((member) => member.joinedSeq >= targetSeq).map((member) => member.userId)
+        : [];
+
     const seq = conversation.lastSeq + 1;
     const [saved] = await tx
       .insert(messages)
@@ -86,12 +142,17 @@ export function saveMessage(
       .returning(messageColumns);
     if (!saved) throw idTaken();
     if (fileId) await attachFile(tx, userId, fileId, input.id);
+    let detachedFileId: string | undefined;
+    if (kind === "delete" && targetId) {
+      await eraseMessage(tx, targetId);
+      detachedFileId = await detachFile(tx, targetId);
+    }
     await tx
       .update(conversations)
       .set({ lastSeq: seq })
       .where(eq(conversations.id, input.conversationId));
 
-    return { message: toMessage(saved), memberIds, isNew: true };
+    return { message: toMessage(saved), memberIds, isNew: true, hiddenFrom, detachedFileId };
   });
 }
 
@@ -112,9 +173,18 @@ export async function listMessages(
     );
   if (!member) throw conversationNotFound();
 
+  const target = alias(messages, "target");
   const rows = await db
-    .select(messageColumns)
+    .select({
+      ...messageColumns,
+      // Editan dari pesan yang tidak boleh dilihat dikirim tanpa isi, supaya nomornya tetap urut.
+      payload: sql<string>`case
+        when ${messages.kind} = 'edit' and ${target.seq} <= ${member.joinedSeq} then ''
+        else ${messages.payload}
+      end`,
+    })
     .from(messages)
+    .leftJoin(target, eq(target.id, messages.targetId))
     .where(
       and(
         eq(messages.conversationId, conversationId),

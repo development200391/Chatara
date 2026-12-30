@@ -5,14 +5,22 @@ import {
   formatSize,
   messageOf,
   previewUrl,
-  TEXT_MAX,
+  type Quote,
 } from "@chatara/client-core";
-import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import { fontFamily, malam, useTheme } from "../theme.ts";
+import { useEffect, useRef, useState } from "react";
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  type TextInputInstance,
+  View,
+} from "react-native";
+import { malam, useTheme } from "../theme.ts";
 import { Button } from "../ui/Button.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Hint, Text } from "../ui/Text.tsx";
+import { MessageInput } from "./MessageInput.tsx";
 import {
   type Prepared,
   pickDocuments,
@@ -20,17 +28,31 @@ import {
   prepareDocument,
   prepareMedia,
 } from "./prepare.ts";
+import { QuoteText } from "./QuoteText.tsx";
 import { type Recording, VoiceRecorder } from "./VoiceRecorder.tsx";
 
 interface ComposerProps {
   title: string;
+  /** Digantikan `EditBox`. Yang sudah ditulis tidak boleh hilang, jadi hanya disembunyikan. */
+  isHidden: boolean;
+  /** Pesan yang sedang dibalas. */
+  reply: (Quote & { id: string }) | undefined;
+  onCancelReply: () => void;
   onTyping: () => void;
   /** `text` boleh kosong kalau ada filenya. */
   onSend: (text: string, files: Prepared[]) => Promise<void>;
 }
 
-export function Composer({ title, onTyping, onSend }: ComposerProps) {
+export function Composer({
+  title,
+  isHidden,
+  reply,
+  onCancelReply,
+  onTyping,
+  onSend,
+}: ComposerProps) {
   const theme = useTheme();
+  const input = useRef<TextInputInstance>(null);
   const [text, setText] = useState("");
   const [isChoosing, setIsChoosing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -38,6 +60,11 @@ export function Composer({ title, onTyping, onSend }: ComposerProps) {
 
   const trimmed = text.trim();
   const isEmpty = !trimmed && items.length === 0 && !busy;
+
+  const replyId = reply?.id;
+  useEffect(() => {
+    if (replyId) input.current?.focus();
+  }, [replyId]);
 
   async function deliver(message: string, files: Prepared[]) {
     try {
@@ -66,7 +93,13 @@ export function Composer({ title, onTyping, onSend }: ComposerProps) {
   }
 
   return (
-    <View>
+    <View style={isHidden && styles.hidden}>
+      {reply && (
+        <View style={styles.reply}>
+          <QuoteText {...reply} />
+          <Button kind="link" title="Batal" onPress={onCancelReply} />
+        </View>
+      )}
       {isChoosing && (
         <View style={styles.choices}>
           <Button
@@ -125,19 +158,14 @@ export function Composer({ title, onTyping, onSend }: ComposerProps) {
         >
           <Icon name="add" color={theme.text} />
         </Pressable>
-        <TextInput
-          accessibilityLabel={`Pesan untuk ${title}`}
-          placeholder="Tulis pesan"
-          placeholderTextColor={theme.textSoft}
-          cursorColor={theme.text}
-          multiline
-          maxLength={TEXT_MAX}
+        <MessageInput
+          ref={input}
+          label={`Pesan untuk ${title}`}
           value={text}
-          onChangeText={(value) => {
+          onChange={(value) => {
             setText(value);
             if (value) onTyping();
           }}
-          style={[styles.input, { color: theme.text, borderColor: theme.line }]}
         />
         {isEmpty ? (
           <Pressable
@@ -234,6 +262,14 @@ function TrayItem({ prepared: { attachment, uri } }: { prepared: Prepared }) {
 }
 
 const styles = StyleSheet.create({
+  hidden: { display: "none" },
+  reply: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingHorizontal: 16,
+  },
   choices: { flexDirection: "row", gap: 8, paddingHorizontal: 16 },
   tray: { gap: 8, paddingHorizontal: 16, paddingTop: 8 },
   thumbnail: { width: 72, height: 72, borderRadius: 14 },
@@ -287,15 +323,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   busy: { opacity: 0.4 },
-  input: {
-    flex: 1,
-    minHeight: 48,
-    maxHeight: 160,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderWidth: 2,
-    borderRadius: 24,
-    fontFamily,
-    fontSize: 16,
-  },
 });

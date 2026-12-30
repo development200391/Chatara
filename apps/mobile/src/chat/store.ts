@@ -12,7 +12,9 @@ import {
   readSeqOf,
   receiveMessage,
   replacedPhotos,
+  unpackFile,
   updateMember,
+  withChanges,
 } from "@chatara/client-core";
 
 type Value = string | number | null;
@@ -51,7 +53,13 @@ const migrations = [
    );
    CREATE INDEX messages_by_seq ON messages (conversationId, seq);
    CREATE INDEX messages_unsent ON messages (id) WHERE status <> 'sent';`,
+  `ALTER TABLE messages ADD COLUMN targetId TEXT;
+   CREATE INDEX messages_by_target ON messages (targetId) WHERE targetId IS NOT NULL;`,
 ];
+
+/** Pesan yang tampil sendiri. Edit dan hapus hanya mengubah pesan lain. */
+const isShown = "kind NOT IN ('edit', 'delete')";
+const marksFor = (values: unknown[]) => values.map(() => "?").join(", ");
 
 function migrate(db: Database) {
   db.execSync("PRAGMA journal_mode = WAL");
@@ -101,12 +109,13 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
   }
 
   function insertMessage(message: LocalMessage, orReplace = "") {
-    const { id, conversationId, seq = null, senderId, kind, enc, payload } = message;
+    const { id, conversationId, seq = null, senderId, kind, targetId, enc, payload } = message;
+    const { createdAt, status } = message;
     db.runSync(
       `INSERT ${orReplace} INTO messages
-         (id, conversationId, seq, senderId, kind, enc, payload, createdAt, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, conversationId, seq, senderId, kind, enc, payload, message.createdAt, message.status],
+         (id, conversationId, seq, senderId, kind, targetId, enc, payload, createdAt, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, conversationId, seq, senderId, kind, targetId, enc, payload, createdAt, status],
     );
   }
 
@@ -121,7 +130,7 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
   function countUnread(conversation: LocalConversation) {
     const [row] = db.getAllSync<{ count: number }>(
       `SELECT COUNT(*) AS count FROM messages
-       WHERE conversationId = ? AND seq > ? AND senderId <> ? AND kind <> 'system'`,
+       WHERE conversationId = ? AND seq > ? AND senderId <> ? AND kind <> 'system' AND ${isShown}`,
       [conversation.id, readSeqOf(conversation, userId), userId],
     );
     return row?.count ?? 0;
@@ -129,6 +138,12 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
 
   const listMessages = (condition: string, params: Value[]) =>
     db.getAllSync<MessageRow>(`SELECT * FROM messages WHERE ${condition}`, params).map(toMessage);
+
+  /** Menerapkan edit dan hapus ke pesan yang ditujunya. */
+  function resolve(found: LocalMessage[]) {
+    const ids = found.map(({ id }) => id);
+    return withChanges(found, listMessages(`targetId IN (${marksFor(ids)})`, ids));
+  }
 
   return {
     async saveConversations(conversations) {
@@ -185,6 +200,19 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
       if (change) save(change);
     },
 
+    async erase(ids) {
+      const marks = marksFor(ids);
+      const erased = listMessages(`id IN (${marks})`, ids);
+      write(() => {
+        db.runSync(
+          `UPDATE messages SET payload = ''
+           WHERE id IN (${marks}) OR (kind = 'edit' AND targetId IN (${marks}))`,
+          [...ids, ...ids],
+        );
+      });
+      return erased.flatMap((message) => unpackFile(message)?.id ?? []);
+    },
+
     async addPending(message) {
       write(() => insertMessage(message));
     },
@@ -220,18 +248,24 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
         listMessages(
           `id IN (SELECT (
              SELECT id FROM messages
-             WHERE conversationId = conversations.id AND seq IS NOT NULL
+             WHERE conversationId = conversations.id AND seq IS NOT NULL AND ${isShown}
              ORDER BY seq DESC LIMIT 1
            ) FROM conversations)`,
           [],
         ),
       );
       // Map menyimpan yang terakhir, jadi yang tersisa adalah yang paling baru ditulis.
-      const unsent = byConversation(listMessages("status <> 'sent' ORDER BY id", []));
+      const unsent = byConversation(
+        listMessages(`status <> 'sent' AND ${isShown} ORDER BY id`, []),
+      );
+      const conversations = allConversations();
+      const latest = byConversation(
+        resolve(conversations.flatMap(({ id }) => latestOf(sent.get(id), unsent.get(id)) ?? [])),
+      );
       return newestFirst(
-        allConversations().map((conversation) => ({
+        conversations.map((conversation) => ({
           conversation,
-          last: latestOf(sent.get(conversation.id), unsent.get(conversation.id)),
+          last: latest.get(conversation.id),
           unread: countUnread(conversation),
         })),
       );
@@ -239,15 +273,19 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
 
     async listMessages(conversationId, limit) {
       const firstSeq = findConversation(conversationId)?.firstSeq ?? 0;
-      const sent = listMessages("conversationId = ? AND seq >= ? ORDER BY seq DESC LIMIT ?", [
-        conversationId,
-        firstSeq,
-        limit,
-      ]);
-      const unsent = listMessages("conversationId = ? AND status <> 'sent' ORDER BY id", [
-        conversationId,
-      ]);
-      return [...sent.reverse(), ...unsent];
+      const sent = listMessages(
+        `conversationId = ? AND seq >= ? AND ${isShown} ORDER BY seq DESC LIMIT ?`,
+        [conversationId, firstSeq, limit],
+      );
+      const unsent = listMessages(
+        `conversationId = ? AND status <> 'sent' AND ${isShown} ORDER BY id`,
+        [conversationId],
+      );
+      return [...resolve(sent.reverse()), ...unsent];
+    },
+
+    async findMessages(ids) {
+      return resolve(listMessages(`id IN (${marksFor(ids)})`, ids));
     },
 
     close: () => db.closeSync(),

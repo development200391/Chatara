@@ -1,7 +1,7 @@
 import {
   type ClientEvents,
   idSchema,
-  type Message,
+  isChangeKind,
   newMessageSchema,
   type Presence,
   receiptSchema,
@@ -18,10 +18,10 @@ import { isActive } from "./auth/sessions.ts";
 import { readAccessToken, type Session } from "./auth/tokens.ts";
 import { findPartnerIds } from "./chat/conversations.ts";
 import type { GroupUpdate } from "./chat/groups.ts";
-import { saveMessage } from "./chat/messages.ts";
+import { type SavedMessage, saveMessage } from "./chat/messages.ts";
 import { saveReceipt } from "./chat/receipts.ts";
 import { parseInput, toFailure } from "./errors.ts";
-import { requireUploaded } from "./files/files.ts";
+import { removeIfUnused, requireUploaded } from "./files/files.ts";
 import type { FileStorage } from "./files/storage.ts";
 import type { Notify } from "./push/notify.ts";
 
@@ -114,11 +114,16 @@ export function createRealtime(
         if (!(await isActive(db, session))) throw unauthorized();
         const { fileId } = newMessage;
         if (fileId) await requireUploaded(db, storage, session.userId, fileId);
-        const { message, memberIds, isNew } = await saveMessage(db, session, newMessage);
+        const saved = await saveMessage(db, session, newMessage);
+        const { message, isNew, detachedFileId } = saved;
         reply({ ok: true, seq: message.seq, createdAt: message.createdAt });
         // Yang dikirim ulang sudah pernah disiarkan. Kalau disiarkan lagi, notifikasinya dobel.
         if (isNew) {
-          publish(message, memberIds, socket.id).catch((error) => app.log.error(error));
+          publish(saved, socket.id).catch((error) => app.log.error(error));
+        }
+        if (detachedFileId) {
+          // Kalau gagal, dihapus oleh pembersihan rutin.
+          removeIfUnused(db, storage, detachedFileId).catch((error) => app.log.error(error));
         }
       } catch (error) {
         reply({ ok: false, ...toFailure(error, app.log).body });
@@ -205,20 +210,25 @@ export function createRealtime(
   }
 
   /** Ke semua perangkat semua anggota, termasuk perangkat lain milik pengirim. */
-  async function publish(message: Message, memberIds: string[], senderSocketId: string) {
+  async function publish(
+    { message, memberIds, hiddenFrom = [] }: SavedMessage,
+    senderSocketId: string,
+  ) {
     const sockets = await io.in(memberIds.map(userRoom)).except(senderSocketId).fetchSockets();
     // Satu perangkat bisa punya beberapa sambungan, contohnya beberapa tab di browser.
     const replies = new Map<string, Promise<boolean>[]>();
     for (const { id, data } of sockets) {
+      const isHidden = hiddenFrom.includes(data.session.userId);
       const visible = io
         .in(id)
         .timeout(REPLY_TIMEOUT_MS)
-        .emitWithAck("message:new", message)
+        .emitWithAck("message:new", isHidden ? { ...message, payload: "" } : message)
         .then(([reply]) => reply?.visible === true)
         .catch(() => false);
       const { deviceId } = data.session;
       replies.set(deviceId, [...(replies.get(deviceId) ?? []), visible]);
     }
+    if (isChangeKind(message.kind)) return;
     await notify(message, memberIds, async (deviceId) =>
       (await Promise.all(replies.get(deviceId) ?? [])).includes(true),
     );

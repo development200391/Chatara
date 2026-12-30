@@ -6,6 +6,10 @@ export interface LocalMessage extends Omit<Message, "seq"> {
   seq?: number;
   /** `uploading` berarti filenya belum sampai, jadi pesannya belum bisa dikirim. */
   status: "uploading" | "pending" | "sent" | "failed";
+  /** Isinya hasil edit. Diisi saat pesannya dibaca, dan tidak ikut disimpan. */
+  isEdited?: boolean;
+  /** Edit atau hapusnya belum sampai ke server. Juga tidak ikut disimpan. */
+  isChanging?: boolean;
 }
 
 export type UnsentStatus = Exclude<LocalMessage["status"], "sent">;
@@ -54,6 +58,12 @@ export interface ChatStore {
   /** Menyimpan pesan yang lebih lama dari yang sudah ada. */
   saveOlder(conversationId: string, page: MessagePage): Promise<void>;
 
+  /**
+   * Mengosongkan isi pesan yang dihapus, juga semua editannya. Hasilnya ID filenya, untuk dihapus
+   * dari perangkat.
+   */
+  erase(ids: string[]): Promise<string[]>;
+
   addPending(message: LocalMessage): Promise<void>;
   /** Yang masih menunggu diunggah atau dikirim, urut dari yang paling dulu ditulis. */
   listOutbox(): Promise<LocalMessage[]>;
@@ -71,12 +81,17 @@ export interface Chat {
   unread: number;
 }
 
-/** Yang dibaca tampilan dari penyimpanan di perangkat. */
+/**
+ * Yang dibaca tampilan dari penyimpanan di perangkat. Pesan `edit` dan `delete` tidak pernah ikut,
+ * karena sudah diterapkan ke pesan yang ditujunya.
+ */
 export interface LocalStore extends ChatStore {
   /** Semua percakapan, yang terbaru di atas. */
   listChats(): Promise<Chat[]>;
   /** Pesan terbaru sebanyak `limit`, lalu yang belum terkirim. Urut dari yang paling lama. */
   listMessages(conversationId: string, limit: number): Promise<LocalMessage[]>;
+  /** Yang tidak ada di perangkat ini dilewati. */
+  findMessages(ids: string[]): Promise<LocalMessage[]>;
   /** Pesan yang akan hilang kalau penyimpanannya dihapus, termasuk yang gagal terkirim. */
   countUnsent(): Promise<number>;
   close(): void;

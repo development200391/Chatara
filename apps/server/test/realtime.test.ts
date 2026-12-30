@@ -153,6 +153,7 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
       expect(await next(socket)).toEqual({
         ...input,
         seq: 1,
+        targetId: null,
         senderId: a.user.id,
         createdAt: reply.createdAt,
       });

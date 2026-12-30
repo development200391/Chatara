@@ -3,6 +3,8 @@ import {
   addMembersSchema,
   GROUP_MAX,
   groupEventSchema,
+  isChangeKind,
+  newMessageSchema,
   openConversationSchema,
   receiptSchema,
   TITLE_MAX,
@@ -84,5 +86,40 @@ describe("receiptSchema", () => {
     { conversationId: undefined },
   ])("menolak %o", (wrong) => {
     expect(receiptSchema.safeParse({ ...receipt, ...wrong }).success).toBe(false);
+  });
+});
+
+describe("newMessageSchema: balas, edit, dan hapus", () => {
+  const text = { id, conversationId: id, kind: "text", enc: 0, payload: "halo" };
+  const edit = { ...text, kind: "edit", targetId: id };
+  const remove = { ...edit, kind: "delete", payload: "" };
+  const file = { ...text, kind: "file", fileId: id };
+  const valid = (value: object) => newMessageSchema.safeParse(value).success;
+
+  test("diterima: edit, delete, dan balasan teks atau file", () => {
+    for (const value of [edit, remove, { ...text, targetId: id }, { ...file, targetId: id }]) {
+      expect(newMessageSchema.parse(value)).toEqual(value);
+    }
+  });
+
+  test.each([
+    { ...edit, targetId: undefined },
+    { ...remove, targetId: undefined },
+    { ...edit, targetId: "abc" },
+    { ...remove, payload: "isi" },
+    { ...edit, payload: "" },
+    { ...text, payload: "" },
+    { ...file, payload: "" },
+    { ...edit, fileId: id },
+    { ...remove, fileId: id },
+    { ...text, fileId: id },
+    { ...file, fileId: undefined },
+  ])("ditolak %o", (value) => {
+    expect(valid(value)).toBe(false);
+  });
+
+  test("isChangeKind", () => {
+    expect(["edit", "delete"].map(isChangeKind)).toEqual([true, true]);
+    for (const kind of ["text", "image", "system", ""]) expect(isChangeKind(kind)).toBe(false);
   });
 });

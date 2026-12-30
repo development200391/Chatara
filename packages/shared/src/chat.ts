@@ -71,23 +71,32 @@ export const conversationListSchema = z.array(conversationSchema);
 
 /** Jenis pesan yang isinya sebuah file. */
 export const fileKindSchema = z.enum(["image", "video", "file", "voice"]);
+const isFileKind = (kind: string) => fileKindSchema.safeParse(kind).success;
+
+const changeKindSchema = z.enum(["edit", "delete"]);
+/** Mengubah pesan yang sudah ada, jadi tidak tampil sebagai pesan sendiri. */
+export const isChangeKind = (kind: string) => changeKindSchema.safeParse(kind).success;
 
 export const newMessageSchema = z
   .object({
     /** Dibuat di perangkat pengirim, supaya pengiriman ulang tidak membuat pesan dobel. */
     id: clientIdSchema,
     conversationId: idSchema,
-    kind: z.enum(["text", ...fileKindSchema.options]),
+    kind: z.enum(["text", ...fileKindSchema.options, ...changeKindSchema.options]),
+    /** Pesan yang dibalas, diedit, atau dihapus. */
+    targetId: idSchema.optional(),
     /** File yang sudah diunggah. Server perlu tahu, untuk mengatur siapa yang boleh mengunduhnya. */
     fileId: clientIdSchema.optional(),
     /** Versi enkripsi. 0 berarti belum terenkripsi end-to-end. */
     enc: z.literal(0),
-    /** Tidak dibaca server. */
-    payload: withoutNull(z.string().min(1).max(PAYLOAD_MAX)),
+    /** Tidak dibaca server. Hanya kosong untuk `delete`. */
+    payload: withoutNull(z.string().max(PAYLOAD_MAX)),
   })
-  .refine(({ kind, fileId }) => (kind === "text") === (fileId === undefined), {
-    path: ["fileId"],
-  });
+  .refine(({ kind, fileId }) => isFileKind(kind) === (fileId !== undefined), { path: ["fileId"] })
+  .refine(({ kind, targetId }) => !isChangeKind(kind) || targetId !== undefined, {
+    path: ["targetId"],
+  })
+  .refine(({ kind, payload }) => (kind === "delete") === (payload === ""), { path: ["payload"] });
 
 export const messageSchema = z.object({
   id: z.uuid(),
@@ -96,7 +105,10 @@ export const messageSchema = z.object({
   senderId: z.uuid(),
   /** Bukan enum, supaya aplikasi versi lama tidak rusak saat menerima jenis pesan baru. */
   kind: z.string(),
+  /** Pesan yang dibalas, diedit, atau dihapus. */
+  targetId: z.uuid().nullable(),
   enc: z.number().int(),
+  /** Kosong kalau pesannya sudah dihapus. */
   payload: z.string(),
   createdAt: z.iso.datetime(),
 });

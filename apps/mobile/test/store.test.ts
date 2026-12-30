@@ -62,18 +62,50 @@ describe("berkas database", () => {
     expect(await boundsOf(after)).toEqual([1, 1, 1, false]);
   });
 
+  test("versi 1 naik ke versi 2 tanpa kehilangan pesan", async () => {
+    const path = tempFile();
+    const first = open(path);
+    first.execSync(`CREATE TABLE conversations (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY, conversationId TEXT NOT NULL, seq INTEGER, senderId TEXT NOT NULL,
+        kind TEXT NOT NULL, enc INTEGER NOT NULL, payload TEXT NOT NULL,
+        createdAt TEXT NOT NULL, status TEXT NOT NULL
+      );
+      CREATE INDEX messages_by_seq ON messages (conversationId, seq);
+      CREATE INDEX messages_unsent ON messages (id) WHERE status <> 'sent';
+      PRAGMA user_version = 1;`);
+    const known = { ...conversation(A, 1), syncedSeq: 1, firstSeq: 1, hasOlder: false };
+    first.runSync("INSERT INTO conversations VALUES (?, ?)", [A, JSON.stringify(known)]);
+    const { id, senderId, payload, createdAt } = message(1);
+    first.runSync("INSERT INTO messages VALUES (?, ?, 1, ?, 'text', 0, ?, ?, 'sent')", [
+      id,
+      A,
+      senderId,
+      payload,
+      createdAt,
+    ]);
+    close(first);
+
+    const second = open(path);
+    const store = createSqliteStore(second, USER);
+    expect(version(second)).toBe(2);
+    expect(await store.listMessages(A, 10)).toEqual([{ ...message(1), status: "sent" }]);
+    await store.receive({ ...message(2), kind: "edit", targetId: id, payload: "baru" });
+    expect((await store.listMessages(A, 10)).map((each) => each.payload)).toEqual(["baru"]);
+  });
+
   test("membuka dua kali tidak mengulang migrasi", async () => {
     const path = tempFile();
     const first = open(path);
     createSqliteStore(first, USER);
-    expect(version(first)).toBe(1);
+    expect(version(first)).toBe(2);
     close(first);
 
     const second = open(path);
     const exec = vi.spyOn(second, "execSync");
     createSqliteStore(second, USER);
     expect(exec.mock.calls).toEqual([["PRAGMA journal_mode = WAL"]]);
-    expect(version(second)).toBe(1);
+    expect(version(second)).toBe(2);
   });
 
   test("migrasi yang gagal tidak menyisakan tabel", () => {

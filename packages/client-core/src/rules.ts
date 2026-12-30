@@ -1,4 +1,11 @@
-import type { Conversation, MemberReceipt, Message, MessagePage, User } from "@chatara/shared";
+import {
+  type Conversation,
+  isChangeKind,
+  type MemberReceipt,
+  type Message,
+  type MessagePage,
+  type User,
+} from "@chatara/shared";
 import { memberOf, withReceipt } from "./receipts.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 
@@ -75,9 +82,35 @@ export function addReceipt(
 export const readSeqOf = (conversation: LocalConversation, ownId: string) =>
   memberOf(conversation, ownId)?.readSeq ?? conversation.lastSeq;
 
-/** Catatan perubahan grup tidak dihitung sebagai pesan yang belum dibaca. */
+/** Catatan perubahan grup, edit, dan hapus tidak dihitung sebagai pesan yang belum dibaca. */
 export const countsAsUnread = ({ senderId, kind }: LocalMessage, ownId: string) =>
-  senderId !== ownId && kind !== "system";
+  senderId !== ownId && kind !== "system" && !isChangeKind(kind);
+
+export const isDeleted = ({ payload }: Pick<LocalMessage, "payload">) => payload === "";
+
+/** Pesan seperti yang dilihat pengguna: isinya hasil edit terakhir, atau kosong kalau dihapus. */
+export function withChanges(messages: LocalMessage[], changes: LocalMessage[]): LocalMessage[] {
+  // Yang belum terkirim ditulis paling akhir.
+  const inOrder = changes
+    .filter(({ kind, status }) => isChangeKind(kind) && status !== "failed")
+    // Isinya dikosongkan server kalau pesan aslinya tidak boleh dilihat.
+    .filter((change) => change.kind === "delete" || !isDeleted(change))
+    .sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || (a.id < b.id ? -1 : 1));
+  const latest = new Map<string | null, LocalMessage>();
+  for (const change of inOrder) {
+    if (latest.get(change.targetId)?.kind !== "delete") latest.set(change.targetId, change);
+  }
+  return messages.map((message) => {
+    const change = latest.get(message.id);
+    if (!change || isDeleted(message)) return message;
+    return {
+      ...message,
+      payload: change.payload,
+      isEdited: change.kind === "edit",
+      isChanging: change.status !== "sent",
+    };
+  });
+}
 
 const photosOf = ({ avatarKey, members }: Conversation) =>
   [avatarKey, ...members.map((member) => member.avatarKey)].filter((key) => key !== null);

@@ -6,11 +6,12 @@ export type Progress = LocalMessage["status"] | "delivered" | "read";
 
 /** Untuk pesan sendiri. Di grup, yang dihitung hanya yang masih menjadi anggota. */
 export function progressOf(
-  { status, seq }: LocalMessage,
+  { status, seq, isChanging }: LocalMessage,
   { members }: LocalConversation,
   ownId: string,
 ): Progress {
   if (status !== "sent" || seq === undefined) return status;
+  if (isChanging) return "pending";
   const others = members.filter(({ id, role }) => id !== ownId && role !== "left");
   if (others.length === 0) return "sent";
   if (others.every(({ readSeq }) => readSeq >= seq)) return "read";

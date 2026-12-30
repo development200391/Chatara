@@ -84,6 +84,16 @@ export async function attachFile(
   if (attached.length === 0) throw invalid("File ini sudah dipakai di pesan lain.");
 }
 
+/** Setelah ini tidak ada yang bisa mengunduhnya lagi. Hasilnya ID filenya, kalau ada. */
+export async function detachFile(tx: Transaction, messageId: string) {
+  const [file] = await tx
+    .update(files)
+    .set({ messageId: null })
+    .where(eq(files.messageId, messageId))
+    .returning({ id: files.id });
+  return file?.id;
+}
+
 /**
  * File di pesan hanya untuk anggota yang bisa melihat pesannya, dan foto grup hanya untuk
  * anggotanya. Foto profil boleh dilihat semua yang sudah login, sama seperti namanya.
@@ -125,26 +135,33 @@ export async function requireReadable(db: Database, userId: string, fileId: stri
 const ofUser = (db: Database) =>
   db.select({ id: users.id }).from(users).where(eq(users.avatarKey, files.id));
 
-/** Menghapus file yang tidak jadi dikirim, foto yang sudah diganti, dan file tanpa pesan. */
-export async function removeUnusedFiles(db: Database, storage: FileStorage) {
+/** Tidak dipakai di pesan, foto profil, atau foto grup mana pun. */
+function isUnused(db: Database) {
   const ofGroup = db
     .select({ id: conversations.id })
     .from(conversations)
     .where(eq(conversations.avatarKey, files.id));
-  const unused = and(
-    isNull(files.messageId),
-    lt(files.createdAt, sql`now() - interval '7 days'`),
-    notExists(ofUser(db)),
-    notExists(ofGroup),
-  );
-  for (const { id } of await db.select({ id: files.id }).from(files).where(unused).limit(1000)) {
-    // Catatannya baru hilang kalau isinya berhasil dihapus, supaya bisa dicoba lagi nanti.
-    await db.transaction(async (tx) => {
-      const removed = await tx
-        .delete(files)
-        .where(and(eq(files.id, id), unused))
-        .returning({ id: files.id });
-      if (removed.length > 0) await storage.remove(id);
-    });
-  }
+  return and(isNull(files.messageId), notExists(ofUser(db)), notExists(ofGroup));
+}
+
+export async function removeIfUnused(db: Database, storage: FileStorage, id: string) {
+  // Catatannya baru hilang kalau isinya berhasil dihapus, supaya bisa dicoba lagi nanti.
+  await db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(files)
+      .where(and(eq(files.id, id), isUnused(db)))
+      .returning({ id: files.id });
+    if (removed.length > 0) await storage.remove(id);
+  });
+}
+
+/** Menghapus file yang tidak jadi dikirim, foto yang sudah diganti, dan file tanpa pesan. */
+export async function removeUnusedFiles(db: Database, storage: FileStorage) {
+  const isOld = lt(files.createdAt, sql`now() - interval '7 days'`);
+  const unused = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(and(isUnused(db), isOld))
+    .limit(1000);
+  for (const { id } of unused) await removeIfUnused(db, storage, id);
 }

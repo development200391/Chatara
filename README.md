@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, centang dibaca, dan status online. Berikutnya balas, edit, dan hapus pesan, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, centang dibaca, status online, serta balas, edit, dan hapus pesan. Berikutnya blokir dan laporkan pengguna, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -162,7 +162,7 @@ Bagian tersulit dari aplikasi chat adalah sinkronisasi. Aturan ini mencegah pesa
 2. **Urutan ditentukan server, bukan jam HP.** Setiap percakapan punya nomor urut (`seq`) yang naik satu per satu. Jam di HP bisa salah.
 3. **Data lokal adalah sumber tampilan.** Layar selalu membaca SQLite atau IndexedDB. Jaringan hanya memperbarui data lokal itu.
 4. **Sinkron pakai nomor terakhir.** Saat tersambung lagi, aplikasi meminta semua pesan setelah `seq` terakhir yang dimilikinya.
-5. **Edit dan hapus juga pesan.** Keduanya disimpan sebagai pesan baru yang menunjuk pesan lama, jadi ikut tersinkron lewat aturan nomor 4.
+5. **Edit dan hapus juga pesan.** Keduanya disimpan sebagai pesan baru yang menunjuk pesan lama, jadi ikut tersinkron lewat aturan nomor 4. Isi pesan yang dihapus dikosongkan di server dan di semua perangkat.
 
 ## Struktur folder
 
@@ -242,7 +242,7 @@ Chatara/
 | `kind` | `text`, `image`, `video`, `file`, `voice`, `edit`, `delete`, `system` |
 | `target_id` | Pesan yang dibalas, diedit, atau dihapus |
 | `enc` | Versi enkripsi. `0` berarti belum terenkripsi end-to-end |
-| `payload` | Isi pesan. Server menyimpan apa adanya dan tidak membaca isinya |
+| `payload` | Isi pesan. Server menyimpan apa adanya dan tidak membaca isinya. Kosong kalau pesannya sudah dihapus |
 | `created_at` | Waktu diterima server |
 
 **files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). `message_id` kosong untuk foto profil dan foto grup. Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
@@ -310,6 +310,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
 - **Foto profil:** bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
+- **Hapus pesan:** isi, semua versi editnya, dan filenya hilang dari server saat itu juga, dan dari perangkat lain begitu tersambung. Yang bisa mengedit dan menghapus hanya pengirimnya.
 - **Status online:** hanya terlihat oleh orang yang pernah dibalas di chat 1-on-1, dan bisa disembunyikan. Yang menyembunyikannya juga tidak melihat status orang lain.
 - **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
@@ -528,7 +529,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 **Status dan interaksi**
 - [x] Centang satu, dua, dan terbaca, termasuk untuk grup
 - [x] Sedang mengetik, online, dan terakhir dilihat, dengan opsi menyembunyikan
-- [ ] Balas, edit, dan hapus pesan
+- [x] Balas, edit, dan hapus pesan
 - [ ] Blokir dan laporkan pengguna
 
 **Selesai kalau:** grup 50 anggota berjalan lancar, foto terkirim di jaringan lambat, dan pengguna yang diblokir benar-benar tidak bisa mengirim pesan.

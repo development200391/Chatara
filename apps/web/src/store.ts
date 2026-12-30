@@ -14,8 +14,11 @@ import {
   receiveMessage,
   replacedPhotos,
   type UnsentStatus,
+  unpackFile,
   updateMember,
+  withChanges,
 } from "@chatara/client-core";
+import { isChangeKind } from "@chatara/shared";
 import Dexie, { type Table } from "dexie";
 
 const PREFIX = "chatara-";
@@ -41,6 +44,7 @@ export function openStore(userId: string): WebStore {
     messages: "id, [conversationId+seq], status",
   });
   db.version(2).stores({ files: "id" });
+  db.version(3).stores({ messages: "id, [conversationId+seq], status, targetId" });
   const conversations: Table<LocalConversation, string> = db.table("conversations");
   const messages: Table<LocalMessage, string> = db.table("messages");
   const files: Table<{ id: string; blob: Blob }, string> = db.table("files");
@@ -58,11 +62,24 @@ export function openStore(userId: string): WebStore {
       return true;
     });
 
+  /** Menerapkan edit dan hapus ke pesan yang ditujunya. */
+  async function resolve(found: LocalMessage[]) {
+    if (found.length === 0) return found;
+    const ids = found.map((message) => message.id).sort();
+    // ID-nya berurutan menurut waktu. Satu rentang jauh lebih cepat daripada mencarinya satu per
+    // satu, dan yang bukan tujuannya tidak berpengaruh.
+    const changes = await messages
+      .where("targetId")
+      .between(ids[0], ids.at(-1), true, true)
+      .toArray();
+    return withChanges(found, changes);
+  }
+
   const unsent = (conversationId: string) =>
     messages
       .where("status")
       .anyOf(UNSENT)
-      .filter((message) => message.conversationId === conversationId)
+      .filter((message) => message.conversationId === conversationId && !isChangeKind(message.kind))
       .sortBy("id");
 
   const countUnread = (conversation: LocalConversation) =>
@@ -81,6 +98,7 @@ export function openStore(userId: string): WebStore {
       .where("[conversationId+seq]")
       .between([conversationId, fromSeq], [conversationId, Dexie.maxKey])
       .reverse()
+      .filter((message) => !isChangeKind(message.kind))
       .limit(limit)
       .toArray();
 
@@ -129,6 +147,18 @@ export function openStore(userId: string): WebStore {
       await update(conversationId, (known) => addOlderPage(known, page));
     },
 
+    erase: (ids) =>
+      transaction(async () => {
+        const erased = await messages.where("id").anyOf(ids).toArray();
+        const edits = await messages
+          .where("targetId")
+          .anyOf(ids)
+          .filter((message) => message.kind === "edit")
+          .toArray();
+        await messages.bulkPut([...erased, ...edits].map((one) => ({ ...one, payload: "" })));
+        return erased.flatMap((message) => unpackFile(message)?.id ?? []);
+      }),
+
     addPending: async (message) => {
       await messages.add(message);
     },
@@ -153,14 +183,17 @@ export function openStore(userId: string): WebStore {
 
     async listChats() {
       const chats = await Promise.all(
-        (await conversations.toArray()).map(async (conversation) => ({
-          conversation,
-          last: latestOf(
+        (await conversations.toArray()).map(async (conversation) => {
+          const last = latestOf(
             (await newest(conversation.id, 0, 1)).at(0),
             (await unsent(conversation.id)).at(-1),
-          ),
-          unread: await countUnread(conversation),
-        })),
+          );
+          return {
+            conversation,
+            last: last && (await resolve([last])).at(0),
+            unread: await countUnread(conversation),
+          };
+        }),
       );
       return newestFirst(chats);
     },
@@ -168,7 +201,12 @@ export function openStore(userId: string): WebStore {
     async listMessages(conversationId, limit) {
       const firstSeq = (await conversations.get(conversationId))?.firstSeq ?? 0;
       const sent = await newest(conversationId, firstSeq, limit);
-      return [...sent.reverse(), ...(await unsent(conversationId))];
+      return [...(await resolve(sent.reverse())), ...(await unsent(conversationId))];
+    },
+
+    async findMessages(ids) {
+      const found = await messages.bulkGet(ids);
+      return resolve(found.filter((message) => message !== undefined));
     },
 
     files: {

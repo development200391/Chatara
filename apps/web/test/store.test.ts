@@ -34,6 +34,25 @@ testStore(() => open());
 
 const bounds = () => boundsOf(store);
 
+test("database versi 2 yang pesannya tanpa targetId tetap terbaca", async () => {
+  const old = new Dexie("chatara-lama");
+  old.version(1).stores({ conversations: "id", messages: "id, [conversationId+seq], status" });
+  old.version(2).stores({ files: "id" });
+  const known = { ...conversation(A, 1), syncedSeq: 1, firstSeq: 1, hasOlder: false };
+  const { targetId: _, ...first } = { ...message(1), status: "sent" as const };
+  const { targetId: __, ...waiting } = pending("p1");
+  await old.table("conversations").put(known);
+  await old.table("messages").bulkPut([first, waiting]);
+  old.close();
+
+  const next = open("lama");
+  expect(await next.listMessages(A, 10)).toEqual([first, waiting]);
+  expect((await next.listChats())[0]?.last).toEqual(waiting);
+  expect(await next.findMessages([first.id])).toEqual([first]);
+  await next.receive({ ...message(2), kind: "edit", targetId: first.id, payload: "baru" });
+  expect((await next.listMessages(A, 10)).map((each) => each.payload)).toEqual(["baru", "p1"]);
+});
+
 describe("banyak tab dan pengguna", () => {
   test("dua tab menulis bersamaan: tidak ada yang hilang atau dobel", async () => {
     const other = open();

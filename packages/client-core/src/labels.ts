@@ -1,5 +1,6 @@
 import { type Attachment, unpackFile } from "./file.ts";
 import { describeEvent, nameOf, senderNameOf } from "./group.ts";
+import { isDeleted } from "./rules.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 import { unpackText } from "./text.ts";
 
@@ -28,8 +29,44 @@ function describeFile(file: Attachment): string {
 }
 
 function describeContent(message: LocalMessage): string {
+  if (isDeleted(message)) return "Pesan ini dihapus";
   const file = unpackFile(message);
   return file ? describeFile(file) : (unpackText(message.payload) ?? "Pesan");
+}
+
+export interface Quote {
+  /** Kosong kalau pesannya tidak ada di perangkat ini. */
+  sender?: string;
+  text: string;
+}
+
+/** Cuplikan pesan yang dibalas. */
+export function quoteOf(
+  message: LocalMessage | undefined,
+  conversation: LocalConversation,
+  ownId: string,
+): Quote {
+  if (!message) return { text: "Pesan lama" };
+  const { senderId } = message;
+  return {
+    sender: senderId === ownId ? "Kamu" : senderNameOf(conversation, senderId),
+    text: describeContent(message),
+  };
+}
+
+export type MessageAction = "reply" | "edit" | "delete";
+
+export const actionLabels: Record<MessageAction, string> = {
+  reply: "Balas",
+  edit: "Edit",
+  delete: "Hapus",
+};
+
+/** Yang bisa dilakukan pada pesan ini. Yang belum terkirim punya tombolnya sendiri. */
+export function actionsFor(message: LocalMessage, ownId: string): MessageAction[] {
+  if (message.status !== "sent" || isDeleted(message)) return [];
+  if (message.senderId !== ownId) return ["reply"];
+  return message.kind === "text" ? ["reply", "edit", "delete"] : ["reply", "delete"];
 }
 
 /** Cuplikan pesan terakhir di daftar chat. */

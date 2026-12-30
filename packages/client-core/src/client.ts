@@ -1,15 +1,16 @@
-import type {
-  ClientEvents,
-  Conversation,
-  ErrorCode,
-  MemberReceipt,
-  Message,
-  MessagePage,
-  MessagesQuery,
-  NewMessage,
-  Receipt,
-  ServerEvents,
-  User,
+import {
+  type ClientEvents,
+  type Conversation,
+  type ErrorCode,
+  isChangeKind,
+  type MemberReceipt,
+  type Message,
+  type MessagePage,
+  type MessagesQuery,
+  type NewMessage,
+  type Receipt,
+  type ServerEvents,
+  type User,
 } from "@chatara/shared";
 import { io, type Socket } from "socket.io-client";
 import { createActivity } from "./activity.ts";
@@ -33,6 +34,10 @@ const RECEIPT_DELAY_MS = 100;
 const permanentErrors: ErrorCode[] = ["invalid_request", "not_found"];
 /** Batas harian file baru pulih besok, jadi pengguna yang menentukan kapan diulang. */
 const permanentUploadErrors: ApiFailure["code"][] = [...permanentErrors, "rate_limited"];
+
+/** Edit dan hapus tidak menambah apa pun di layar. */
+const hasOnlyChanges = ({ messages }: MessagePage) =>
+  messages.every(({ kind }) => isChangeKind(kind));
 
 /** Permintaan ke server yang dibutuhkan. Cara loginnya berbeda di web dan mobile. */
 export interface ChatApi extends FileApi {
@@ -101,15 +106,48 @@ export function createChatClient({
     return result;
   }
 
+  const removeFiles = (ids: string[]) =>
+    Promise.allSettled(
+      ids.map((id) => {
+        transfers.cancel(id);
+        return files.remove(id);
+      }),
+    );
+
+  /**
+   * Isi pesan yang dihapus juga hilang dari perangkat ini. Dipanggil sebelum pesan `delete`-nya
+   * disimpan, supaya diulang kalau aplikasinya mati di tengah jalan.
+   */
+  async function eraseTargets(received: Message[]) {
+    const ids = received.flatMap(({ kind, targetId }) =>
+      kind === "delete" && targetId ? [targetId] : [],
+    );
+    if (ids.length > 0) await removeFiles(await store.erase(ids));
+  }
+
+  /** Mengambil pesan yang lebih lama, sampai ada yang bisa ditampilkan. */
+  async function fetchOlder(conversationId: string) {
+    let hasMore = true;
+    while (hasMore) {
+      const conversation = await store.getConversation(conversationId);
+      if (!conversation?.hasOlder || conversation.firstSeq === undefined) return;
+      const page = await api.listMessages(conversationId, { before: conversation.firstSeq });
+      await store.saveOlder(conversationId, page);
+      hasMore = page.hasMore && hasOnlyChanges(page);
+    }
+  }
+
   /** Mengambil semua pesan setelah nomor terakhir yang dimiliki. */
   async function catchUp(conversationId: string) {
     let hasMore = true;
     while (hasMore) {
       const after = (await store.getConversation(conversationId))?.syncedSeq;
       const page = await api.listMessages(conversationId, after === undefined ? {} : { after });
+      await eraseTargets(page.messages);
       await store.saveNewer(conversationId, page);
       // Halaman pertama berisi pesan terbaru, dan sisanya adalah pesan lama.
       hasMore = after !== undefined && page.hasMore;
+      if (after === undefined && hasOnlyChanges(page)) await fetchOlder(conversationId);
     }
   }
 
@@ -140,6 +178,7 @@ export function createChatClient({
   const receive = (message: Message) =>
     inOrder(message.conversationId, async () => {
       const { conversationId, seq, senderId } = message;
+      await eraseTargets([message]);
       const isNext = await store.receive(message);
       if (isNext || (await store.getConversation(conversationId))) {
         if (!isNext) await catchUp(conversationId);
@@ -168,8 +207,6 @@ export function createChatClient({
         report({ conversationId: id, type: "delivered", seq: known.syncedSeq ?? 0 });
       }
     });
-
-  const removeFiles = (ids: string[]) => Promise.allSettled(ids.map((id) => files.remove(id)));
 
   /** Ada profil atau percakapan yang berubah sejak daftar percakapan mulai diambil. */
   let isListOutdated = false;
@@ -252,7 +289,7 @@ export function createChatClient({
     const uploading = new Set<string>();
     for (const message of await store.listOutbox()) {
       if (!socket.connected) return;
-      const { id, conversationId, kind, enc, payload } = message;
+      const { id, conversationId, kind, targetId, enc, payload } = message;
       const file = unpackFile(message);
       if (message.status === "uploading") {
         if (file && keepsOrder(file)) uploading.add(conversationId);
@@ -266,15 +303,28 @@ export function createChatClient({
         kind: kind as NewMessage["kind"],
         enc: 0,
         payload,
+        ...(targetId && { targetId }),
         ...(file && { fileId: file.id }),
       });
 
       if (reply.ok) {
         const { senderId } = message;
         const { seq, createdAt } = reply;
-        await receive({ id, conversationId, seq, senderId, kind, enc, payload, createdAt });
+        await receive({
+          id,
+          conversationId,
+          seq,
+          senderId,
+          kind,
+          targetId,
+          enc,
+          payload,
+          createdAt,
+        });
       } else if (permanentErrors.includes(reply.error)) {
         await store.setStatus(id, "failed");
+        // Edit atau hapus yang ditolak dibatalkan, jadi pesannya kembali seperti semula.
+        if (isChangeKind(kind)) await store.removeUnsent(id);
       } else {
         throw new Error(reply.message);
       }
@@ -352,7 +402,7 @@ export function createChatClient({
   /** Menyimpan pesan baru di perangkat. Pengirimannya berjalan sendiri setelah itu. */
   const addMessage = (
     conversationId: string,
-    content: Pick<LocalMessage, "kind" | "payload" | "status">,
+    content: Pick<LocalMessage, "kind" | "targetId" | "payload" | "status">,
   ) =>
     store.addPending({
       ...content,
@@ -391,10 +441,14 @@ export function createChatClient({
       syncConversation(conversation).catch(() => sync.run());
     },
 
-    /** Selesai begitu pesan tersimpan di perangkat. Pengirimannya berjalan sendiri. */
-    async send(conversationId: string, text: string) {
+    /**
+     * Selesai begitu pesan tersimpan di perangkat. Pengirimannya berjalan sendiri. `targetId`
+     * adalah pesan yang dibalas.
+     */
+    async send(conversationId: string, text: string, targetId: string | null = null) {
       await addMessage(conversationId, {
         kind: "text",
+        targetId,
         payload: packText(text),
         status: "pending",
       });
@@ -403,13 +457,37 @@ export function createChatClient({
     },
 
     /** Filenya harus sudah tersimpan di perangkat ini. */
-    async sendFile(conversationId: string, file: Attachment) {
+    async sendFile(conversationId: string, file: Attachment, targetId: string | null = null) {
       await addMessage(conversationId, {
         kind: file.kind,
+        targetId,
         payload: packFile(file),
         status: "uploading",
       });
       uploader.run();
+    },
+
+    /** Hanya untuk teks yang sudah terkirim. */
+    async edit({ id, conversationId }: LocalMessage, text: string) {
+      await addMessage(conversationId, {
+        kind: "edit",
+        targetId: id,
+        payload: packText(text),
+        status: "pending",
+      });
+      activity.resetTyping();
+      outbox.run();
+    },
+
+    /** Menghapus pesan yang sudah terkirim, untuk semua orang. */
+    async remove({ id, conversationId }: LocalMessage) {
+      await addMessage(conversationId, {
+        kind: "delete",
+        targetId: id,
+        payload: "",
+        status: "pending",
+      });
+      outbox.run();
     },
 
     async resend(message: LocalMessage) {
@@ -457,14 +535,8 @@ export function createChatClient({
       }
     },
 
-    loadOlder(conversationId: string) {
-      return inOrder(conversationId, async () => {
-        const conversation = await store.getConversation(conversationId);
-        if (!conversation?.hasOlder || conversation.firstSeq === undefined) return;
-        const page = await api.listMessages(conversationId, { before: conversation.firstSeq });
-        await store.saveOlder(conversationId, page);
-      });
-    },
+    loadOlder: (conversationId: string) =>
+      inOrder(conversationId, () => fetchOlder(conversationId)),
   };
 }
 
