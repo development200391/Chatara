@@ -9,7 +9,10 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       port: 5173,
-      proxy: { "/health": `http://127.0.0.1:${PORT}` },
+      proxy: {
+        "/health": `http://127.0.0.1:${PORT}`,
+        "/v1": `http://127.0.0.1:${PORT}`,
+      },
     },
   };
 });

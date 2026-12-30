@@ -241,4 +241,85 @@ describe.skipIf(!hasServices)("sesi: refresh, logout, dan me", () => {
       expect(errorSchema.parse(response.json()).error, name).toBe("unauthorized");
     }
   });
+
+  const patchMe = (payload?: object, accessToken?: string) =>
+    app.inject({
+      method: "PATCH",
+      url: "/v1/me",
+      remoteAddress: newIp(),
+      headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {},
+      ...(payload === undefined ? {} : { payload }),
+    });
+  const saved = async (payload: object, accessToken: string) => {
+    const response = await patchMe(payload, accessToken);
+    expect(response.statusCode).toBe(200);
+    return userSchema.strict().parse(response.json());
+  };
+  const profileOf = async (accessToken: string) =>
+    userSchema.parse((await me(`Bearer ${accessToken}`)).json());
+
+  test("ubah profil: nama dan info berubah, jawabannya pengguna lengkap", async () => {
+    const { user, accessToken } = await login();
+    const expected = { ...user, name: "Budi", about: "Lagi di jalan" };
+    expect(await saved({ name: "Budi", about: "Lagi di jalan" }, accessToken)).toEqual(expected);
+    expect(await profileOf(accessToken)).toEqual(expected);
+  });
+
+  test("ubah profil: kolom yang tidak dikirim tetap, about null menghapus", async () => {
+    const { accessToken } = await login();
+    await saved({ name: "Budi", about: "Sibuk" }, accessToken);
+    expect(await saved({ name: "Ani" }, accessToken)).toMatchObject({
+      name: "Ani",
+      about: "Sibuk",
+    });
+    expect(await saved({ about: "Santai" }, accessToken)).toMatchObject({
+      name: "Ani",
+      about: "Santai",
+    });
+    expect(await saved({ about: null }, accessToken)).toMatchObject({ name: "Ani", about: null });
+  });
+
+  test("ubah profil: spasi di pinggir dibuang, batas panjang diterima", async () => {
+    const { accessToken } = await login();
+    expect(await saved({ name: "  Budi  ", about: "  Halo  " }, accessToken)).toMatchObject({
+      name: "Budi",
+      about: "Halo",
+    });
+    const full = { name: "a".repeat(50), about: "b".repeat(140) };
+    expect(await saved(full, accessToken)).toMatchObject(full);
+  });
+
+  test("ubah profil: isian yang salah dijawab 400 tanpa mengubah apa pun", async () => {
+    const { accessToken } = await login();
+    const before = await saved({ name: "Budi", about: "Sibuk" }, accessToken);
+    const wrong = [
+      {},
+      undefined,
+      { name: "" },
+      { name: "   " },
+      { name: "a".repeat(51) },
+      { about: "b".repeat(141) },
+      { name: null },
+    ];
+    for (const payload of wrong) {
+      expectError(await patchMe(payload, accessToken), 400, "invalid_request");
+    }
+    expect(await profileOf(accessToken)).toEqual(before);
+  });
+
+  test("ubah profil: kolom lain seperti phone atau id tidak pernah berubah", async () => {
+    const { user, accessToken } = await login();
+    const other = { id: randomUUID(), phone: newPhone(), avatarKey: "x" };
+    expectError(await patchMe(other, accessToken), 400, "invalid_request");
+    expect(await profileOf(accessToken)).toEqual(user);
+    expect(await saved({ ...other, name: "Budi" }, accessToken)).toEqual({ ...user, name: "Budi" });
+  });
+
+  test("ubah profil: tanpa login 401, pengguna lain tidak terpengaruh", async () => {
+    const one = await login();
+    const two = await login();
+    expectError(await patchMe({ name: "Budi" }), 401, "unauthorized");
+    await saved({ name: "Budi" }, one.accessToken);
+    expect(await profileOf(two.accessToken)).toEqual(two.user);
+  });
 });

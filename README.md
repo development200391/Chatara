@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 1, sedang dikerjakan.** Login dengan kode OTP sudah ada di server. Halaman login dan fitur chat belum ada, lihat [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
+> **Status: Tahap 1, sedang dikerjakan.** Login dengan kode OTP dan isi profil sudah jalan di web. Fitur chat belum ada, lihat [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
 
 ## Daftar isi
 
@@ -41,7 +41,7 @@ Tujuan projek ini adalah aplikasi chat yang:
 | Fitur | Tahap |
 |---|---|
 | Login dengan nomor HP dan kode OTP | 1 |
-| Profil: nama, foto, info singkat | 1 |
+| Profil: nama dan info singkat | 1 |
 | Chat 1-on-1 real-time | 1 |
 | Pesan tetap jalan saat offline, terkirim otomatis | 1 |
 | Aplikasi Android | 2 |
@@ -50,6 +50,7 @@ Tujuan projek ini adalah aplikasi chat yang:
 | Login web lewat scan QR dari HP | 2 |
 | Grup dengan admin dan anggota | 3 |
 | Kirim foto, video, file, dan pesan suara | 3 |
+| Foto profil | 3 |
 | Centang terkirim, sampai, dan dibaca | 3 |
 | Sedang mengetik, online, terakhir dilihat | 3 |
 | Balas, edit, dan hapus pesan | 3 |
@@ -340,7 +341,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-Buka http://localhost:5173. Kalau berhasil, tampil tulisan **"Semua sudah terhubung"**. Kalau ada yang mati, halaman itu menyebut bagian mana dan cara menyalakannya.
+Buka http://localhost:5173. Kalau berhasil, tampil halaman **"Masuk atau daftar"**. Isi nomor HP apa saja, lalu ambil kodenya di terminal tempat `pnpm dev` berjalan. Kalau ada yang mati, halaman itu menyebut bagian mana dan cara menyalakannya.
 
 | Perintah | Fungsi |
 |---|---|
@@ -360,7 +361,7 @@ Buka http://localhost:5173. Kalau berhasil, tampil tulisan **"Semua sudah terhub
 | `127.0.0.1:5433` | PostgreSQL |
 | `127.0.0.1:6380` | Redis |
 
-Mulai Tahap 1, kode OTP dicetak di terminal server saat pengembangan. Tidak perlu berlangganan layanan SMS dulu.
+Selama pengembangan, kode OTP hanya dicetak di terminal server. Tidak perlu berlangganan layanan SMS dulu.
 
 ### Variabel di `.env`
 
@@ -414,7 +415,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Tabel `users` dan `devices`
 - [x] Minta dan verifikasi OTP, lengkap dengan pembatas percobaan
 - [x] Token akses dan token refresh
-- [ ] Halaman login dan isi profil
+- [x] Halaman login dan isi profil
 - [ ] Daftar perangkat dan tombol keluarkan perangkat
 
 **Chat**
@@ -456,6 +457,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [ ] Unggah langsung ke penyimpanan file, dengan persentase
 - [ ] Kompres foto dan buat gambar kecil sebelum dikirim
 - [ ] Kirim video, file, dan pesan suara
+- [ ] Foto profil
 
 **Status dan interaksi**
 - [ ] Centang satu, dua, dan terbaca, termasuk untuk grup

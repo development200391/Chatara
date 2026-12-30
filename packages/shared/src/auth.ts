@@ -1,7 +1,5 @@
 import { z } from "zod";
-
-/** Format internasional tanpa spasi, contoh +6281234567890. */
-export const phoneSchema = z.e164();
+import { phoneSchema } from "./phone.ts";
 
 export const platformSchema = z.enum(["android", "web", "desktop"]);
 
@@ -34,6 +32,18 @@ export const userSchema = z.object({
   avatarKey: z.string().nullable(),
 });
 
+export const NAME_MAX = 50;
+export const ABOUT_MAX = 140;
+
+/** Hanya kolom yang dikirim yang diubah. */
+export const updateProfileSchema = z
+  .object({
+    name: z.string().trim().min(1).max(NAME_MAX),
+    about: z.string().trim().min(1).max(ABOUT_MAX).nullable(),
+  })
+  .partial()
+  .refine((profile) => Object.keys(profile).length > 0);
+
 /** Web tidak mengirim ini, karena tokennya ada di cookie httpOnly. */
 export const refreshSchema = z.object({
   refreshToken: z.string().min(1).max(200),
@@ -53,5 +63,6 @@ export const loginResultSchema = tokensSchema.extend({
 export type Platform = z.infer<typeof platformSchema>;
 export type OtpSent = z.infer<typeof otpSentSchema>;
 export type User = z.infer<typeof userSchema>;
+export type UpdateProfile = z.infer<typeof updateProfileSchema>;
 export type Tokens = z.infer<typeof tokensSchema>;
 export type LoginResult = z.infer<typeof loginResultSchema>;
