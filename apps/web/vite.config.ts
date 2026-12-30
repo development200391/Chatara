@@ -1,0 +1,15 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig, loadEnv } from "vite";
+
+export default defineConfig(({ mode }) => {
+  // Port server dibaca dari .env di folder utama, supaya cukup diatur di satu tempat.
+  const { PORT = "4000" } = loadEnv(mode, "../..", "PORT");
+
+  return {
+    plugins: [react()],
+    server: {
+      port: 5173,
+      proxy: { "/health": `http://127.0.0.1:${PORT}` },
+    },
+  };
+});

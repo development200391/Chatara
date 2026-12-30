@@ -1,0 +1,1 @@
+-- Migrasi awal, sengaja kosong. Tabel pertama (users dan devices) dibuat di Tahap 1.

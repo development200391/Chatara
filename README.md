@@ -5,9 +5,9 @@
   </picture>
 </p>
 
-<p align="center">Aplikasi chat untuk Android, iOS, web, dan desktop. Satu akun, semua perangkat sinkron.</p>
+<p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 0, persiapan.** Nama, logo, dan rancangan sudah ada. Kode belum dibuat, jadi perintah di bagian [Menjalankan projek](#menjalankan-projek) baru bisa dipakai setelah Tahap 0 selesai.
+> **Status: Tahap 0, hampir selesai.** Kerangka projek sudah jalan: server, web, dan database saling terhubung. Fitur chat belum ada, dimulai di [Tahap 1](#tahap-1-login-dan-chat-1-on-1-di-web).
 
 ## Daftar isi
 
@@ -44,7 +44,8 @@ Tujuan projek ini adalah aplikasi chat yang:
 | Profil: nama, foto, info singkat | 1 |
 | Chat 1-on-1 real-time | 1 |
 | Pesan tetap jalan saat offline, terkirim otomatis | 1 |
-| Aplikasi Android dan iOS | 2 |
+| Aplikasi Android | 2 |
+| Versi web bisa dipasang di layar utama iPhone | 2 |
 | Notifikasi pesan masuk | 2 |
 | Login web lewat scan QR dari HP | 2 |
 | Grup dengan admin dan anggota | 3 |
@@ -58,7 +59,7 @@ Tujuan projek ini adalah aplikasi chat yang:
 | Enkripsi end-to-end | 6 |
 | Hapus akun dari dalam aplikasi | 7 |
 
-**Belum direncanakan:** status/story, stiker, pembayaran, bot, channel, dan panggilan grup. Fitur ini baru dibahas setelah rilis pertama stabil.
+**Belum direncanakan:** aplikasi iOS native, publikasi di Google Play dan App Store, status/story, stiker, pembayaran, bot, channel, dan panggilan grup. Semua ini baru dibahas setelah rilis pertama stabil.
 
 ## Teknologi
 
@@ -66,20 +67,21 @@ Semua bagian ditulis dengan **TypeScript**, supaya tipe data dan logika bisa dip
 
 | Bagian | Teknologi | Alasan |
 |---|---|---|
-| Mobile | React Native + Expo | Satu kode untuk Android dan iOS |
+| Mobile | React Native + Expo | Dipakai untuk Android dulu. Kode yang sama bisa jadi aplikasi iOS kalau nanti dibutuhkan |
 | Web | React + Vite | Ringan, dan hasilnya dipakai ulang oleh desktop |
 | Desktop | Electron | Membungkus versi web, WebRTC-nya konsisten di semua OS |
 | Server | Node.js + Fastify | Cepat dan sederhana untuk REST API |
 | Real-time | Socket.IO (di atas WebSocket) | Sambung ulang otomatis, bisa dipakai banyak server |
-| Database | PostgreSQL + Prisma | Data relasional yang rapi, migrasi mudah |
+| Database | PostgreSQL + Drizzle | Data relasional yang rapi, tabel dan query ditulis dengan TypeScript |
 | Data sementara | Redis | Status online, kode OTP, pembatas permintaan |
 | Data di HP | SQLite (`expo-sqlite`) | Riwayat chat bisa dibuka tanpa internet |
 | Data di web/desktop | IndexedDB (Dexie) | Sama seperti di atas, untuk browser |
 | File | Penyimpanan yang kompatibel S3 | File besar tidak lewat server aplikasi |
-| Notifikasi | FCM (Android), APNs (iOS) | Jalur resmi tiap platform |
+| Notifikasi | FCM (Android), Web Push (web dan iPhone) | Web Push jalan di iPhone tanpa akun developer Apple |
 | Panggilan | WebRTC + server TURN (coturn) | Suara dan video langsung antarperangkat |
 | Validasi | Zod | Satu skema untuk server dan aplikasi |
 | Monorepo | pnpm + Turborepo | Semua aplikasi dalam satu repo |
+| Gaya kode | Biome | Lint dan format dengan satu alat |
 
 <details>
 <summary>Versi terbaru saat README ini ditulis (30 Desember 2026)</summary>
@@ -93,7 +95,8 @@ Semua bagian ditulis dengan **TypeScript**, supaya tipe data dan logika bisa dip
 | Electron | 45.8 |
 | Fastify | 5.12 |
 | Socket.IO | 4.8 |
-| Prisma | 8.0 |
+| Drizzle ORM | 0.45 |
+| Biome | 2.6 |
 | Zod | 4.6 |
 | Vitest | 5.1 |
 
@@ -114,7 +117,7 @@ flowchart LR
   P[("PostgreSQL")]
   R[("Redis")]
   F[("Penyimpanan file")]
-  N["FCM / APNs"]
+  N["FCM / Web Push"]
 
   M <--> S
   W <--> S
@@ -123,6 +126,7 @@ flowchart LR
   S --> R
   S --> N
   N -.notifikasi.-> M
+  N -.notifikasi.-> W
   M & W & D <-->|unggah dan unduh langsung| F
 ```
 
@@ -161,29 +165,25 @@ Bagian tersulit dari aplikasi chat adalah sinkronisasi. Aturan ini mencegah pesa
 
 ## Struktur folder
 
-Yang sudah ada sekarang hanya `assets/` dan `README.md`. Sisanya dibuat di Tahap 0.
-
 ```text
 Chatara/
 ├── apps/
-│   ├── mobile/          Aplikasi Android dan iOS (Expo)
+│   ├── server/          REST API, nanti juga Socket.IO dan notifikasi
 │   ├── web/             Aplikasi web (React + Vite)
-│   ├── desktop/         Pembungkus Electron untuk versi web
-│   └── server/          REST API, Socket.IO, notifikasi
+│   ├── mobile/          Aplikasi Android (Expo), dibuat di Tahap 2
+│   └── desktop/         Pembungkus Electron untuk versi web, dibuat di Tahap 4
 ├── packages/
-│   ├── shared/          Tipe data, skema Zod, nama event
-│   ├── client-core/     Antrean kirim, sinkronisasi, koneksi socket
-│   └── config/          Pengaturan TypeScript dan lint bersama
+│   ├── shared/          Tipe data dan skema Zod yang dipakai semua aplikasi
+│   └── client-core/     Antrean kirim, sinkronisasi, koneksi socket, dibuat di Tahap 1
 ├── infra/
 │   └── docker-compose.yml   PostgreSQL dan Redis untuk komputer lokal
-├── assets/
-│   └── logo/            Logo dan ikon aplikasi
-├── docs/                Catatan keputusan dan panduan tambahan
-├── .env.example
-├── package.json
-├── pnpm-workspace.yaml
-├── turbo.json
-└── README.md
+├── assets/logo/         Logo dan ikon aplikasi
+├── docs/keputusan.md    Catatan keputusan teknis dan alasannya
+├── .github/workflows/   Tes otomatis di GitHub Actions
+├── .env.example         Contoh pengaturan
+├── biome.json           Aturan gaya kode
+├── tsconfig.base.json   Pengaturan TypeScript bersama
+└── turbo.json           Urutan menjalankan tugas di semua aplikasi
 ```
 
 `packages/client-core` adalah bagian terpenting. Logika kirim dan sinkron ditulis sekali di sini, lalu dipakai mobile, web, dan desktop. Yang berbeda per platform hanya penyimpanan lokalnya.
@@ -206,7 +206,7 @@ Chatara/
 | `id`, `user_id` | Pemilik perangkat |
 | `platform`, `name` | Contoh: `android`, "Samsung A55" |
 | `refresh_token_hash` | Hanya hash, token aslinya tidak disimpan |
-| `push_token` | Alamat notifikasi FCM atau APNs |
+| `push_token` | Alamat notifikasi FCM atau langganan Web Push |
 | `last_seen_at`, `revoked_at` | Terakhir aktif, dan kapan dikeluarkan |
 
 **conversations**: chat 1-on-1 atau grup
@@ -310,59 +310,70 @@ Enkripsinya memakai pustaka yang sudah teruji, tidak membuat sendiri. Kandidatny
 
 ## Menjalankan projek
 
-> Berlaku setelah Tahap 0 selesai.
-
 ### Yang perlu dipasang
 
-- Node.js versi LTS terbaru
-- pnpm
-- Docker Desktop, untuk PostgreSQL dan Redis
+- [Node.js](https://nodejs.org) versi 24 atau lebih baru
+- pnpm, pasang dengan `npm install -g pnpm`
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), untuk PostgreSQL dan Redis
 - Git
-- Android Studio, untuk emulator Android
-- Mac dengan Xcode, hanya kalau mau build iOS secara lokal. Dari Windows, build iOS bisa lewat EAS Build milik Expo
+- Android Studio, baru dibutuhkan di Tahap 2
 
 ### Langkah
+
+Buka terminal di folder projek, lalu jalankan berurutan:
 
 ```bash
 # 1. Pasang semua paket
 pnpm install
 
-# 2. Buat file pengaturan, lalu isi nilainya
+# 2. Buat file pengaturan. Nilai bawaannya sudah cocok untuk komputer lokal
 copy .env.example .env        # Windows
 cp .env.example .env          # macOS / Linux
 
-# 3. Nyalakan PostgreSQL dan Redis
-docker compose -f infra/docker-compose.yml up -d
+# 3. Nyalakan PostgreSQL dan Redis (Docker Desktop harus sudah terbuka)
+pnpm db:up
 
-# 4. Siapkan tabel database
+# 4. Siapkan database
 pnpm db:migrate
 
 # 5. Jalankan server dan web
 pnpm dev
 ```
 
+Buka http://localhost:5173. Kalau berhasil, tampil tulisan **"Semua sudah terhubung"**. Kalau ada yang mati, halaman itu menyebut bagian mana dan cara menyalakannya.
+
 | Perintah | Fungsi |
 |---|---|
-| `pnpm dev` | Server dan web sekaligus |
-| `pnpm dev:mobile` | Aplikasi mobile |
-| `pnpm dev:desktop` | Aplikasi desktop |
+| `pnpm dev` | Jalankan server dan web sekaligus |
+| `pnpm db:up`, `pnpm db:down` | Nyalakan dan matikan PostgreSQL dan Redis. Datanya tetap tersimpan |
+| `pnpm db:generate` | Buat file migrasi setelah mengubah `apps/server/src/db/schema.ts` |
+| `pnpm db:migrate` | Terapkan migrasi ke database |
 | `pnpm test` | Semua tes |
 | `pnpm lint` | Cek gaya kode |
-| `pnpm build` | Build semua aplikasi |
+| `pnpm format` | Rapikan kode otomatis |
+| `pnpm check` | Lint, cek tipe, tes, dan build sekaligus. Jalankan sebelum push |
 
-Saat pengembangan, kode OTP dicetak di terminal server. Tidak perlu berlangganan layanan SMS dulu.
+| Alamat | Isi |
+|---|---|
+| http://localhost:5173 | Web |
+| http://localhost:4000/health | Status server, database, dan Redis |
+| `127.0.0.1:5433` | PostgreSQL |
+| `127.0.0.1:6380` | Redis |
+
+Mulai Tahap 1, kode OTP dicetak di terminal server saat pengembangan. Tidak perlu berlangganan layanan SMS dulu.
 
 ### Variabel di `.env`
 
 | Nama | Keterangan |
 |---|---|
+| `HOST`, `PORT` | Alamat server, bawaannya `127.0.0.1` dan `4000` |
 | `DATABASE_URL` | Alamat PostgreSQL |
 | `REDIS_URL` | Alamat Redis |
-| `JWT_SECRET` | Teks acak panjang untuk menandatangani token |
-| `OTP_PROVIDER` | `console` saat pengembangan, nama layanan SMS saat produksi |
-| `STORAGE_DRIVER` | `local` (folder di komputer) atau `s3` |
+| `JWT_SECRET` | Teks acak panjang untuk menandatangani token, mulai Tahap 1 |
+| `OTP_PROVIDER` | `console` saat pengembangan, nama layanan SMS saat produksi. Mulai Tahap 1 |
+| `STORAGE_DRIVER` | `local` (folder di komputer) atau `s3`, mulai Tahap 3 |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Hanya kalau memakai `s3` |
-| `FCM_CREDENTIALS`, `APNS_KEY` | Kunci notifikasi, mulai Tahap 2 |
+| `FCM_CREDENTIALS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Kunci notifikasi Android dan Web Push, mulai Tahap 2 |
 | `TURN_URL`, `TURN_SECRET` | Server TURN, mulai Tahap 5 |
 
 ## Tahap pengerjaan
@@ -373,26 +384,27 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 |---|---|---|
 | 0 | Persiapan | Sedang dikerjakan |
 | 1 | Login dan chat 1-on-1 di web | Belum |
-| 2 | Aplikasi mobile dan notifikasi | Belum |
+| 2 | Aplikasi Android dan notifikasi | Belum |
 | 3 | Grup, media, dan status pesan | Belum |
 | 4 | Aplikasi desktop | Belum |
 | 5 | Telepon dan video call | Belum |
 | 6 | Enkripsi end-to-end | Belum |
-| 7 | Rilis | Belum |
+| 7 | Rilis tanpa toko aplikasi | Belum |
 
 ### Tahap 0: Persiapan
 
 - [x] Tentukan nama
 - [x] Buat logo dan ikon aplikasi
 - [x] Tulis README dan rancangan
-- [ ] Cek nama Chatara di DJKI, Google Play, App Store, dan domain
-- [ ] `git init`, buat `.gitignore`, dan repo di GitHub
-- [ ] Siapkan monorepo pnpm + Turborepo
-- [ ] Buat `apps/server` dengan satu alamat `/health`
-- [ ] Buat `apps/web` kosong yang memanggil `/health`
-- [ ] Buat `packages/shared` dan pastikan dipakai server dan web
-- [ ] Docker Compose untuk PostgreSQL dan Redis
-- [ ] Tes dan lint otomatis di GitHub Actions
+- [x] Buat repo di GitHub dan push pertama
+- [ ] Cek nama Chatara di DJKI dan domain
+- [x] Buat `.gitignore`
+- [x] Siapkan monorepo pnpm + Turborepo
+- [x] Buat `apps/server` dengan satu alamat `/health`
+- [x] Buat `apps/web` kosong yang memanggil `/health`
+- [x] Buat `packages/shared` dan pastikan dipakai server dan web
+- [x] Docker Compose untuk PostgreSQL dan Redis
+- [ ] Taruh `ci.yml` di `.github/workflows/`, lalu pastikan GitHub Actions hijau setelah push
 
 **Selesai kalau:** orang baru bisa mengikuti bagian [Langkah](#langkah) dari nol sampai web tampil dan terhubung ke server.
 
@@ -419,18 +431,19 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 **Selesai kalau:** dua akun di dua browser bisa saling chat. Matikan internet, tulis 10 pesan, nyalakan lagi: kesepuluhnya terkirim, urut, dan tidak ada yang dobel.
 
-### Tahap 2: Aplikasi mobile dan notifikasi
+### Tahap 2: Aplikasi Android dan notifikasi
 
 - [ ] Buat `apps/mobile` dengan Expo dan development build (bukan Expo Go)
 - [ ] Pakai ulang `packages/client-core` dengan penyimpanan SQLite
 - [ ] Layar login, daftar chat, chat, dan profil
 - [ ] Izin kontak, dan cari teman dari kontak
-- [ ] Notifikasi FCM dan APNs
+- [ ] Notifikasi FCM untuk Android
+- [ ] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
 - [ ] Ketuk notifikasi langsung membuka chat yang benar
 - [ ] Login web lewat scan QR dari HP
 - [ ] Pasang ikon dan splash dari `assets/logo/png`
 
-**Selesai kalau:** notifikasi masuk saat aplikasi ditutup di HP Android dan iPhone sungguhan, dan chat yang sama terlihat identik di HP dan web.
+**Selesai kalau:** notifikasi masuk saat aplikasi ditutup di HP Android sungguhan, juga di iPhone yang memasang versi web di layar utama, dan chat yang sama terlihat identik di semuanya.
 
 ### Tahap 3: Grup, media, dan status pesan
 
@@ -469,10 +482,10 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [ ] Server TURN (coturn), supaya panggilan tetap tersambung di jaringan kantor dan seluler
 - [ ] Telepon suara 1-on-1
 - [ ] Video call 1-on-1, ganti kamera, matikan mikrofon
-- [ ] Layar panggilan masuk seperti telepon biasa (CallKit di iOS, notifikasi layar penuh di Android)
+- [ ] Layar panggilan masuk seperti telepon biasa di Android. Di iPhone hanya berupa notifikasi, karena lewat web
 - [ ] Riwayat panggilan
 
-**Selesai kalau:** panggilan tersambung antara WiFi dan data seluler, dan HP berdering walau aplikasinya ditutup.
+**Selesai kalau:** panggilan tersambung antara WiFi dan data seluler, dan HP Android berdering walau aplikasinya ditutup.
 
 ### Tahap 6: Enkripsi end-to-end
 
@@ -486,18 +499,37 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 **Selesai kalau:** isi `payload` di database tidak bisa dibaca pengelola server, dan perangkat baru tetap bisa bergabung dengan aman.
 
-### Tahap 7: Rilis
+### Tahap 7: Rilis tanpa toko aplikasi
 
+Chatara tidak dipublikasikan di Google Play dan App Store. Cara memasangnya:
+
+| Platform | Cara memasang |
+|---|---|
+| Android | Unduh file APK dari halaman unduhan |
+| iPhone | Buka versi web di Safari, lalu pilih "Tambah ke Layar Utama" |
+| Windows, macOS, Linux | Unduh installer dari halaman unduhan |
+| Web | Buka alamatnya di browser |
+
+> **Aturan baru Android.** Google mulai mewajibkan identitas developer terdaftar untuk aplikasi Android. Sejak 30 September 2026 aturan ini berlaku di Indonesia, Thailand, Brasil, dan Singapura untuk aplikasi dari toko yang ikut serta. Pada 2027 cakupannya diperluas ke semua aplikasi, termasuk APK yang dibagikan langsung. Akun *limited distribution* gratis, tidak butuh KTP, dan cukup untuk maksimal 50 perangkat. Info resmi: https://developer.android.com/developer-verification
+
+**Server**
 - [ ] Server produksi dengan HTTPS, cadangan database otomatis, dan pemantauan error
 - [ ] Layanan SMS untuk OTP sungguhan
 - [ ] Uji beban
+
+**Aplikasi**
 - [ ] Hapus akun dari dalam aplikasi
 - [ ] Kebijakan privasi dan syarat layanan, disesuaikan dengan UU Pelindungan Data Pribadi
-- [ ] Akun developer Google Play dan Apple
-- [ ] Tanda tangan digital untuk installer desktop
-- [ ] Uji coba tertutup, perbaiki masalahnya, lalu rilis
+- [ ] Pemberitahuan versi baru di Android, karena tidak ada update otomatis dari toko
 
-**Selesai kalau:** aplikasi bisa diunduh publik, dan pemulihan database dari cadangan sudah pernah dicoba dan berhasil.
+**Distribusi**
+- [ ] Buat APK bertanda tangan. Simpan keystore dan cadangannya di luar repo, karena tanpa file itu aplikasi yang sudah terpasang tidak bisa diperbarui
+- [ ] Daftar akun *limited distribution* Android
+- [ ] Halaman unduhan di web Chatara
+- [ ] Panduan singkat memasang di Android dan iPhone, lengkap dengan gambar
+- [ ] Tanda tangan digital installer desktop (opsional, tanpa ini Windows dan macOS menampilkan peringatan)
+
+**Selesai kalau:** Chatara bisa dipasang dari halaman unduhan di perangkat yang belum pernah dipakai mengembangkannya, dan pemulihan database dari cadangan sudah pernah dicoba dan berhasil.
 
 ## Pengujian
 
@@ -507,6 +539,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | Integrasi | Vitest + PostgreSQL di Docker | API, hak akses, dan nomor urut |
 | End-to-end web | Playwright | Dua browser saling chat |
 | End-to-end mobile | Maestro | Login, kirim pesan, buka notifikasi |
+
+Belum ada penguji lain, jadi pengujian manual dilakukan sendiri dengan dua akun: satu di HP Android, satu di browser atau emulator.
 
 Skenario yang wajib selalu lolos:
 
@@ -521,9 +555,9 @@ Skenario yang wajib selalu lolos:
 - Cabang `main` harus selalu bisa dijalankan.
 - Satu fitur satu cabang, contoh `fitur/login-otp` atau `perbaikan/pesan-dobel`.
 - Pesan commit singkat dan jelas, contoh `server: tambah batas percobaan OTP`.
-- Perubahan database selalu lewat migrasi Prisma, tidak pernah diubah manual.
+- Perubahan database selalu lewat migrasi Drizzle, tidak pernah diubah manual.
 - Setiap selesai mengerjakan sesuatu, centang daftarnya di [Tahap pengerjaan](#tahap-pengerjaan).
-- Keputusan besar dicatat singkat di `docs/`: apa yang dipilih dan alasannya.
+- Keputusan besar dicatat singkat di `docs/keputusan.md`: apa yang dipilih dan alasannya.
 
 ## Keputusan yang masih terbuka
 
@@ -532,7 +566,7 @@ Skenario yang wajib selalu lolos:
 | Nama Chatara aman secara merek? | Sebelum rilis, idealnya di Tahap 0 | Baru dicek lewat pencarian web, belum di DJKI |
 | Kode dibuka (open source) atau tertutup? | Akhir Tahap 1 | Tertutup |
 | Pustaka enkripsi end-to-end | Akhir Tahap 1 | Tergantung jawaban di atas |
-| ID aplikasi, contoh `id.chatara.app` | Sebelum unggah pertama ke toko aplikasi | Belum, karena tidak bisa diganti setelah terbit |
+| ID aplikasi, contoh `id.chatara.app` | Sebelum APK pertama dibagikan | Belum. Kalau diganti, Android menganggapnya aplikasi lain |
 | Layanan SMS untuk OTP | Tahap 7 | `console` |
 | Tempat server produksi | Tahap 7 | Belum |
 
@@ -558,8 +592,8 @@ Teks di atas Kunyit memakai warna Malam, bukan putih, supaya mudah dibaca. Tulis
 | `chatara-icon.svg`, `chatara-icon-square.svg` | Ikon aplikasi, sudut bulat dan kotak |
 | `favicon.ico` | Tab browser |
 | `chatara-desktop.ico` | Aplikasi Windows |
-| `png/icon-1024.png` | iOS dan Expo |
-| `png/icon-play-store-512.png` | Halaman Google Play |
+| `png/icon-1024.png` | Expo, dan ikon di layar utama iPhone |
+| `png/icon-play-store-512.png` | Cadangan, kalau nanti masuk Google Play |
 | `png/android-foreground-1024.png`, `png/android-monochrome-1024.png` | Ikon adaptif Android, dengan warna latar `#5A1846` |
 | `png/icon-web-192.png`, `png/icon-rounded-512.png` | Aplikasi web |
 | `png/splash-1024.png` | Layar pembuka |

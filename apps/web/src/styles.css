@@ -1,0 +1,111 @@
+:root {
+  --manggis: #5a1846;
+  --kunyit: #ffb52e;
+  --malam: #1f0a1a;
+
+  --bg: #ffffff;
+  --text: var(--malam);
+  --text-soft: #6b5265;
+  --ask: var(--manggis);
+  --pending: #efe7ec;
+
+  color-scheme: light dark;
+  font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--malam);
+    --text: #ffffff;
+    --text-soft: #c9b3c2;
+    --ask: #7a2a61;
+    --pending: #3a2033;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+main {
+  max-width: 30rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 10vh, 6rem) 1.5rem 2rem;
+}
+
+.logo {
+  display: block;
+  width: 11rem;
+  height: auto;
+  margin-left: -0.2rem;
+}
+
+h1 {
+  margin: 2.5rem 0 1.5rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+dl,
+dd {
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-bottom: 1.25rem;
+}
+
+/* Bentuk balon mengikuti logo: satu sudut lancip di sisi pembicara. */
+.bubble {
+  max-width: 85%;
+  padding: 0.625rem 1.125rem;
+  border-radius: 1.375rem;
+}
+
+.bubble-ask {
+  align-self: flex-start;
+  border-bottom-left-radius: 0.25rem;
+  background: var(--ask);
+  color: #ffffff;
+}
+
+.bubble-answer {
+  align-self: flex-end;
+  border-bottom-right-radius: 0.25rem;
+  background: var(--pending);
+}
+
+.bubble-answer.is-ok {
+  background: var(--kunyit);
+  color: var(--malam);
+  font-weight: 600;
+}
+
+.bubble-answer.is-down {
+  background: #b3261e;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.help {
+  display: block;
+  font-weight: 400;
+}
+
+.note {
+  margin-top: 2.5rem;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+}

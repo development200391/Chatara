@@ -1,0 +1,5 @@
+# Akhir baris selalu LF, supaya hasilnya sama di Windows, macOS, dan Linux
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
