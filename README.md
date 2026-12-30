@@ -404,7 +404,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Buat `apps/web` kosong yang memanggil `/health`
 - [x] Buat `packages/shared` dan pastikan dipakai server dan web
 - [x] Docker Compose untuk PostgreSQL dan Redis
-- [ ] Taruh `ci.yml` di `.github/workflows/`, lalu pastikan GitHub Actions hijau setelah push
+- [x] Taruh `ci.yml` di `.github/workflows/`, lalu pastikan GitHub Actions hijau setelah push
 
 **Selesai kalau:** orang baru bisa mengikuti bagian [Langkah](#langkah) dari nol sampai web tampil dan terhubung ke server.
 
