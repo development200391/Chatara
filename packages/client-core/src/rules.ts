@@ -83,8 +83,10 @@ export const readSeqOf = (conversation: LocalConversation, ownId: string) =>
   memberOf(conversation, ownId)?.readSeq ?? conversation.lastSeq;
 
 /** Catatan perubahan grup, edit, dan hapus tidak dihitung sebagai pesan yang belum dibaca. */
-export const countsAsUnread = ({ senderId, kind }: LocalMessage, ownId: string) =>
-  senderId !== ownId && kind !== "system" && !isChangeKind(kind);
+export const countsAsUnread = (
+  { senderId, kind }: Pick<LocalMessage, "senderId" | "kind">,
+  ownId: string,
+) => senderId !== ownId && kind !== "system" && !isChangeKind(kind);
 
 export const isDeleted = ({ payload }: Pick<LocalMessage, "payload">) => payload === "";
 

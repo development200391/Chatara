@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 selesai.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Berikutnya aplikasi desktop, lihat [Tahap 4](#tahap-4-aplikasi-desktop). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 4 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web, Android, dan Windows, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Yang tersisa di [Tahap 4](#tahap-4-aplikasi-desktop) adalah installer macOS dan Linux. Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -172,7 +172,7 @@ Chatara/
 │   ├── server/          REST API, Socket.IO, dan notifikasi
 │   ├── web/             Aplikasi web (React + Vite)
 │   ├── mobile/          Aplikasi Android (Expo)
-│   └── desktop/         Pembungkus Electron untuk versi web, dibuat di Tahap 4
+│   └── desktop/         Aplikasi Windows, macOS, dan Linux (Electron), isinya versi web
 ├── packages/
 │   ├── shared/          Tipe data dan skema Zod yang dipakai semua aplikasi
 │   └── client-core/     Login, antrean kirim, sinkronisasi, koneksi socket
@@ -180,7 +180,7 @@ Chatara/
 │   └── docker-compose.yml   PostgreSQL dan Redis untuk komputer lokal
 ├── assets/logo/         Logo dan ikon aplikasi
 ├── docs/keputusan.md    Catatan keputusan teknis dan alasannya
-├── .github/workflows/   Tes otomatis di GitHub Actions
+├── .github/workflows/   Tes otomatis dan pembuatan installer di GitHub Actions
 ├── .env.example         Contoh pengaturan
 ├── biome.json           Aturan gaya kode
 ├── tsconfig.base.json   Pengaturan TypeScript bersama
@@ -309,7 +309,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 
 - **OTP:** berlaku 5 menit, maksimal 5 kali salah, dan permintaannya dibatasi per nomor dan per IP.
 - **Token:** token akses berlaku 15 menit. Token refresh diganti setiap dipakai dan bisa dicabut per perangkat.
-- **Penyimpanan token:** SecureStore di mobile, cookie `httpOnly` di web.
+- **Penyimpanan token:** SecureStore di mobile, cookie `httpOnly` di web, dan berkas yang dienkripsi dengan kunci akun sistem operasi di desktop.
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
@@ -321,7 +321,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
 - **Tidak ada sisa di HP:** jawaban server dikirim dengan `no-store`, jadi tidak ada salinannya di luar penyimpanan Chatara, yang dihapus saat keluar.
 - **Notifikasi:** hanya berisi nama pengirim atau judul grup dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
-- **Desktop:** `contextIsolation` aktif, `nodeIntegration` mati, dan navigasi ke alamat luar diblokir.
+- **Desktop:** halamannya tidak punya akses ke Node.js, tidak bisa pindah ke alamat luar, dan hanya menjalankan skrip dari dalam aplikasinya sendiri. Aplikasi yang sudah dipasang menolak terbuka kalau isinya diganti (Windows dan macOS).
 - **Rahasia:** file `.env` dan kunci dari Firebase tidak pernah masuk Git.
 
 ### Tentang enkripsi end-to-end
@@ -372,6 +372,7 @@ Buka http://localhost:5173. Kalau berhasil, tampil halaman **"Masuk atau daftar"
 | `pnpm db:up`, `pnpm db:down` | Nyalakan dan matikan PostgreSQL dan Redis. Datanya tetap tersimpan |
 | `pnpm db:generate` | Buat file migrasi setelah mengubah `apps/server/src/db/schema.ts` |
 | `pnpm db:migrate` | Terapkan migrasi ke database |
+| `pnpm desktop` | Build lalu buka aplikasi desktop |
 | `pnpm test` | Semua tes |
 | `pnpm lint` | Cek gaya kode |
 | `pnpm format` | Rapikan kode otomatis |
@@ -432,6 +433,35 @@ Tanpa langkah ini aplikasinya tetap jalan, hanya tidak menerima notifikasi. Yang
 
 Kunci akun layanan bisa dipakai siapa pun untuk mengirim notifikasi atas nama Chatara, jadi jangan dibagikan. Kedua berkas sudah diabaikan Git. Emulatornya harus yang memiliki layanan Google (Google APIs atau Google Play).
 
+### Aplikasi desktop
+
+Biarkan `pnpm dev` tetap berjalan, lalu di terminal lain:
+
+```bash
+pnpm desktop
+```
+
+Menutup jendelanya hanya menyembunyikannya ke tray. Untuk benar-benar keluar, klik kanan ikonnya di tray, lalu pilih **Keluar dari aplikasi**.
+
+Membuat installer untuk sistem operasi yang sedang dipakai, setelah aplikasinya di-build. Hasilnya di `apps/desktop/release/`:
+
+```bash
+pnpm --filter @chatara/desktop installer
+```
+
+Alamat servernya ikut disimpan saat build, bawaannya `http://127.0.0.1:4000`. Untuk server lain, isi variabel `CHATARA_SERVER_URL` sebelum build.
+
+Installer untuk Windows, macOS, dan Linux dibuat GitHub Actions setiap `apps/desktop` berubah, lalu masing-masing dipasang dan dibuka di mesin yang masih bersih. Hasilnya bisa diunduh dari halaman Actions selama 7 hari.
+
+Untuk merilis versi baru:
+
+1. Naikkan `version` di `apps/desktop/package.json`, lalu gabungkan ke `main`.
+2. Pastikan variabel `CHATARA_SERVER_URL` sudah diisi di **Settings > Secrets and variables > Actions > Variables** di GitHub.
+3. Push tag dengan nomor yang sama, contohnya `v0.2.0`. GitHub Actions menyiapkan draf di halaman Releases.
+4. Periksa drafnya, lalu terbitkan. Aplikasi yang sudah terpasang mengunduhnya sendiri, paling lambat 6 jam kemudian, lalu menawarkan mulai ulang.
+
+Installernya belum ditandatangani, jadi Windows dan macOS menampilkan peringatan saat pertama dibuka. Di macOS, pembaruan otomatis juga baru bisa jalan setelah ada tanda tangan dari akun Apple Developer. Sebelum itu, versi barunya dipasang manual.
+
 ### Variabel di `.env`
 
 | Nama | Keterangan |
@@ -457,8 +487,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | 0 | Persiapan | Sedang dikerjakan |
 | 1 | Login dan chat 1-on-1 di web | Selesai |
 | 2 | Aplikasi Android dan notifikasi | Selesai di emulator, belum dicoba di HP dan iPhone sungguhan |
-| 3 | Grup, media, dan status pesan | Sedang dikerjakan |
-| 4 | Aplikasi desktop | Belum |
+| 3 | Grup, media, dan status pesan | Selesai |
+| 4 | Aplikasi desktop | Sedang dikerjakan |
 | 5 | Telepon dan video call | Belum |
 | 6 | Enkripsi end-to-end | Belum |
 | 7 | Rilis tanpa toko aplikasi | Belum |
@@ -541,11 +571,11 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 ### Tahap 4: Aplikasi desktop
 
-- [ ] Buat `apps/desktop` yang memuat hasil build `apps/web`
-- [ ] Notifikasi sistem dan jumlah pesan belum dibaca di ikon
-- [ ] Ikon di tray, dan tetap berjalan saat jendela ditutup
-- [ ] Seret file ke jendela untuk mengirim
-- [ ] Update otomatis
+- [x] Buat `apps/desktop` yang memuat hasil build `apps/web`
+- [x] Notifikasi sistem dan jumlah pesan belum dibaca di ikon
+- [x] Ikon di tray, dan tetap berjalan saat jendela ditutup
+- [x] Seret file ke jendela untuk mengirim
+- [x] Update otomatis
 - [ ] Installer Windows, macOS, dan Linux. Build macOS perlu Mac atau runner macOS di GitHub Actions
 
 **Selesai kalau:** installer bisa dipasang di komputer bersih, notifikasi muncul, dan versi lama bisa memperbarui dirinya sendiri.

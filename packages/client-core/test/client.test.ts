@@ -217,7 +217,12 @@ function fakeFiles() {
   return { files, transport };
 }
 
-function setup(server: FakeServer, isVisible = () => true, store = memoryStore(ME)) {
+function setup(
+  server: FakeServer,
+  isVisible = () => true,
+  store = memoryStore(ME),
+  onUnseenMessage?: (message: Message) => void,
+) {
   const { files, transport } = fakeFiles();
   const online: boolean[] = [];
   const renewals: boolean[] = [];
@@ -239,6 +244,7 @@ function setup(server: FakeServer, isVisible = () => true, store = memoryStore(M
     onOnlineChange: (value) => online.push(value),
     onProfileChange: (user) => profiles.push(user),
     isVisible,
+    onUnseenMessage,
   });
   cleanups.push(() => client.stop());
 
@@ -420,6 +426,34 @@ describe("createChatClient", () => {
     );
     await me.synced(chat.id, 2);
     expect(me.texts(chat.id)).toEqual(["pesan 1", "pesan 2"]);
+  });
+
+  test("onUnseenMessage: hanya pesan orang lain selama tidak terlihat", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    let visible = true;
+    const unseen: string[] = [];
+    const me = setup(
+      server,
+      () => visible,
+      memoryStore(ME),
+      (message) => unseen.push(message.id),
+    );
+    await me.store.saveConversations([chat]);
+    await me.connect();
+
+    const seen = server.add(chat.id);
+    server.emit(seen);
+    await me.synced(chat.id, 1);
+    visible = false;
+    server.emit(server.add(chat.id, {}, ME));
+    server.emit(server.add(chat.id, { kind: "edit", targetId: seen.id }));
+    server.emit(server.add(chat.id, { kind: "delete", targetId: seen.id, payload: "" }));
+    // Pesan terakhir sekaligus penanda bahwa yang sebelumnya sudah diproses.
+    const last = server.add(chat.id);
+    server.emit(last);
+    await until(() => expect(unseen).toContain(last.id));
+    expect(unseen).toEqual([last.id]);
   });
 
   test("message:new percakapan baru: muncul beserta pesannya", async () => {

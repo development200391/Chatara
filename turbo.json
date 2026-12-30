@@ -8,7 +8,8 @@
     },
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/**"],
+      "env": ["CHATARA_SERVER_URL"]
     },
     "typecheck": {},
     "test": {

@@ -280,6 +280,7 @@ a.button {
 
 .sidebar,
 .room {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -394,7 +395,9 @@ a.summary {
   text-decoration: none;
 }
 
+/* Jadi acuan teks tersembunyi di dalamnya. Tanpa itu, seluruh halaman ikut bisa digulir. */
 .chats {
+  position: relative;
   flex: 1;
   margin: 0;
   padding: 0 0.5rem;
@@ -1172,4 +1175,21 @@ h2 {
   flex: 1;
   min-height: 0;
   object-fit: contain;
+}
+
+/* Selama ada file yang diseret ke jendela. Menutupi seluruh chat, jadi bisa dilepas di mana saja. */
+.drop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  margin: 0.5rem;
+  padding: 1.5rem;
+  border: 2px dashed var(--kunyit);
+  border-radius: 1.5rem;
+  background: var(--bg);
+  font-weight: 600;
+  text-align: center;
+  opacity: 0.94;
 }

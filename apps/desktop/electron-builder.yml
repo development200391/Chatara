@@ -1,0 +1,54 @@
+appId: id.chatara.app
+productName: Chatara
+copyright: Chatara
+directories:
+  output: release
+files:
+  - dist
+# Hanya nama dan versinya yang dibaca. Semua kodenya sudah digabung di folder dist.
+npmRebuild: false
+# Jadi nama folder tempat aplikasinya dipasang
+extraMetadata:
+  name: chatara
+# Bahasa menu bawaan Chromium. Sisanya hanya menambah ukuran.
+electronLanguages:
+  - id
+  - en-US
+publish:
+  provider: github
+  owner: development200391
+  repo: Chatara
+# Aplikasi yang sudah dipasang tidak bisa dijalankan sebagai Node, dan isinya tidak bisa diganti.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  grantFileProtocolExtraPrivileges: false
+win:
+  icon: ../../assets/logo/chatara-desktop.ico
+  target: nsis
+nsis:
+  artifactName: Chatara-${version}-windows.${ext}
+mac:
+  icon: ../../assets/logo/png/icon-1024.png
+  category: public.app-category.social-networking
+  # Zip dipakai untuk memperbarui, dmg untuk memasang pertama kali.
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  # Tanda tangan sementara, tanpa akun Apple Developer. Cukup untuk dibuka, tapi macOS menolak
+  # pembaruan otomatisnya.
+  identity: "-"
+  hardenedRuntime: false
+  artifactName: Chatara-${version}-mac-${arch}.${ext}
+  extendInfo:
+    NSMicrophoneUsageDescription: Untuk merekam pesan suara.
+linux:
+  icon: ../../assets/logo/png/icon-1024.png
+  category: Network
+  target: AppImage
+  artifactName: Chatara-${version}-linux.${ext}

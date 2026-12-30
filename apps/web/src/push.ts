@@ -1,6 +1,8 @@
 import { useSubmit } from "@chatara/client-core/react";
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";
+import { desktop } from "./desktop.ts";
+import { closeNotices } from "./notices.ts";
 import { paths } from "./route.ts";
 
 /** `install`: di iPhone, notifikasi baru bisa setelah Chatara ada di layar utama. */
@@ -40,6 +42,7 @@ async function subscribe(webKey: string) {
 
 /** Browser ini tidak menerima notifikasi lagi, dan yang masih tampil dihapus. */
 export async function unsubscribe() {
+  if (desktop) return closeNotices();
   const registration = await navigator.serviceWorker?.getRegistration();
   const subscription = await registration?.pushManager?.getSubscription();
   await subscription?.unsubscribe();
@@ -47,6 +50,8 @@ export async function unsubscribe() {
 }
 
 async function start(): Promise<PushStatus> {
+  // Aplikasi desktop menampilkan notifikasinya sendiri, tanpa layanan push.
+  if (desktop) return "unavailable";
   const { webKey } = await api.getPushConfig();
   if (!webKey) return "unavailable";
   if (!("PushManager" in window)) return isIos() ? "install" : "unavailable";
@@ -96,6 +101,7 @@ export type Push = ReturnType<typeof usePush>;
 
 /** Menghapus notifikasi dari satu chat, atau semuanya. */
 export async function closeNotifications(conversationId = "") {
+  if (desktop) return closeNotices(conversationId);
   const registration = await navigator.serviceWorker?.getRegistration();
   const shown = await registration?.getNotifications({ tag: conversationId });
   for (const notification of shown ?? []) notification.close();
@@ -103,8 +109,9 @@ export async function closeNotifications(conversationId = "") {
 
 /** Dipanggil sekali saat halaman dibuka. */
 export function startServiceWorker() {
-  // Tidak ada di browser lama dan di alamat tanpa HTTPS.
-  if (!navigator.serviceWorker) return;
+  // Tidak ada di browser lama dan di alamat tanpa HTTPS. Aplikasi desktop tidak membutuhkannya,
+  // karena halamannya sudah ada di komputer.
+  if (desktop || !navigator.serviceWorker) return;
   // Saat pengembangan, Vite menyajikannya sebagai modul.
   const type = import.meta.env.DEV ? "module" : "classic";
   navigator.serviceWorker.register("/sw.js", { type }).catch(console.error);

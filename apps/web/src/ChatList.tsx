@@ -8,11 +8,14 @@ import {
 } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
+import { useEffect } from "react";
 import { Avatar } from "./Avatar.tsx";
+import { desktop } from "./desktop.ts";
 import { Logo } from "./Page.tsx";
 import { PushBanner } from "./PushBanner.tsx";
 import type { Push } from "./push.ts";
 import { paths } from "./route.ts";
+import { UpdateBanner } from "./UpdateBanner.tsx";
 
 interface ChatListProps {
   store: LocalStore;
@@ -24,6 +27,11 @@ interface ChatListProps {
 
 export function ChatList({ store, user, selectedId, online, push }: ChatListProps) {
   const chats = useLiveQuery(() => store.listChats(), [store]);
+
+  const unread = chats?.reduce((total, chat) => total + chat.unread, 0) ?? 0;
+  useEffect(() => desktop?.setUnread(unread), [unread]);
+  // Setelah keluar dari akun, jumlahnya tidak boleh tertinggal di ikon.
+  useEffect(() => () => desktop?.setUnread(0), []);
 
   return (
     <nav className="sidebar" aria-label="Daftar chat">
@@ -39,6 +47,7 @@ export function ChatList({ store, user, selectedId, online, push }: ChatListProp
         </p>
       )}
       {chats && chats.length > 0 && <PushBanner {...push} />}
+      <UpdateBanner />
       <ul className="chats">
         {chats?.map((chat) => {
           const { conversation, last, unread } = chat;

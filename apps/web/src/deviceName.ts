@@ -1,5 +1,7 @@
-// Urutannya penting: Edge dan Opera juga menyebut dirinya Chrome, dan Chrome menyebut dirinya Safari.
+// Urutannya penting: aplikasi desktop memakai Electron, yang menyebut dirinya Chrome juga. Edge dan
+// Opera begitu juga, dan Chrome menyebut dirinya Safari.
 const browsers: [RegExp, string][] = [
+  [/Electron/, "Chatara"],
   [/Edg/, "Edge"],
   [/OPR/, "Opera"],
   [/Firefox|FxiOS/, "Firefox"],

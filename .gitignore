@@ -1,6 +1,7 @@
 # Paket dan hasil build
 node_modules/
 dist/
+release/
 .turbo/
 *.tsbuildinfo
 coverage/

@@ -18,6 +18,7 @@ import { ApiFailure } from "./api.ts";
 import { type Attachment, keepsOrder, packFile, unpackFile } from "./file.ts";
 import { createId } from "./id.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
+import { countsAsUnread } from "./rules.ts";
 import type { ChatStore, LocalMessage, UnsentStatus } from "./store.ts";
 import { packText } from "./text.ts";
 import { createTransfers, type FileApi, type FileTransport } from "./transfers.ts";
@@ -59,6 +60,11 @@ interface ChatClientOptions {
   onProfileChange?: (user: User) => void;
   /** Apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
   isVisible: () => boolean;
+  /**
+   * Ada pesan baru dari orang lain selama aplikasinya tidak terlihat. Untuk aplikasi yang
+   * menampilkan notifikasinya sendiri.
+   */
+  onUnseenMessage?: ((message: Message) => void) | undefined;
 }
 
 /**
@@ -74,6 +80,7 @@ export function createChatClient({
   onOnlineChange,
   onProfileChange,
   isVisible,
+  onUnseenMessage,
 }: ChatClientOptions) {
   let renewToken = false;
   const socket: Socket<ServerEvents, ClientEvents> = io(url, {
@@ -360,9 +367,14 @@ export function createChatClient({
   socket.on("connect_error", retryIfRejected);
   // Kalau gagal mengambil pesan yang terlewat, sinkron mengulanginya sampai berhasil.
   socket.on("message:new", (message, reply) => {
-    reply({ visible: isVisible() });
+    const visible = isVisible();
+    reply({ visible });
     activity.noteMessage(message);
-    receive(message).catch(() => sync.run());
+    receive(message)
+      .catch(() => sync.run())
+      .then(() => {
+        if (!visible && countsAsUnread(message, userId)) onUnseenMessage?.(message);
+      });
   });
 
   socket.on("conversation:updated", ({ conversation, messages }) => {

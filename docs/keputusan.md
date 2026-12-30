@@ -2,13 +2,23 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Aplikasi desktop
+
+- **Halaman webnya ikut di dalam aplikasi**, bukan dibuka dari server. Aplikasinya tetap terbuka saat offline, dan server yang dibobol tidak bisa menyisipkan skrip ke dalamnya. Ini penting nanti untuk enkripsi end-to-end.
+- **Halamannya memakai alamat sendiri, `app://chatara`**, dan permintaan API diteruskan oleh aplikasinya. Server jadi tidak perlu mengizinkan alamat asal lain.
+- **Token refresh disimpan di berkas yang dienkripsi sistem operasi**, seperti di mobile, karena cookie tidak berlaku untuk alamat itu. Di Linux yang tidak punya penyimpanan kunci, token hanya diingat selama aplikasinya terbuka.
+- **Notifikasi dibuat aplikasinya sendiri** dari pesan yang masuk lewat socket. Push seperti di browser butuh layanan Google yang tidak ada di Electron. Karena itu menutup jendela tidak menghentikan aplikasinya. Kalau benar-benar keluar, notifikasinya berhenti. Pesan yang datang selama komputer tidur atau offline hanya menambah angka di ikon.
+- **Pembaruan lewat GitHub Releases** dengan `electron-updater`: gratis, dan repo-nya memang sudah publik. Diunduh diam-diam, tetapi dipasang setelah pemakainya setuju atau saat aplikasinya ditutup.
+- **Tanpa tanda tangan digital untuk sekarang**, karena berbayar tiap tahun. Akibatnya muncul peringatan saat pertama dipasang, dan macOS menolak memperbarui otomatis.
+- **Electron dikunci ke satu versi pasti**, karena `electron-builder` tidak menerima rentang versi.
+
 ## 30 Desember 2026: Blokir dan laporkan
 
 - **Pesan dari yang diblokir ditolak server**, bukan disimpan diam-diam. Pengirimnya melihat "Gagal terkirim" tanpa diberi tahu alasannya. Menyimpannya diam-diam lebih halus, tetapi server jadi menumpuk pesan yang tidak akan pernah dibaca, dan nomor urutnya harus berbeda untuk setiap orang.
 - **Berlaku dua arah.** Yang memblokir juga harus membukanya dulu sebelum mengirim, jadi tidak bisa berbicara sepihak.
 - **Edit dan hapus ikut ditolak.** Pesan lama tidak bisa diganti menjadi pesan baru yang mengganggu, dan yang dilaporkan tidak bisa menghapus buktinya.
 - **Grup tidak ikut diblokir.** Pesan di grup yang diikuti bersama tetap terlihat, karena percakapannya jadi sulit dipahami kalau sebagian hilang. Yang dicegah adalah saling memasukkan ke grup. Kalau beberapa orang ditambahkan sekaligus, yang memblokir dilewati tanpa penjelasan.
-- **Nama dan foto profil tetap terlihat** oleh yang diblokir, karena keduanya memang bisa dilihat siapa saja yang tahu nomornya.
+- **Nama dan foto profil tetap terlihat** oleh yang diblokir, karena keduanya memang bisa dilihat siapa saja yang tahu nomornya. Centang dibaca untuk pesan yang terkirim sebelum diblokir juga tetap berubah.
 - **Tidak ada halaman daftar yang diblokir.** Chatnya tetap ada di daftar chat, dan tombol "Buka blokir" menggantikan kotak tulisnya.
 - **Melapor cukup memilih alasan.** Laporannya hanya berisi siapa, melaporkan siapa, dan kenapa. Belum ada halaman untuk membacanya, jadi dilihat langsung di database. Setelah isi pesan dienkripsi, server tidak bisa lagi memeriksa pesannya sendiri, jadi laporan perlu membawa pesan yang dipilih pelapor.
 

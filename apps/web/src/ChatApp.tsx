@@ -1,4 +1,4 @@
-import { type ChatClient, createChatClient } from "@chatara/client-core";
+import { type ChatClient, createChatClient, titleOf } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useEffect, useMemo, useState } from "react";
 import { AccountPage } from "./AccountPage.tsx";
@@ -6,9 +6,11 @@ import { api } from "./api.ts";
 import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
 import { ContactPage } from "./ContactPage.tsx";
+import { desktop } from "./desktop.ts";
 import { GroupPage } from "./GroupPage.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
 import { NewGroupPage } from "./NewGroupPage.tsx";
+import { showNotice } from "./notices.ts";
 import { usePush } from "./push.ts";
 import { useRoute } from "./route.ts";
 import { openStore, type WebStore } from "./store.ts";
@@ -88,6 +90,7 @@ function useChat(userId: string, onProfileChange: (user: User) => void) {
   useEffect(() => {
     const store = openStore(userId);
     const client = createChatClient({
+      url: desktop?.serverUrl,
       userId,
       api: api.chat,
       store,
@@ -95,6 +98,13 @@ function useChat(userId: string, onProfileChange: (user: User) => void) {
       onOnlineChange: setOnline,
       onProfileChange,
       isVisible: () => document.visibilityState === "visible",
+      onUnseenMessage:
+        desktop &&
+        (async ({ conversationId }) => {
+          const conversation = await store.getConversation(conversationId);
+          const title = conversation ? titleOf(conversation, userId) : "Chatara";
+          showNotice({ conversationId, title });
+        }),
     });
     client.start();
     setChat({ client, store });

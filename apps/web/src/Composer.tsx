@@ -14,6 +14,7 @@ import { isMedia, type Prepared, prepareDocument, prepareMedia } from "./prepare
 import { QuoteText } from "./QuoteText.tsx";
 import { canRecord, type Recording } from "./recorder.ts";
 import { useBlobUrl } from "./useBlobUrl.ts";
+import { useFileDrop } from "./useFileDrop.ts";
 import { VoiceRecorder } from "./VoiceRecorder.tsx";
 
 interface ComposerProps {
@@ -82,11 +83,15 @@ export function Composer({
     target.value = "";
   }
 
+  const addAny = (files: File[]) =>
+    add(files, (file) => (isMedia(file) ? prepareMedia(file) : prepareDocument(file)));
+  const isDragging = useFileDrop(addAny);
+
   function handlePaste(event: ClipboardEvent) {
     const files = [...event.clipboardData.files];
     if (files.length === 0) return;
     event.preventDefault();
-    add(files, (file) => (isMedia(file) ? prepareMedia(file) : prepareDocument(file)));
+    addAny(files);
   }
 
   const quote = reply && (
@@ -117,6 +122,7 @@ export function Composer({
         send();
       }}
     >
+      {isDragging && <p className="drop">Lepaskan untuk mengirim ke {title}</p>}
       {quote}
       {isChoosing && (
         <div className="choices">

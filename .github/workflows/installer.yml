@@ -1,0 +1,100 @@
+# Membuat installer desktop untuk Windows, macOS, dan Linux, lalu mencobanya di mesin yang masih
+# bersih. Tag versi, contohnya v0.1.0, sekaligus menyiapkan draf rilisnya.
+name: Installer desktop
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths:
+      - apps/desktop/**
+      - .github/workflows/installer.yml
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      # Alamat server untuk aplikasi yang dibagikan. Diisi di Settings > Variables di GitHub.
+      CHATARA_SERVER_URL: ${{ vars.CHATARA_SERVER_URL || 'http://127.0.0.1:4000' }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Pasang paket
+        run: pnpm install --frozen-lockfile
+
+      - name: Tag harus sama dengan versi aplikasinya
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./apps/desktop/package.json').version")"
+
+      - name: Buat installer
+        run: pnpm turbo run build --filter=@chatara/desktop && pnpm --filter @chatara/desktop installer
+
+      - name: Pasang dan buka di Windows
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          # Bukan -Wait, karena itu ikut menunggu aplikasi yang dibuka installernya.
+          Start-Process -PassThru (Get-Item release/*-windows.exe).FullName /S | Wait-Process
+          node smoke.ts "$env:LOCALAPPDATA/Programs/chatara/Chatara.exe"
+
+      - name: Pasang dan buka di macOS
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/chatara release/*-mac-arm64.dmg
+          cp -R /tmp/chatara/Chatara.app /Applications/
+          node smoke.ts /Applications/Chatara.app/Contents/MacOS/Chatara
+
+      # Mesinnya tidak punya layar, dan tidak mengizinkan sandbox Chromium.
+      - name: Buka di Linux
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: xvfb-run -a node smoke.ts "$(ls -d "$PWD"/release/*.AppImage)" --no-sandbox
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ runner.os }}
+          path: |
+            apps/desktop/release/Chatara-*
+            apps/desktop/release/latest*.yml
+          retention-days: 7
+          compression-level: 0
+
+  # Belum terlihat siapa pun sampai drafnya diterbitkan di halaman Releases.
+  release:
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes Chatara-* latest*.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
