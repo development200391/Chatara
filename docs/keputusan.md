@@ -2,6 +2,15 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Notifikasi di Android
+
+- **Pesan FCM hanya berisi data, dan aplikasi yang menampilkannya.** Dengan begitu setiap chat punya satu notifikasi yang isinya diperbarui, dan nanti isi pesan terenkripsi bisa dibuka di HP sebelum ditampilkan.
+- **Google melihat nama pengirim, tidak pernah isi pesannya.** Berbeda dengan Web Push, isi pesan FCM tidak dienkripsi dari server ke HP. Ini ditinjau lagi di Tahap 6 bersama enkripsi end-to-end.
+- **Server memanggil FCM langsung**, sekitar 100 baris di `apps/server/src/push/android.ts` dengan `jose` yang sudah dipakai untuk token login. `firebase-admin` membawa banyak paket untuk layanan Firebase lain yang tidak dipakai.
+- **HP didaftarkan ulang setiap aplikasinya dibuka**, karena Google bisa mengganti tokennya kapan saja. Token yang sudah tidak berlaku dihapus begitu FCM menjawab demikian.
+- **Tidak ada tombol "matikan" di aplikasi.** Untuk mematikan, mengganti suara, atau menyalakan lagi setelah diblokir, tombolnya membuka pengaturan notifikasi milik Android. Jadi hanya ada satu tempat yang menentukan.
+- **Berkas dari Firebase tidak masuk repo**, dan tanpa berkas itu aplikasi tetap bisa dibuat lewat `apps/mobile/app.config.js`. Isi `google-services.json` bukan rahasia besar karena ikut di dalam APK, tetapi menunjuk ke projek Firebase pribadi.
+
 ## 30 Desember 2026: Masuk di web lewat QR
 
 - **QR hanya berisi kode, bukan rahasianya.** Layar yang menampilkan QR memegang rahasia terpisah untuk menukar kode itu dengan token. Jadi orang yang memotret QR tidak bisa ikut masuk.

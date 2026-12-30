@@ -21,3 +21,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Firebase. Berkas adminsdk adalah kunci rahasia server.
+google-services.json
+*-firebase-adminsdk-*.json

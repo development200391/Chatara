@@ -20,6 +20,8 @@ const envSchema = z
     VAPID_PUBLIC_KEY: optional,
     VAPID_PRIVATE_KEY: optional,
     VAPID_SUBJECT: optional,
+    // Kosong berarti notifikasi Android mati.
+    FCM_CREDENTIALS: optional,
   })
   .superRefine((env, context) => {
     const missing = VAPID.filter((name) => !env[name]);

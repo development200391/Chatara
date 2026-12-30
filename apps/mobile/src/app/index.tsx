@@ -1,14 +1,16 @@
 import { type Chat, formatShort, previewOf, titleOf } from "@chatara/client-core";
 import { Stack, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChat } from "../chat/ChatProvider.tsx";
 import type { SqliteStore } from "../chat/store.ts";
 import { useStored } from "../chat/useStored.ts";
+import { PushBanner } from "../push/PushBanner.tsx";
 import { useSession } from "../session.tsx";
 import { kunyit, malam } from "../theme.ts";
 import { Button } from "../ui/Button.tsx";
+import { Late } from "../ui/Late.tsx";
 import { Row } from "../ui/Row.tsx";
 import { Hint } from "../ui/Text.tsx";
 
@@ -30,7 +32,14 @@ export default function ChatListScreen() {
           ),
         }}
       />
-      {chat && !chat.online && <OfflineNotice />}
+      {chat && !chat.online && (
+        <Late>
+          <Hint style={styles.offline} accessibilityLiveRegion="polite">
+            Menunggu jaringan. Pesanmu terkirim otomatis setelah tersambung.
+          </Hint>
+        </Late>
+      )}
+      {chats && chats.length > 0 && <PushBanner />}
       <FlatList
         data={chats}
         keyExtractor={(item) => item.conversation.id}
@@ -60,23 +69,6 @@ function ChatRow({ chat, onOpen }: { chat: Chat; onOpen: (id: string) => void })
       time={last && formatShort(last.createdAt)}
       onPress={onOpen}
     />
-  );
-}
-
-/** Ditunda sebentar, supaya tidak berkedip saat aplikasi baru dibuka dan sedang menyambung. */
-function OfflineNotice() {
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setVisible(true), 1500);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (!visible) return null;
-  return (
-    <Hint style={styles.offline} accessibilityLiveRegion="polite">
-      Menunggu jaringan. Pesanmu terkirim otomatis setelah tersambung.
-    </Hint>
   );
 }
 

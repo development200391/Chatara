@@ -7,12 +7,23 @@ const webTargetSchema = z.object({
   keys: z.object({ p256dh: z.base64url().length(87), auth: z.base64url().length(22) }),
 });
 
+/** Alamat perangkat Android di Firebase Cloud Messaging. */
+const androidTargetSchema = z.object({
+  type: z.literal("android"),
+  token: z.string().regex(/^[\w:-]{20,1024}$/),
+});
+
 /** Ke mana notifikasi untuk satu perangkat dikirim. */
-export const pushTargetSchema = z.discriminatedUnion("type", [webTargetSchema]);
+export const pushTargetSchema = z.discriminatedUnion("type", [
+  webTargetSchema,
+  androidTargetSchema,
+]);
 
 export const pushConfigSchema = z.object({
   /** Kunci publik untuk berlangganan Web Push. `null` kalau server belum mengaturnya. */
   webKey: z.string().nullable(),
+  /** Apakah server bisa mengirim notifikasi ke Android. */
+  android: z.boolean(),
 });
 
 export type PushTarget = z.infer<typeof pushTargetSchema>;

@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 2 sedang dikerjakan.** Login dan chat 1-on-1 sudah jalan di web dan Android, termasuk saat offline. Versi web bisa dipasang dan memberi notifikasi. Berikutnya notifikasi di Android, lihat [Tahap 2](#tahap-2-aplikasi-android-dan-notifikasi).
+> **Status: Tahap 2 sedang dikerjakan.** Login dan chat 1-on-1 sudah jalan di web dan Android, termasuk saat offline. Versi web bisa dipasang, dan notifikasi sudah masuk di keduanya. Yang tersisa mencobanya di HP Android dan iPhone sungguhan, lihat [Tahap 2](#tahap-2-aplikasi-android-dan-notifikasi).
 
 ## Daftar isi
 
@@ -267,7 +267,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | DELETE | `/v1/me` | Hapus akun |
 | GET | `/v1/devices` | Daftar perangkat yang login |
 | DELETE | `/v1/devices/:id` | Keluarkan perangkat lain |
-| GET | `/v1/push` | Kunci publik Web Push, `null` kalau notifikasi dimatikan di server |
+| GET | `/v1/push` | Notifikasi yang tersedia di server: kunci publik Web Push (atau `null`), dan apakah Android didukung |
 | PUT, DELETE | `/v1/push` | Nyalakan dan matikan notifikasi untuk perangkat ini |
 | POST | `/v1/users/lookup` | Cari pengguna lewat nomor HP |
 | POST | `/v1/contacts/match` | Cari kontak yang memakai Chatara, maksimal 500 nomor |
@@ -299,9 +299,9 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah lewat alamat sementara, dengan batas ukuran dan jenis file yang dicek ulang di server.
-- **Notifikasi:** hanya berisi nama pengirim dan "Pesan baru", bukan isi pesannya.
+- **Notifikasi:** hanya berisi nama pengirim dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
 - **Desktop:** `contextIsolation` aktif, `nodeIntegration` mati, dan navigasi ke alamat luar diblokir.
-- **Rahasia:** file `.env` tidak pernah masuk Git.
+- **Rahasia:** file `.env` dan kunci dari Firebase tidak pernah masuk Git.
 
 ### Tentang enkripsi end-to-end
 
@@ -385,7 +385,7 @@ Nyalakan emulator dari Android Studio, biarkan `pnpm dev` tetap berjalan, lalu d
 pnpm --filter @chatara/mobile android
 ```
 
-Perintah ini membuat aplikasinya, memasangnya di emulator, lalu menjalankannya. Yang pertama bisa makan waktu belasan menit karena mengunduh banyak pustaka. Setelah itu, perubahan kode langsung tampil tanpa build ulang. Build ulang hanya perlu kalau `app.json` atau paket yang dipasang berubah.
+Perintah ini membuat aplikasinya, memasangnya di emulator, lalu menjalankannya. Yang pertama bisa makan waktu belasan menit karena mengunduh banyak pustaka. Setelah itu, perubahan kode langsung tampil tanpa build ulang. Build ulang hanya perlu kalau `app.json`, `google-services.json`, atau paket yang dipasang berubah.
 
 - Variabel `ANDROID_HOME` harus menunjuk ke folder Android SDK, dan `JAVA_HOME` ke JDK 17 atau 21.
 - Folder `apps/mobile/android` dibuat otomatis dari `app.json`, jadi jangan diubah manual.
@@ -401,6 +401,16 @@ export EXPO_PUBLIC_API_URL=http://localhost:4000        # macOS / Linux
 pnpm --filter @chatara/mobile android
 ```
 
+### Notifikasi di Android
+
+Tanpa langkah ini aplikasinya tetap jalan, hanya tidak menerima notifikasi. Yang dibutuhkan satu projek [Firebase](https://console.firebase.google.com) (gratis) dan dua berkas dari sana:
+
+1. Tambahkan aplikasi Android dengan nama paket `id.chatara.app`, lalu simpan `google-services.json` di `apps/mobile/`.
+2. Di **Setelan projek > Akun layanan**, tekan **Buat kunci pribadi baru**. Simpan berkasnya di folder utama, lalu tulis namanya di `FCM_CREDENTIALS` dalam `.env`.
+3. Jalankan ulang `pnpm dev`, lalu build ulang aplikasinya.
+
+Kunci akun layanan bisa dipakai siapa pun untuk mengirim notifikasi atas nama Chatara, jadi jangan dibagikan. Kedua berkas sudah diabaikan Git. Emulatornya harus yang memiliki layanan Google (Google APIs atau Google Play).
+
 ### Variabel di `.env`
 
 | Nama | Keterangan |
@@ -413,7 +423,7 @@ pnpm --filter @chatara/mobile android
 | `STORAGE_DRIVER` | `local` (folder di komputer) atau `s3`, mulai Tahap 3 |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Hanya kalau memakai `s3` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Kunci Web Push dan alamat kontak pengelola server. Diisi semua, atau dikosongkan semua |
-| `FCM_CREDENTIALS` | Kunci notifikasi Android, mulai Tahap 2 |
+| `FCM_CREDENTIALS` | Nama berkas kunci akun layanan Firebase untuk notifikasi Android, dihitung dari folder utama |
 | `TURN_URL`, `TURN_SECRET` | Server TURN, mulai Tahap 5 |
 
 ## Tahap pengerjaan
@@ -478,9 +488,9 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Layar login, profil, dan daftar perangkat
 - [x] Layar daftar chat dan chat
 - [x] Izin kontak, dan cari teman dari kontak
-- [ ] Notifikasi FCM untuk Android
+- [x] Notifikasi FCM untuk Android
 - [x] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
-- [ ] Ketuk notifikasi langsung membuka chat yang benar (sudah di web, belum di Android)
+- [x] Ketuk notifikasi langsung membuka chat yang benar
 - [x] Login web lewat scan QR dari HP
 - [x] Pasang ikon dan splash dari `assets/logo/png`
 
@@ -636,6 +646,7 @@ Teks di atas Kunyit memakai warna Malam, bukan putih, supaya mudah dibaca. Tulis
 | `png/icon-1024.png` | Expo, dan ikon di layar utama iPhone |
 | `png/icon-play-store-512.png` | Cadangan, kalau nanti masuk Google Play |
 | `png/android-foreground-1024.png`, `png/android-monochrome-1024.png` | Ikon adaptif Android, dengan warna latar `#5A1846` |
+| `png/android-notification-96.png` | Ikon kecil di notifikasi Android |
 | `png/icon-web-192.png`, `png/icon-rounded-512.png` | Aplikasi web |
 | `png/splash-1024.png`, `png/splash-dark-1024.png` | Layar pembuka di mode terang dan gelap |
 | `png/logo-light-704.png`, `png/logo-dark-704.png` | Logo lengkap di aplikasi Android |

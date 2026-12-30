@@ -10,9 +10,10 @@ import {
 } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
+import { dismissNotificationAsync } from "expo-notifications";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChat } from "../../chat/ChatProvider.tsx";
@@ -23,7 +24,9 @@ import { fontFamily, useTheme } from "../../theme.ts";
 import { Avatar } from "../../ui/Avatar.tsx";
 import { bubble } from "../../ui/Bubble.tsx";
 import { Button } from "../../ui/Button.tsx";
+import { Late } from "../../ui/Late.tsx";
 import { Hint, Text } from "../../ui/Text.tsx";
+import { useActive } from "../../useActive.ts";
 
 const PAGE_SIZE = 50;
 
@@ -40,16 +43,25 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const list = useRef<FlatList<LocalMessage>>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const older = useSubmit();
+  const active = useActive();
 
   const read = useCallback((store: SqliteStore) => readRoom(store, id, limit), [id, limit]);
   const room = useStored(chat?.store, read);
   // Terbaru dulu, karena daftarnya dibalik supaya mulai dari bawah.
   const messages = useMemo(() => room?.messages.toReversed(), [room]);
 
+  useEffect(() => {
+    if (active) dismissNotificationAsync(id).catch(() => {});
+  }, [active, id]);
+
   if (!chat || !room || !messages) return null;
   const { conversation, hasMoreHere } = room;
   if (!conversation) {
-    return <Hint style={styles.missing}>Chat ini belum ada di HP ini.</Hint>;
+    return (
+      <Late>
+        <Hint style={styles.missing}>Chat ini belum ada di HP ini.</Hint>
+      </Late>
+    );
   }
 
   const { client } = chat;

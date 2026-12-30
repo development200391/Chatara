@@ -4,26 +4,33 @@ import type { FastifyInstance } from "fastify";
 import { type PrivateOptions, requireLogin } from "../auth/guard.ts";
 import { devices } from "../db/schema.ts";
 import { ApiError, parseInput } from "../errors.ts";
+import type { PushSenders } from "./send.ts";
 import { isPushService } from "./web.ts";
 
 /** Notifikasi untuk perangkat yang sedang dipakai. */
 export async function pushRoutes(
   app: FastifyInstance,
-  { db, jwtSecret, webKey }: PrivateOptions & { webKey: string | null },
+  { db, jwtSecret, senders }: PrivateOptions & { senders: PushSenders },
 ) {
   requireLogin(app, db, jwtSecret);
 
-  app.get("/", async (): Promise<PushConfig> => ({ webKey }));
+  app.get(
+    "/",
+    async (): Promise<PushConfig> => ({
+      webKey: senders.web?.key ?? null,
+      android: senders.android !== undefined,
+    }),
+  );
 
   app.put("/", async (request, reply) => {
     const target = parseInput(pushTargetSchema, request.body);
-    if (!isPushService(target.endpoint)) {
+    if (target.type === "web" && !isPushService(target.endpoint)) {
       throw new ApiError(400, "invalid_request", "Notifikasi di browser ini belum didukung.");
     }
     const { deviceId } = request.session;
     const pushToken = JSON.stringify(target);
     await db.transaction(async (tx) => {
-      // Browser yang sama bisa dipakai login ulang. Tanpa ini, notifikasi untuk akun yang lama
+      // Browser atau HP yang sama bisa dipakai login ulang. Tanpa ini, notifikasi untuk akun yang lama
       // tetap muncul di sana.
       await tx
         .update(devices)

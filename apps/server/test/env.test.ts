@@ -49,3 +49,8 @@ test.each(Object.keys(vapid))("VAPID sebagian: menyebut %s yang kosong", (name) 
     expect(load).toThrow(`Pengaturan belum benar: ${name}.`);
   }
 });
+
+test("FCM_CREDENTIALS boleh kosong", () => {
+  expect(loadEnv({ ...valid, FCM_CREDENTIALS: "" }).FCM_CREDENTIALS).toBeUndefined();
+  expect(loadEnv({ ...valid, FCM_CREDENTIALS: "kunci.json" }).FCM_CREDENTIALS).toBe("kunci.json");
+});

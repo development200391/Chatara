@@ -3,6 +3,8 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { ChatProvider } from "../chat/ChatProvider.tsx";
+import { PushProvider } from "../push/PushProvider.tsx";
+import { useOpenFromNotification } from "../push/useOpenFromNotification.ts";
 import { SessionProvider, useSession } from "../session.tsx";
 import { fontFamily, useTheme } from "../theme.ts";
 
@@ -12,7 +14,9 @@ export default function RootLayout() {
   return (
     <SessionProvider>
       <ChatProvider>
-        <Screens />
+        <PushProvider>
+          <Screens />
+        </PushProvider>
       </ChatProvider>
       <StatusBar style="auto" />
     </SessionProvider>
@@ -28,6 +32,8 @@ function Screens() {
   useEffect(() => {
     if (isReady) SplashScreen.hide();
   }, [isReady]);
+
+  useOpenFromNotification();
 
   if (!isReady) return null;
   return (

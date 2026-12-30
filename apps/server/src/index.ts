@@ -1,7 +1,9 @@
+import { resolve } from "node:path";
 import { buildApp } from "./app.ts";
 import type { SendOtp } from "./auth/routes.ts";
 import { createDatabase } from "./db/client.ts";
 import { type Env, loadEnv } from "./env.ts";
+import { createAndroidPush } from "./push/android.ts";
 import { createWebPush } from "./push/web.ts";
 import { createRedis } from "./redis.ts";
 
@@ -16,6 +18,9 @@ const otpProviders: Record<Env["OTP_PROVIDER"], SendOtp> = {
 };
 
 const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject } = env;
+// Alamat berkasnya dihitung dari folder utama, tempat .env berada.
+const fcmFile =
+  env.FCM_CREDENTIALS && resolve(import.meta.dirname, "../../..", env.FCM_CREDENTIALS);
 
 const app = buildApp({
   logger: true,
@@ -29,11 +34,13 @@ const app = buildApp({
     jwtSecret: env.JWT_SECRET,
     sendOtp: otpProviders[env.OTP_PROVIDER],
   },
-  ...(publicKey &&
-    privateKey &&
-    subject && {
-      push: { webKey: publicKey, send: createWebPush({ publicKey, privateKey, subject }) },
-    }),
+  push: {
+    web:
+      publicKey && privateKey && subject
+        ? { key: publicKey, send: createWebPush({ publicKey, privateKey, subject }) }
+        : undefined,
+    android: fcmFile ? await createAndroidPush(fcmFile) : undefined,
+  },
 });
 
 app.addHook("onClose", async () => {

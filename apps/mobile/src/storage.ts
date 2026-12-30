@@ -21,3 +21,9 @@ export const savedUser = {
   },
   write: (user: User | null) => write("user", user && JSON.stringify(user)),
 };
+
+/** Ajakan menyalakan notifikasi. Setelah ditutup, tidak ditampilkan lagi. */
+export const pushInvite = {
+  isClosed: async () => (await getItemAsync("pushInviteClosed")) !== null,
+  close: () => setItemAsync("pushInviteClosed", "1"),
+};

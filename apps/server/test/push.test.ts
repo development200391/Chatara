@@ -6,7 +6,7 @@ import { io, type Socket } from "socket.io-client";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildApp } from "../src/app.ts";
 import { devices } from "../src/db/schema.ts";
-import type { SendPush } from "../src/push/web.ts";
+import type { PushSenders, SendPush } from "../src/push/send.ts";
 import {
   app,
   call,
@@ -29,15 +29,24 @@ type Login = Awaited<ReturnType<typeof login>>;
 const sends: { endpoint: string; notice: PushNotice }[] = [];
 /** Hasil pengiriman untuk satu alamat; bawaannya terkirim. */
 const results = new Map<string, "gone" | "error">();
-const send: SendPush = async ({ endpoint }, notice) => {
+const send: SendPush<"web"> = async ({ endpoint }, notice) => {
   sends.push({ endpoint, notice });
   if (results.get(endpoint) === "error") throw new Error("layanan push mati");
   return results.get(endpoint) === "gone" ? "gone" : "sent";
 };
 
+const androidSends: { token: string; notice: PushNotice }[] = [];
+const sendAndroid: SendPush<"android"> = async ({ token }, notice) => {
+  androidSends.push({ token, notice });
+  return results.get(token) === "gone" ? "gone" : "sent";
+};
+/** Objeknya dibaca server setiap kali, jadi pengirim bisa dicabut di tengah tes. */
+const senders: PushSenders = { web: { key: "kunci-publik", send }, android: sendAndroid };
+
+const androidTarget = () => ({ type: "android" as const, token: `fcm:APA91b-${randomUUID()}` });
 const subscription = (
   endpoint = `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
-): PushTarget => ({
+): Extract<PushTarget, { type: "web" }> => ({
   type: "web",
   endpoint,
   keys: { p256dh: "A".repeat(87), auth: "A".repeat(22) },
@@ -58,12 +67,18 @@ const arrived = (endpoint: string, timeout = 3000) =>
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
 describe.skipIf(!hasServices)("notifikasi", () => {
-  useLogin({ webKey: "kunci-publik", send });
+  useLogin(senders);
+  afterEach(() => {
+    senders.android = sendAndroid;
+  });
 
-  test("GET memberi kunci publik, atau null kalau Web Push mati", async () => {
+  test("GET memberi kunci publik dan android sesuai pengirim yang tersedia", async () => {
     const a = await login();
     const on = await call("GET", "/v1/push", a.accessToken);
-    expect(pushConfigSchema.parse(on.json())).toEqual({ webKey: "kunci-publik" });
+    expect(pushConfigSchema.parse(on.json())).toEqual({ webKey: "kunci-publik", android: true });
+    senders.android = undefined;
+    const noAndroid = await call("GET", "/v1/push", a.accessToken);
+    expect(noAndroid.json()).toEqual({ webKey: "kunci-publik", android: false });
 
     const off = buildApp({
       checks: { database: async () => {}, redis: async () => {} },
@@ -73,7 +88,7 @@ describe.skipIf(!hasServices)("notifikasi", () => {
       url: "/v1/push",
       headers: { authorization: `Bearer ${a.accessToken}` },
     });
-    expect(response.json()).toEqual({ webKey: null });
+    expect(response.json()).toEqual({ webKey: null, android: false });
     await off.close();
   });
 
@@ -164,6 +179,7 @@ describe.skipIf(!hasServices)("notifikasi", () => {
       process.off("unhandledRejection", unhandled);
       unhandled.mockClear();
       sends.length = 0;
+      androidSends.length = 0;
       results.clear();
     });
 
@@ -307,6 +323,39 @@ describe.skipIf(!hasServices)("notifikasi", () => {
       await vi.waitFor(async () => expect(await tokenOf(b)).toBeNull());
       expect(await tokenOf(b3)).toContain(broken);
       expect(unhandled).not.toHaveBeenCalled();
+    });
+
+    const sentToAndroid = (token: string) => androidSends.filter((item) => item.token === token);
+
+    test("HP Android mendapat lewat pengirim android; gone menghapus token", async () => {
+      const { a, b, id, say } = await chat();
+      const phone = await login("android", b.phone);
+      const target = androidTarget();
+      expect((await put(phone, target)).statusCode).toBe(204);
+      await say();
+      await vi.waitFor(() => expect(sentToAndroid(target.token)).toHaveLength(1));
+      expect(sentToAndroid(target.token)[0]?.notice).toStrictEqual({
+        conversationId: id,
+        title: a.phone,
+      });
+      expect(JSON.parse((await tokenOf(phone)) as string)).toEqual(target);
+
+      results.set(target.token, "gone");
+      await say();
+      await vi.waitFor(async () => expect(await tokenOf(phone)).toBeNull());
+    });
+
+    test("tanpa pengirim android, token yang tersimpan tidak dihapus", async () => {
+      const { b, control, say } = await chat();
+      const phone = await login("android", b.phone);
+      const target = androidTarget();
+      await put(phone, target);
+      senders.android = undefined;
+      await say();
+      await arrived(control);
+      await settle();
+      expect(androidSends).toHaveLength(0);
+      expect(JSON.parse((await tokenOf(phone)) as string)).toEqual(target);
     });
 
     test.each<[string, unknown[]]>([

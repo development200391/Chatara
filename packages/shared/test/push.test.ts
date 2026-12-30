@@ -33,6 +33,15 @@ describe("pushTargetSchema", () => {
     expect(accepts({ ...target, keys: { ...target.keys, [name]: value } })).toBe(false);
   });
 
+  test("menerima token android yang benar", () => {
+    const android = { type: "android", token: "cXy_1-z:APA91b".padEnd(160, "a") };
+    expect(pushTargetSchema.parse(android)).toEqual(android);
+  });
+
+  test.each(["", " ".repeat(30), `${"a".repeat(20)} b`])("menolak token android '%s'", (token) => {
+    expect(accepts({ type: "android", token })).toBe(false);
+  });
+
   test("menolak jenis lain", () => {
     expect(accepts({ ...target, type: "lain" })).toBe(false);
   });

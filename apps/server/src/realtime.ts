@@ -26,7 +26,7 @@ export interface Realtime {
 
 export function createRealtime(
   app: FastifyInstance,
-  { db, jwtSecret, notify }: PrivateOptions & { notify: Notify | undefined },
+  { db, jwtSecret, notify }: PrivateOptions & { notify: Notify },
 ): Realtime {
   const io = new Server<ClientEvents, ServerEvents, DefaultEventsMap, { session: Session }>(
     app.server,
@@ -97,7 +97,7 @@ export function createRealtime(
       const { deviceId } = data.session;
       replies.set(deviceId, [...(replies.get(deviceId) ?? []), visible]);
     }
-    await notify?.(message, memberIds, async (deviceId) =>
+    await notify(message, memberIds, async (deviceId) =>
       (await Promise.all(replies.get(deviceId) ?? [])).includes(true),
     );
   }

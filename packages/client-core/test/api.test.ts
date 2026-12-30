@@ -312,7 +312,9 @@ describe("notifikasi", () => {
     await login(api);
     server.state.override = ({ method, path }) => {
       if (path !== "/push") return undefined;
-      return method === "GET" ? json({ webKey: "kunci" }) : new Response(null, { status: 204 });
+      return method === "GET"
+        ? json({ webKey: "kunci", android: true })
+        : new Response(null, { status: 204 });
     };
     const target = {
       type: "web" as const,
@@ -320,7 +322,7 @@ describe("notifikasi", () => {
       keys: { p256dh: "A".repeat(87), auth: "A".repeat(22) },
     };
 
-    await expect(api.getPushConfig()).resolves.toEqual({ webKey: "kunci" });
+    await expect(api.getPushConfig()).resolves.toEqual({ webKey: "kunci", android: true });
     await api.savePushTarget(target);
     await api.removePushTarget();
 

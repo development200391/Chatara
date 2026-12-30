@@ -1,7 +1,5 @@
-import type { PushNotice, PushTarget } from "@chatara/shared";
 import { sendNotification, setVapidDetails, WebPushError } from "web-push";
-
-const DAY = 24 * 60 * 60;
+import { type SendPush, TTL_SECONDS } from "./send.ts";
 
 /**
  * Layanan push milik browser. Alamat langganan datang dari pengguna, jadi tanpa daftar ini
@@ -19,17 +17,14 @@ export interface VapidKeys {
   subject: string;
 }
 
-/** `gone` berarti langganannya sudah dicabut dan tidak perlu dicoba lagi. */
-export type SendPush = (target: PushTarget, notice: PushNotice) => Promise<"sent" | "gone">;
-
-export function createWebPush({ subject, publicKey, privateKey }: VapidKeys): SendPush {
+export function createWebPush({ subject, publicKey, privateKey }: VapidKeys): SendPush<"web"> {
   // Gagal di sini kalau kuncinya salah, jadi ketahuan saat server dinyalakan.
   setVapidDetails(subject, publicKey, privateKey);
 
   return async ({ endpoint, keys }, notice) => {
     try {
       await sendNotification({ endpoint, keys }, JSON.stringify(notice), {
-        TTL: 3 * DAY,
+        TTL: TTL_SECONDS,
         urgency: "high",
         // Selama perangkatnya mati, cukup notifikasi terakhir dari setiap chat yang disimpan.
         topic: notice.conversationId.replaceAll("-", ""),

@@ -4,6 +4,8 @@ import { useRouter } from "expo-router";
 import { Alert, StyleSheet, View } from "react-native";
 import { api } from "../api.ts";
 import { useChat } from "../chat/ChatProvider.tsx";
+import { usePush } from "../push/PushProvider.tsx";
+import { openPushSettings } from "../push/settings.ts";
 import { useSession } from "../session.tsx";
 import { Bubble } from "../ui/Bubble.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -47,8 +49,24 @@ export default function AccountScreen() {
         onPress={() => router.push("/devices")}
         disabled={busy}
       />
+      <PushSetting />
       <Button kind="quiet" title="Keluar" onPress={handleLogout} disabled={busy} />
     </Screen>
+  );
+}
+
+function PushSetting() {
+  const { status, busy, error, enable } = usePush();
+  if (!status || status === "unavailable") return null;
+  return (
+    <>
+      {status === "on" ? (
+        <Button kind="quiet" title="Atur notifikasi" onPress={openPushSettings} />
+      ) : (
+        <Button kind="quiet" title="Nyalakan notifikasi" onPress={enable} disabled={busy} />
+      )}
+      {error && <Hint isError>{error}</Hint>}
+    </>
   );
 }
 
