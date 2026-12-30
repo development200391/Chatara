@@ -2,10 +2,18 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Cari teman dari kontak
+
+- **Nomor kontak dikirim apa adanya, bukan dalam bentuk hash.** Hash nomor HP mudah dibalik karena kemungkinan nomornya sedikit, jadi hanya memberi rasa aman yang palsu. Sebagai gantinya, nomornya tidak disimpan di server, dan pengguna diberi tahu sebelum izinnya diminta.
+- **Dibatasi 20.000 nomor per hari untuk satu akun.** Tanpa batas, siapa pun bisa mendata semua nomor yang memakai Chatara. Batas ini cukup untuk buku kontak besar yang dicek berkali-kali.
+- **Aplikasi hanya meminta izin membaca kontak.** Izin menulis yang ikut dibawa `expo-contacts` dibuang lewat `blockedPermissions` di `app.json`.
+- **Nama dari buku kontak hanya dipakai di daftar teman.** Daftar chat tetap memakai nama di profil, supaya sama di HP dan web.
+
 ## 30 Desember 2026: Chat di aplikasi Android
 
 - **Aturan sinkron ditulis sekali** di `packages/client-core/src/rules.ts`. IndexedDB dan SQLite hanya menyimpan hasilnya, dan keduanya diuji dengan kumpulan tes yang sama.
 - **Perintah SQLite dijalankan langsung (sync).** Dengan cara async, perintah lain bisa menyelinap ke tengah transaksi. Yang dibaca hanya puluhan pesan, jadi tampilannya tidak tersendat.
+- **Lima percakapan disinkronkan sekaligus.** Login di HP baru dengan 300 chat jadi sekitar 8 detik. Kalau satu per satu, perkiraannya 45 detik. Diukur di emulator dengan mode pengembangan.
 - **Satu database per akun, dihapus saat keluar.** Pengguna diperingatkan dulu kalau masih ada pesan yang belum terkirim.
 
 ## 30 Desember 2026: Login di aplikasi Android

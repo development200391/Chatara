@@ -33,7 +33,7 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
         )}
         {route.page === "new" && (
           <div className="page">
-            <NewChatPage client={client} ownPhone={user.phone} />
+            <NewChatPage client={client} store={store} user={user} />
           </div>
         )}
         {route.page === "account" && (

@@ -1,5 +1,5 @@
 import { formatPhone, type User } from "@chatara/shared";
-import type { LocalConversation, LocalMessage } from "./store.ts";
+import type { Chat, LocalConversation } from "./store.ts";
 import { unpackText } from "./text.ts";
 
 const nameOf = (user: User) => user.name ?? formatPhone(user.phone);
@@ -17,9 +17,10 @@ export const titleOf = (conversation: LocalConversation, ownId: string) => {
 export const initialOf = (name: string) => (name.match(/\p{L}/u)?.[0] ?? "#").toUpperCase();
 
 /** Cuplikan pesan terakhir di daftar chat. */
-export function previewOf(message: LocalMessage | undefined, ownId: string): string {
-  if (!message) return "Belum ada pesan";
-  if (message.status === "failed") return "Gagal terkirim";
-  const text = unpackText(message.payload) ?? "Pesan";
-  return message.senderId === ownId ? `Kamu: ${text}` : text;
+export function previewOf({ conversation, last }: Chat, ownId: string): string {
+  // Di perangkat baru, daftar chat datang lebih dulu daripada pesannya.
+  if (!last) return conversation.lastSeq > 0 ? "Memuat pesan" : "Belum ada pesan";
+  if (last.status === "failed") return "Gagal terkirim";
+  const text = unpackText(last.payload) ?? "Pesan";
+  return last.senderId === ownId ? `Kamu: ${text}` : text;
 }

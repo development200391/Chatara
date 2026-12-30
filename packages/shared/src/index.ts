@@ -1,5 +1,6 @@
 export * from "./auth.ts";
 export * from "./chat.ts";
+export * from "./contact.ts";
 export * from "./device.ts";
 export * from "./error.ts";
 export * from "./health.ts";

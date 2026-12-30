@@ -2,11 +2,12 @@ import {
   type Conversation,
   lookupUserSchema,
   type MessagePage,
+  matchContactsSchema,
   messagesQuerySchema,
   openConversationSchema,
   type User,
 } from "@chatara/shared";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import { type PrivateOptions, requireLogin } from "../auth/guard.ts";
@@ -18,6 +19,7 @@ import { findConversations, openDirect } from "./conversations.ts";
 import { listMessages } from "./messages.ts";
 
 const HOUR = 60 * 60;
+const DAY = 24 * HOUR;
 
 export async function chatRoutes(
   app: FastifyInstance,
@@ -38,6 +40,20 @@ export async function chatRoutes(
       .where(and(eq(users.phone, phone), isNull(users.deletedAt)));
     if (!user) throw new ApiError(404, "not_found", "Nomor ini belum memakai Chatara.");
     return user;
+  });
+
+  app.post("/contacts/match", async (request): Promise<User[]> => {
+    const { phones } = parseInput(matchContactsSchema, request.body);
+    const { userId } = request.session;
+    // Dihitung per nomor. Longgar untuk buku kontak biasa, sempit untuk mendata semua nomor.
+    await enforceLimits(redis, "mencari teman dari kontak", [
+      { key: `contacts:${userId}`, max: 20_000, windowSeconds: DAY, cost: phones.length },
+    ]);
+
+    return db
+      .select(userColumns)
+      .from(users)
+      .where(and(inArray(users.phone, phones), isNull(users.deletedAt), ne(users.id, userId)));
   });
 
   app.get(

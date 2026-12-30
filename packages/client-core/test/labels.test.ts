@@ -1,6 +1,7 @@
 import { formatPhone, type User } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
 import { initialOf, previewOf, titleOf } from "../src/labels.ts";
+import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
 
@@ -51,18 +52,23 @@ test.each([
 });
 
 describe("previewOf", () => {
-  const from = (senderId: string, payload = packText("Halo")) => ({
-    ...pending("p1"),
-    senderId,
-    payload,
+  const chat = (last: Chat["last"], lastSeq = 1): Chat => ({
+    conversation: { ...conversation(undefined, lastSeq), hasOlder: false },
+    last,
   });
+  const from = (senderId: string, payload = packText("Halo")) =>
+    chat({ ...pending("p1"), senderId, payload });
 
   test("belum ada pesan", () => {
-    expect(previewOf(undefined, USER)).toBe("Belum ada pesan");
+    expect(previewOf(chat(undefined, 0), USER)).toBe("Belum ada pesan");
+  });
+
+  test("pesannya belum sampai di perangkat", () => {
+    expect(previewOf(chat(undefined, 3), USER)).toBe("Memuat pesan");
   });
 
   test("gagal terkirim", () => {
-    expect(previewOf({ ...from(USER), status: "failed" }, USER)).toBe("Gagal terkirim");
+    expect(previewOf(chat({ ...pending("p1"), status: "failed" }), USER)).toBe("Gagal terkirim");
   });
 
   test("pesan sendiri diawali Kamu", () => {

@@ -83,6 +83,6 @@ export function latestOf(sent: LocalMessage | undefined, unsent: LocalMessage | 
 }
 
 export function newestFirst(chats: Chat[]): Chat[] {
-  const timeOf = (chat: Chat) => chat.last?.createdAt ?? "";
-  return [...chats].sort((a, b) => timeOf(b).localeCompare(timeOf(a)));
+  const timeOf = (chat: Chat) => (chat.last ? Date.parse(chat.last.createdAt) : 0);
+  return [...chats].sort((a, b) => timeOf(b) - timeOf(a));
 }

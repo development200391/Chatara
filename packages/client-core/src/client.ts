@@ -14,6 +14,7 @@ import type { ChatStore, LocalMessage } from "./store.ts";
 import { packText } from "./text.ts";
 import { createWorker } from "./worker.ts";
 
+const SYNC_AT_ONCE = 5;
 const REPLY_TIMEOUT_MS = 10_000;
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
@@ -110,7 +111,14 @@ export function createChatClient({
   const sync = createWorker(async () => {
     const conversations = await api.listConversations();
     await store.saveConversations(conversations);
-    for (const conversation of conversations) await syncConversation(conversation);
+    // Satu antrean dikerjakan bersama, karena perangkat baru bisa punya ratusan percakapan.
+    const waiting = conversations.values();
+    const workers = Array.from({ length: SYNC_AT_ONCE }, async () => {
+      for (const conversation of waiting) await syncConversation(conversation);
+    });
+    // Ditunggu semuanya, supaya percobaan ulang tidak berjalan bersama yang belum selesai.
+    const failure = (await Promise.allSettled(workers)).find(({ status }) => status === "rejected");
+    if (failure) throw new Error("Sebagian percakapan gagal disinkronkan", { cause: failure });
   });
 
   async function deliver(message: NewMessage) {

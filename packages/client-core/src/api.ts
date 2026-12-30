@@ -1,4 +1,5 @@
 import {
+  CONTACTS_MAX,
   type Conversation,
   conversationListSchema,
   conversationSchema,
@@ -7,6 +8,7 @@ import {
   type ErrorCode,
   errorSchema,
   loginResultSchema,
+  matchedUsersSchema,
   messagePageSchema,
   type OtpSent,
   otpSentSchema,
@@ -210,10 +212,23 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
       await sendAsUser("DELETE", `/devices/${id}`);
     },
 
-    /** Membuka chat dengan pemilik nomor ini. */
-    async openChat(phone: string): Promise<Conversation> {
-      const user = userSchema.parse(await sendAsUser("POST", "/users/lookup", { phone }));
-      const body = { type: "direct", userId: user.id };
+    async findUser(phone: string): Promise<User> {
+      return userSchema.parse(await sendAsUser("POST", "/users/lookup", { phone }));
+    },
+
+    /** Siapa saja dari nomor-nomor ini yang memakai Chatara. */
+    async matchContacts(phones: string[]): Promise<User[]> {
+      const users: User[] = [];
+      for (let start = 0; start < phones.length; start += CONTACTS_MAX) {
+        const body = { phones: phones.slice(start, start + CONTACTS_MAX) };
+        users.push(...matchedUsersSchema.parse(await sendAsUser("POST", "/contacts/match", body)));
+      }
+      return users;
+    },
+
+    /** Membuka chat 1-on-1, atau membuatnya kalau belum ada. */
+    async openChat(userId: string): Promise<Conversation> {
+      const body = { type: "direct", userId };
       return conversationSchema.parse(await sendAsUser("POST", "/conversations", body));
     },
   };

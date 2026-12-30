@@ -252,3 +252,54 @@ describe("kegagalan", () => {
     expect(messageOf(new Error("boom"))).toBe("Terjadi kesalahan. Coba lagi.");
   });
 });
+
+describe("cari teman", () => {
+  const phones = Array.from({ length: 1200 }, (_, i) => `+62812${String(i).padStart(7, "0")}`);
+  const sent = (request: Request) => (request.body as { phones: string[] }).phones;
+
+  test("tanpa nomor tidak mengirim permintaan", async () => {
+    const { api, server } = setup();
+    await expect(api.matchContacts([])).resolves.toEqual([]);
+    expect(server.paths()).toEqual([]);
+  });
+
+  test("1.200 nomor dikirim per 500, hasilnya digabung", async () => {
+    const { api, server } = setup();
+    await login(api);
+    server.state.override = (request) =>
+      request.path === "/contacts/match" ? json([{ ...USER, phone: sent(request)[0] }]) : undefined;
+
+    const users = await api.matchContacts(phones);
+    const requests = server.state.requests.slice(1);
+    expect(requests.map((request) => sent(request).length)).toEqual([500, 500, 200]);
+    expect(requests.flatMap(sent)).toEqual(phones);
+    expect(users.map((user) => user.phone)).toEqual([phones[0], phones[500], phones[1000]]);
+  });
+
+  test("gagal di tengah: seluruhnya gagal", async () => {
+    const { api, server } = setup();
+    await login(api);
+    server.state.override = () =>
+      server.count("/contacts/match") === 2
+        ? json({ error: "rate_limited", message: "Terlalu sering." }, 429)
+        : json([USER]);
+
+    await expect(failure(api.matchContacts(phones))).resolves.toBe("Terlalu sering.");
+    expect(server.count("/contacts/match")).toBe(2);
+  });
+
+  test("findUser dan openChat mengirim alamat dan isi yang benar", async () => {
+    const { api, server } = setup();
+    await login(api);
+    const shown = { title: null, avatarKey: null, lastSeq: 0, members: [USER] };
+    const chat = { id: crypto.randomUUID(), type: "direct", ...shown };
+    server.state.override = ({ path }) => (path === "/conversations" ? json(chat) : undefined);
+
+    await expect(api.findUser(USER.phone)).resolves.toEqual(USER);
+    await expect(api.openChat(USER.id)).resolves.toMatchObject({ id: chat.id });
+    expect(server.state.requests.slice(1).map(({ path, body }) => [path, body])).toEqual([
+      ["/users/lookup", { phone: USER.phone }],
+      ["/conversations", { type: "direct", userId: USER.id }],
+    ]);
+  });
+});

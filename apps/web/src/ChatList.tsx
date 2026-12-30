@@ -29,7 +29,8 @@ export function ChatList({ store, user, selectedId, online }: ChatListProps) {
         </p>
       )}
       <ul className="chats">
-        {chats?.map(({ conversation, last }) => {
+        {chats?.map((chat) => {
+          const { conversation, last } = chat;
           const title = titleOf(conversation, user.id);
           return (
             <li key={conversation.id}>
@@ -40,7 +41,7 @@ export function ChatList({ store, user, selectedId, online }: ChatListProps) {
                 <Avatar name={title} />
                 <span className="summary">
                   <strong>{title}</strong>
-                  <small>{previewOf(last, user.id)}</small>
+                  <small>{previewOf(chat, user.id)}</small>
                 </span>
                 {last && <time dateTime={last.createdAt}>{formatShort(last.createdAt)}</time>}
               </a>

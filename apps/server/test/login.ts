@@ -52,7 +52,7 @@ export function useLogin() {
         .from(conversationMembers)
         .where(inArray(conversationMembers.userId, ids));
       await database.db.delete(conversations).where(inArray(conversations.id, joined));
-      if (ids.length) await redis.del(...ids.map((id) => `lookup:${id}`));
+      if (ids.length) await redis.del(...ids.flatMap((id) => [`lookup:${id}`, `contacts:${id}`]));
       await database.db.delete(users).where(inArray(users.phone, phones));
       const keys = phones.flatMap((p) => [`otp:code:${p}`, `otp:resend:${p}`, `otp:phone:${p}`]);
       await redis.del(...keys, ...ips.map((ip) => `otp:ip:${ip}`));

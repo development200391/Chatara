@@ -1,16 +1,16 @@
 import { type Chat, formatShort, previewOf, titleOf } from "@chatara/client-core";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import { FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChat } from "../chat/ChatProvider.tsx";
 import type { SqliteStore } from "../chat/store.ts";
 import { useStored } from "../chat/useStored.ts";
 import { useSession } from "../session.tsx";
-import { kunyit, malam, useTheme } from "../theme.ts";
-import { Avatar } from "../ui/Avatar.tsx";
+import { kunyit, malam } from "../theme.ts";
 import { Button } from "../ui/Button.tsx";
-import { Hint, Text } from "../ui/Text.tsx";
+import { Row } from "../ui/Row.tsx";
+import { Hint } from "../ui/Text.tsx";
 
 const listChats = (store: SqliteStore) => store.listChats();
 
@@ -48,28 +48,18 @@ export default function ChatListScreen() {
 }
 
 function ChatRow({ chat, onOpen }: { chat: Chat; onOpen: (id: string) => void }) {
-  const theme = useTheme();
   const { user } = useSession();
   const ownId = user?.id ?? "";
   const { conversation, last } = chat;
-  const title = titleOf(conversation, ownId);
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      android_ripple={{ color: theme.pending }}
-      onPress={() => onOpen(conversation.id)}
-      style={styles.row}
-    >
-      <Avatar name={title} />
-      <View style={styles.summary}>
-        <Text style={styles.name} numberOfLines={1}>
-          {title}
-        </Text>
-        <Hint numberOfLines={1}>{previewOf(last, ownId)}</Hint>
-      </View>
-      {last && <Hint style={styles.time}>{formatShort(last.createdAt)}</Hint>}
-    </Pressable>
+    <Row
+      id={conversation.id}
+      title={titleOf(conversation, ownId)}
+      detail={previewOf(chat, ownId)}
+      time={last && formatShort(last.createdAt)}
+      onPress={onOpen}
+    />
   );
 }
 
@@ -93,17 +83,6 @@ function OfflineNotice() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   list: { flexGrow: 1, paddingVertical: 4 },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 64,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  summary: { flex: 1 },
-  name: { fontWeight: "600" },
-  time: { alignSelf: "flex-start", marginTop: 2 },
   empty: { flex: 1, padding: 24, textAlign: "center", textAlignVertical: "center" },
   footer: { paddingHorizontal: 16 },
   offline: {

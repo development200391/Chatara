@@ -472,3 +472,68 @@ async function passRetryDelay() {
   setup(server).client.start();
   await until(() => expect(server.state.tokens.length).toBeGreaterThanOrEqual(2));
 }
+
+describe("sinkron banyak percakapan", () => {
+  /** 12 percakapan berisi satu pesan. `before` berjalan di setiap permintaan pesan. */
+  async function twelve(before: (conversationId: string) => Promise<void>) {
+    const server = await fakeServer();
+    const chats = range(1, 12).map(() => server.open(1));
+    const requests: string[] = [];
+    const me = setup({
+      ...server,
+      api: {
+        ...server.api,
+        async listMessages(conversationId, query) {
+          requests.push(conversationId);
+          await before(conversationId);
+          return server.api.listMessages(conversationId, query);
+        },
+      },
+    });
+    const allSynced = () => Promise.all(chats.map((chat) => me.synced(chat.id, 1)));
+    return { chats, requests, me, allSynced };
+  }
+
+  const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+  test("paling banyak 5 permintaan bersamaan, semuanya tersimpan", async () => {
+    let running = 0;
+    let peak = 0;
+    const { chats, requests, me, allSynced } = await twelve(async () => {
+      peak = Math.max(peak, ++running);
+      await pause();
+      running--;
+    });
+    await me.connect();
+    await allSynced();
+
+    expect(peak).toBe(5);
+    expect(requests).toHaveLength(12);
+    for (const chat of chats) expect(me.texts(chat.id)).toEqual(["pesan 1"]);
+  });
+
+  test("satu gagal: yang lain tetap tersimpan, yang gagal dicoba sampai berhasil", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    cleanups.push(() => process.off("unhandledRejection", unhandled));
+    let broken: string | undefined;
+    let failures = 2;
+    const { chats, requests, me, allSynced } = await twelve(async (conversationId) => {
+      broken ??= conversationId;
+      await pause();
+      if (conversationId === broken && failures > 0) {
+        failures--;
+        throw new Error("server sibuk");
+      }
+    });
+    await me.connect();
+    await allSynced();
+
+    for (const chat of chats) {
+      expect(me.texts(chat.id)).toEqual(["pesan 1"]);
+      const count = requests.filter((id) => id === chat.id).length;
+      expect(count).toBe(chat.id === broken ? 3 : 1);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
+  }, 10_000);
+});

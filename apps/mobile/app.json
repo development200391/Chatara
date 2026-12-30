@@ -11,6 +11,7 @@
     "android": {
       "package": "id.chatara.app",
       "allowBackup": false,
+      "blockedPermissions": ["android.permission.WRITE_CONTACTS"],
       "adaptiveIcon": {
         "backgroundColor": "#5A1846",
         "foregroundImage": "../../assets/logo/png/android-foreground-1024.png",

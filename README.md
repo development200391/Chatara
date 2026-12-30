@@ -265,6 +265,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | GET | `/v1/devices` | Daftar perangkat yang login |
 | DELETE | `/v1/devices/:id` | Keluarkan perangkat lain |
 | POST | `/v1/users/lookup` | Cari pengguna lewat nomor HP |
+| POST | `/v1/contacts/match` | Cari kontak yang memakai Chatara, maksimal 500 nomor |
 | GET, POST | `/v1/conversations` | Daftar dan buat percakapan |
 | GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
 | POST, DELETE | `/v1/conversations/:id/members` | Tambah dan keluarkan anggota grup |
@@ -290,6 +291,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **OTP:** berlaku 5 menit, maksimal 5 kali salah, dan permintaannya dibatasi per nomor dan per IP.
 - **Token:** token akses berlaku 15 menit. Token refresh diganti setiap dipakai dan bisa dicabut per perangkat.
 - **Penyimpanan token:** SecureStore di mobile, cookie `httpOnly` di web.
+- **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah lewat alamat sementara, dengan batas ukuran dan jenis file yang dicek ulang di server.
 - **Notifikasi:** hanya berisi nama pengirim dan "Pesan baru", bukan isi pesannya.
@@ -457,7 +459,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Pakai ulang `packages/client-core` dengan penyimpanan SQLite
 - [x] Layar login, profil, dan daftar perangkat
 - [x] Layar daftar chat dan chat
-- [ ] Izin kontak, dan cari teman dari kontak
+- [x] Izin kontak, dan cari teman dari kontak
 - [ ] Notifikasi FCM untuk Android
 - [ ] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
 - [ ] Ketuk notifikasi langsung membuka chat yang benar

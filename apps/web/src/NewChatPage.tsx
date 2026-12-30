@@ -1,12 +1,18 @@
-import type { ChatClient } from "@chatara/client-core";
+import { type ChatClient, type LocalStore, openDirect } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
-import { normalizePhone } from "@chatara/shared";
+import { normalizePhone, type User } from "@chatara/shared";
 import { type SubmitEvent, useState } from "react";
 import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
 import { paths, replaceWith } from "./route.ts";
 
-export function NewChatPage({ client, ownPhone }: { client: ChatClient; ownPhone: string }) {
+interface NewChatPageProps {
+  client: ChatClient;
+  store: LocalStore;
+  user: User;
+}
+
+export function NewChatPage({ client, store, user }: NewChatPageProps) {
   const [value, setValue] = useState("");
   const { busy, error, setError, submit } = useSubmit();
 
@@ -17,14 +23,13 @@ export function NewChatPage({ client, ownPhone }: { client: ChatClient; ownPhone
       setError("Nomornya belum benar. Contoh: 0812 3456 7890.");
       return;
     }
-    if (phone === ownPhone) {
+    if (phone === user.phone) {
       setError("Itu nomormu sendiri.");
       return;
     }
     submit(async () => {
-      const conversation = await api.openChat(phone);
-      await client.addConversation(conversation);
-      replaceWith(paths.chat(conversation.id));
+      const id = await openDirect({ api, client, store, ownId: user.id, phone });
+      replaceWith(paths.chat(id));
     });
   }
 
