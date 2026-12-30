@@ -1,7 +1,6 @@
 import { z } from "zod";
+import { platformSchema } from "./device.ts";
 import { phoneSchema } from "./phone.ts";
-
-export const platformSchema = z.enum(["android", "web", "desktop"]);
 
 export const requestOtpSchema = z.object({
   phone: phoneSchema,
@@ -60,7 +59,6 @@ export const loginResultSchema = tokensSchema.extend({
   deviceId: z.uuid(),
 });
 
-export type Platform = z.infer<typeof platformSchema>;
 export type OtpSent = z.infer<typeof otpSentSchema>;
 export type User = z.infer<typeof userSchema>;
 export type UpdateProfile = z.infer<typeof updateProfileSchema>;

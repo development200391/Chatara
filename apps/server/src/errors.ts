@@ -16,8 +16,9 @@ export class ApiError extends Error {
   }
 }
 
-export function parseBody<T extends z.ZodType>(schema: T, body: unknown): z.output<T> {
-  const result = schema.safeParse(body);
+/** Memeriksa data dari luar. Yang tidak cocok dengan skemanya dijawab 400. */
+export function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
+  const result = schema.safeParse(input);
   if (result.success) return result.data;
 
   const names = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))];

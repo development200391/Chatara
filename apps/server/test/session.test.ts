@@ -1,37 +1,29 @@
 import { createHash, randomUUID } from "node:crypto";
-import { errorSchema, loginResultSchema, tokensSchema, userSchema } from "@chatara/shared";
-import { eq, sql } from "drizzle-orm";
+import { errorSchema, tokensSchema, userSchema } from "@chatara/shared";
 import { decodeJwt, SignJWT } from "jose";
 import { describe, expect, test } from "vitest";
-import { devices } from "../src/db/schema.ts";
 import {
+  ageDevice,
   app,
-  askCode,
-  database,
+  COOKIE,
+  deviceOf,
   expectError,
   hasServices,
+  login,
+  me,
   newIp,
   newPhone,
   post,
+  refresh,
   secret,
   useLogin,
-  verify,
 } from "./login.ts";
 
-const COOKIE = "chatara_refresh";
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 describe.skipIf(!hasServices)("sesi: refresh, logout, dan me", () => {
   useLogin();
 
-  const login = async (platform = "android", phone = newPhone()) => {
-    const response = await verify(phone, await askCode(phone), platform);
-    expect(response.statusCode).toBe(200);
-    const session = loginResultSchema.parse(response.json());
-    const cookie = response.cookies.find((c) => c.name === COOKIE)?.value;
-    return { ...session, phone, token: (session.refreshToken ?? cookie) as string };
-  };
-  const refresh = (refreshToken: string) => post("refresh", { refreshToken });
   const logout = (refreshToken: string) => post("logout", { refreshToken });
   const withCookie = (url: "refresh" | "logout", token: string) =>
     app.inject({
@@ -45,23 +37,6 @@ describe.skipIf(!hasServices)("sesi: refresh, logout, dan me", () => {
     expect(response.statusCode).toBe(200);
     return tokensSchema.parse(response.json()).refreshToken as string;
   };
-  const me = (authorization?: string) =>
-    app.inject({
-      method: "GET",
-      url: "/v1/me",
-      remoteAddress: newIp(),
-      headers: authorization === undefined ? {} : { authorization },
-    });
-  const deviceOf = async (id: string) => {
-    const [row] = await database.db.select().from(devices).where(eq(devices.id, id));
-    if (!row) throw new Error("perangkat tidak ada");
-    return row;
-  };
-  const ageDevice = (id: string, days: number) =>
-    database.db
-      .update(devices)
-      .set({ lastSeenAt: sql`now() - make_interval(days => ${days})` })
-      .where(eq(devices.id, id));
   const sign = (sub: string, did: string, key = secret, exp: number | string = "15m") =>
     new SignJWT({ did })
       .setProtectedHeader({ alg: "HS256" })

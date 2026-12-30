@@ -10,7 +10,7 @@ import cookie from "@fastify/cookie";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import type { Database } from "../db/client.ts";
-import { ApiError, parseBody } from "../errors.ts";
+import { ApiError, parseInput } from "../errors.ts";
 import { hit, type RateLimit } from "../rateLimit.ts";
 import { unauthorized } from "./guard.ts";
 import { issueOtp, OTP_TTL_SECONDS, verifyOtp } from "./otp.ts";
@@ -64,7 +64,7 @@ export async function authRoutes(
   await app.register(cookie);
 
   app.post("/otp", async (request): Promise<OtpSent> => {
-    const { phone } = parseBody(requestOtpSchema, request.body);
+    const { phone } = parseInput(requestOtpSchema, request.body);
 
     for (const limit of otpLimits(request.ip, phone)) {
       const retryAfter = await hit(redis, limit);
@@ -83,7 +83,7 @@ export async function authRoutes(
   });
 
   app.post("/verify", async (request, reply): Promise<LoginResult> => {
-    const { phone, code, device } = parseBody(verifyOtpSchema, request.body);
+    const { phone, code, device } = parseInput(verifyOtpSchema, request.body);
 
     const result = await verifyOtp(redis, jwtSecret, phone, code);
     if (result === "wrong") throw new ApiError(401, "otp_wrong", "Kode salah.");

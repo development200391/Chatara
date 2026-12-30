@@ -11,6 +11,12 @@ declare module "fastify" {
   }
 }
 
+/** Yang dibutuhkan semua kelompok alamat yang mewajibkan login. */
+export interface PrivateOptions {
+  db: Database;
+  jwtSecret: string;
+}
+
 export const unauthorized = () =>
   new ApiError(401, "unauthorized", "Sesi sudah berakhir. Silakan masuk lagi.");
 

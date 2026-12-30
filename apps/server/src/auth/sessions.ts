@@ -31,6 +31,13 @@ export function createSession(db: Database, phone: string, device: NewDevice) {
   });
 }
 
+/** Belum dikeluarkan, dan belum terlalu lama tidak dipakai. */
+export const isUsable = () =>
+  and(
+    isNull(devices.revokedAt),
+    gt(devices.lastSeenAt, sql`now() - make_interval(secs => ${SESSION_TTL_SECONDS})`),
+  );
+
 /** Cocok dengan token yang sedang berlaku, atau token tepat sebelumnya. */
 const ownsToken = (secret: string, token: string) =>
   and(
@@ -54,12 +61,7 @@ export async function refreshSession(
   const [session] = await db
     .update(devices)
     .set({ refreshTokenHash: hashRefreshToken(refreshToken), lastSeenAt: sql`now()` })
-    .where(
-      and(
-        ownsToken(secret, token),
-        gt(devices.lastSeenAt, sql`now() - make_interval(secs => ${SESSION_TTL_SECONDS})`),
-      ),
-    )
+    .where(and(ownsToken(secret, token), isUsable()))
     .returning({ userId: devices.userId, deviceId: devices.id });
   return session && { ...session, refreshToken };
 }

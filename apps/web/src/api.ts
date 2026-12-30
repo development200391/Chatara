@@ -1,4 +1,6 @@
 import {
+  type Device,
+  deviceListSchema,
   type ErrorCode,
   errorSchema,
   loginResultSchema,
@@ -119,6 +121,14 @@ export async function verifyOtp(phone: string, code: string): Promise<User> {
 
 export async function updateProfile(profile: UpdateProfile): Promise<User> {
   return userSchema.parse(await sendAsUser("PATCH", "/me", profile));
+}
+
+export async function listDevices(): Promise<Device[]> {
+  return deviceListSchema.parse(await sendAsUser("GET", "/devices"));
+}
+
+export async function removeDevice(id: string) {
+  await sendAsUser("DELETE", `/devices/${id}`);
 }
 
 export async function logout() {

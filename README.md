@@ -416,7 +416,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Minta dan verifikasi OTP, lengkap dengan pembatas percobaan
 - [x] Token akses dan token refresh
 - [x] Halaman login dan isi profil
-- [ ] Daftar perangkat dan tombol keluarkan perangkat
+- [x] Daftar perangkat dan tombol keluarkan perangkat
 
 **Chat**
 - [ ] Tabel `conversations`, `conversation_members`, `messages`

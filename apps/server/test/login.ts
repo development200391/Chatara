@@ -1,15 +1,16 @@
 // Persiapan bersama untuk tes yang butuh login, memakai database dan Redis lokal.
 import { randomInt } from "node:crypto";
-import { errorSchema } from "@chatara/shared";
-import { inArray } from "drizzle-orm";
+import { errorSchema, loginResultSchema } from "@chatara/shared";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect } from "vitest";
 import { buildApp } from "../src/app.ts";
 import { createDatabase } from "../src/db/client.ts";
-import { users } from "../src/db/schema.ts";
+import { devices, users } from "../src/db/schema.ts";
 import { createRedis } from "../src/redis.ts";
 
 const { DATABASE_URL, REDIS_URL } = process.env;
 export const hasServices = Boolean(DATABASE_URL && REDIS_URL);
+export const COOKIE = "chatara_refresh";
 export const secret = "rahasia-khusus-tes-minimal-32-karakter";
 
 export let app: ReturnType<typeof buildApp>;
@@ -83,3 +84,28 @@ export const expectError = (
   expect(response.statusCode).toBe(status);
   expect(errorSchema.parse(response.json()).error).toBe(error);
 };
+export const login = async (platform = "android", phone = newPhone()) => {
+  const response = await verify(phone, await askCode(phone), platform);
+  expect(response.statusCode).toBe(200);
+  const session = loginResultSchema.parse(response.json());
+  const cookie = response.cookies.find((c) => c.name === COOKIE)?.value;
+  return { ...session, phone, token: (session.refreshToken ?? cookie) as string };
+};
+export const refresh = (refreshToken: string) => post("refresh", { refreshToken });
+export const me = (authorization?: string) =>
+  app.inject({
+    method: "GET",
+    url: "/v1/me",
+    remoteAddress: newIp(),
+    headers: authorization === undefined ? {} : { authorization },
+  });
+export const deviceOf = async (id: string) => {
+  const [row] = await database.db.select().from(devices).where(eq(devices.id, id));
+  if (!row) throw new Error("perangkat tidak ada");
+  return row;
+};
+export const ageDevice = (id: string, days: number) =>
+  database.db
+    .update(devices)
+    .set({ lastSeenAt: sql`now() - make_interval(days => ${days})` })
+    .where(eq(devices.id, id));

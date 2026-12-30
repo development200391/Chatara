@@ -1,18 +1,12 @@
 import { type User, updateProfileSchema } from "@chatara/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { requireLogin, unauthorized } from "./auth/guard.ts";
-import type { Database } from "./db/client.ts";
+import { type PrivateOptions, requireLogin, unauthorized } from "./auth/guard.ts";
 import { users } from "./db/schema.ts";
-import { parseBody } from "./errors.ts";
+import { parseInput } from "./errors.ts";
 import { userColumns } from "./users.ts";
 
-interface MeOptions {
-  db: Database;
-  jwtSecret: string;
-}
-
-export async function meRoutes(app: FastifyInstance, { db, jwtSecret }: MeOptions) {
+export async function meRoutes(app: FastifyInstance, { db, jwtSecret }: PrivateOptions) {
   requireLogin(app, db, jwtSecret);
 
   app.get("/", async (request): Promise<User> => {
@@ -27,7 +21,7 @@ export async function meRoutes(app: FastifyInstance, { db, jwtSecret }: MeOption
   app.patch("/", async (request): Promise<User> => {
     const [user] = await db
       .update(users)
-      .set(parseBody(updateProfileSchema, request.body))
+      .set(parseInput(updateProfileSchema, request.body))
       .where(eq(users.id, request.session.userId))
       .returning(userColumns);
     if (!user) throw unauthorized();

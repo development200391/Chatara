@@ -1,6 +1,7 @@
 import { formatPhone, type User } from "@chatara/shared";
 import { useState } from "react";
 import { logout } from "./api.ts";
+import { DevicesPage } from "./DevicesPage.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
 import { useSubmit } from "./useSubmit.ts";
 
@@ -12,18 +13,19 @@ interface HomePageProps {
 
 /** Sementara hanya berisi profil. Daftar chat menggantikannya nanti di Tahap 1. */
 export function HomePage({ user, onChange, onLogout }: HomePageProps) {
-  const [editing, setEditing] = useState(false);
+  const [page, setPage] = useState<"home" | "profile" | "devices">("home");
   const { busy, error, submit } = useSubmit();
 
-  if (editing) {
+  if (page === "devices") return <DevicesPage onBack={() => setPage("home")} />;
+  if (page === "profile") {
     return (
       <ProfilePage
         user={user}
         onSaved={(saved) => {
           onChange(saved);
-          setEditing(false);
+          setPage("home");
         }}
-        onCancel={() => setEditing(false)}
+        onCancel={() => setPage("home")}
       />
     );
   }
@@ -43,8 +45,16 @@ export function HomePage({ user, onChange, onLogout }: HomePageProps) {
           {error}
         </p>
       )}
-      <button type="button" className="button" onClick={() => setEditing(true)} disabled={busy}>
+      <button type="button" className="button" onClick={() => setPage("profile")} disabled={busy}>
         Ubah profil
+      </button>
+      <button
+        type="button"
+        className="button button-quiet"
+        onClick={() => setPage("devices")}
+        disabled={busy}
+      >
+        Perangkat yang masuk
       </button>
       <button
         type="button"
