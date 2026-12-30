@@ -65,7 +65,7 @@ describe("createTransfers", () => {
 
   test("unduh memakai alamat dari server", async () => {
     const { transfers, of } = setup();
-    const done = transfers.download("a");
+    const done = transfers.download("a", 1);
     await flush();
     expect(of("a").url).toBe("unduh/a");
     of("a").finish();
@@ -81,7 +81,7 @@ describe("createTransfers", () => {
   test("paling banyak 3 unggahan dan 4 unduhan bersamaan", async () => {
     const { transfers, running, of } = setup();
     for (let i = 1; i <= 5; i++) transfers.upload(`n${i}`, 1);
-    for (let i = 1; i <= 5; i++) transfers.download(`t${i}`);
+    for (let i = 1; i <= 5; i++) transfers.download(`t${i}`, 1);
     await flush();
     const started = [...running.keys()].sort();
     expect(started).toEqual(["n1", "n2", "n3", "t1", "t2", "t3", "t4"]);
@@ -93,6 +93,35 @@ describe("createTransfers", () => {
     expect(running.has("n5")).toBe(false);
     expect(running.has("t5")).toBe(false);
   });
+
+  const MB = 1024 * 1024;
+
+  test.each([
+    ["upload", 1, 3],
+    ["download", 2, 4],
+  ] as const)(
+    "%s: file di atas 5 MB antre sendiri (%i), kecil tetap %i",
+    async (name, big, small) => {
+      const { transfers, running, of } = setup();
+      const move = (id: string, size: number) =>
+        name === "upload" ? transfers.upload(id, size) : transfers.download(id, size);
+      for (let i = 1; i <= 3; i++) move(`besar${i}`, 5 * MB + 1);
+      // Tepat 5 MB masih dianggap kecil.
+      for (let i = 1; i <= 5; i++) move(`kecil${i}`, 5 * MB);
+      await flush();
+      const count = (prefix: string) =>
+        [...running.keys()].filter((id) => id.startsWith(prefix)).length;
+      expect([count("besar"), count("kecil")]).toEqual([big, small]);
+
+      // Yang kecil selesai tidak memberi giliran ke yang besar, dan sebaliknya.
+      of("kecil1").finish();
+      await flush();
+      expect([count("besar"), count("kecil")]).toEqual([big, small + 1]);
+      of("besar1").finish();
+      await flush();
+      expect([count("besar"), count("kecil")]).toEqual([big + 1, small + 1]);
+    },
+  );
 
   test("persen dibulatkan ke bawah, paling tinggi 99", async () => {
     const { transfers, of } = setup();
@@ -200,7 +229,7 @@ describe("createTransfers", () => {
         { requestUpload: address, requestDownload: address },
         { upload: move, download: move, async remove() {} },
       );
-      const done = name === "upload" ? transfers.upload("a", 1) : transfers.download("a");
+      const done = name === "upload" ? transfers.upload("a", 1) : transfers.download("a", 1);
       const failed = expect(done).rejects.toThrow("Dibatalkan");
       await flush();
       transfers.cancel("a");
@@ -215,7 +244,7 @@ describe("createTransfers", () => {
 
   test("cancelAll membatalkan semuanya", async () => {
     const { transfers, running } = setup();
-    const done = Promise.allSettled([transfers.upload("a", 1), transfers.download("b")]);
+    const done = Promise.allSettled([transfers.upload("a", 1), transfers.download("b", 1)]);
     await flush();
     transfers.cancelAll();
     expect((await done).map((each) => each.status)).toEqual(["rejected", "rejected"]);

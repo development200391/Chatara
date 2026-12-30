@@ -279,6 +279,23 @@ describe.skipIf(!hasServices)("file", () => {
     ]);
   });
 
+  test.each(["video", "file", "voice"])(
+    "pesan %s tersimpan dan diterima penerima",
+    async (kind) => {
+      const { a, b, id } = await chat();
+      const sb = await connect(b);
+      const arrived = new Promise<unknown>((resolve) => sb.once("message:new", resolve));
+      const sa = await connect(a);
+      const fileId = await uploaded(a);
+      const input = { ...photo(id, fileId), kind };
+      expect(await send(sa, input)).toMatchObject({ ok: true, seq: 1 });
+      expect(await arrived).toMatchObject({ id: input.id, kind, payload: input.payload });
+      expect(await messagesIn(id)).toMatchObject([{ id: input.id, kind }]);
+      expect((await fileRow(fileId))?.messageId).toBe(input.id);
+      expect(await readable(b, fileId)).toBe(200);
+    },
+  );
+
   test("hak unduh: anggota chat boleh, orang luar tidak", async () => {
     const { a, b, id } = await chat();
     const c = await login();

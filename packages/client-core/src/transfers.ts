@@ -32,6 +32,14 @@ interface Transfer {
   cancel: () => void;
 }
 
+/** Yang lebih besar dari ini punya antrean sendiri, supaya foto tidak menunggu video selesai. */
+const BIG_FILE = 5 * 1024 * 1024;
+
+function createLanes(small: number, big: number) {
+  const lanes = { small: createLimiter(small), big: createLimiter(big) };
+  return (size: number) => (size > BIG_FILE ? lanes.big : lanes.small);
+}
+
 /** Unggahan dan unduhan yang sedang berjalan. Satu file hanya dipindahkan sekali. */
 export function createTransfers(api: FileApi, transport: FileTransport) {
   const running = new Map<string, Transfer>();
@@ -39,12 +47,12 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
   const notify = () => {
     for (const listener of listeners) listener();
   };
-  const upload = createLimiter(3);
-  const download = createLimiter(4);
+  const uploads = createLanes(3, 1);
+  const downloads = createLanes(4, 2);
 
   function start(
     id: string,
-    limit: typeof upload,
+    limit: ReturnType<typeof createLimiter>,
     run: (options: TransferOptions) => Promise<void>,
   ) {
     const known = running.get(id);
@@ -90,13 +98,13 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
 
   return {
     upload: (id: string, size: number) =>
-      start(id, upload, async (options) => {
+      start(id, uploads(size), async (options) => {
         const url = await api.requestUpload(id, size);
         if (url !== null && !options.signal.aborted) await transport.upload(id, url, options);
       }),
 
-    download: (id: string) =>
-      start(id, download, async (options) => {
+    download: (id: string, size: number) =>
+      start(id, downloads(size), async (options) => {
         const url = await api.requestDownload(id);
         if (!options.signal.aborted) await transport.download(id, url, options);
       }),

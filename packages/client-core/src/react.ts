@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Api, messageOf } from "./api.ts";
 import type { Friend } from "./contacts.ts";
 import { nameOf } from "./group.ts";
@@ -75,6 +75,33 @@ export type People = ReturnType<typeof usePeople>;
 /** Kemajuan unggah atau unduh dalam persen, atau `undefined` kalau tidak sedang berjalan. */
 export function useProgress({ subscribe, progressOf }: Transfers, fileId: string) {
   return useSyncExternalStore(subscribe, () => progressOf(fileId));
+}
+
+/** Mengunduh satu file ke perangkat ini, dengan persentase dan kabar gagalnya. */
+export function useDownload(transfers: Transfers, { id, size }: { id: string; size: number }) {
+  const progress = useProgress(transfers, id);
+  const [failed, setFailed] = useState(false);
+  const isCancelled = useRef(false);
+
+  /** Hasilnya `true` kalau filenya sudah tersimpan. */
+  const download = useCallback(async () => {
+    setFailed(false);
+    isCancelled.current = false;
+    try {
+      await transfers.download(id, size);
+      return true;
+    } catch {
+      setFailed(!isCancelled.current);
+      return false;
+    }
+  }, [transfers, id, size]);
+
+  const cancel = useCallback(() => {
+    isCancelled.current = true;
+    transfers.cancel(id);
+  }, [transfers, id]);
+
+  return { progress, failed, download, cancel };
 }
 
 /** Hitung mundur sampai `time` (dalam milidetik), untuk tombol yang belum boleh ditekan. */

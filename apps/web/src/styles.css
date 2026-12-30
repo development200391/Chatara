@@ -574,142 +574,6 @@ p.composer {
   margin: 0;
 }
 
-.attach {
-  display: grid;
-  flex: none;
-  width: 3rem;
-  height: 3rem;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-}
-
-.attach:hover {
-  background: var(--pending);
-}
-
-.attach svg {
-  width: 1.5rem;
-  fill: none;
-  stroke: currentcolor;
-  stroke-linecap: round;
-  stroke-width: 2;
-}
-
-/* Foto yang sudah dipilih, sebelum dikirim. */
-.tray {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.tray button {
-  position: relative;
-  width: 4.5rem;
-  height: 4.5rem;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 0.875rem;
-  background: var(--pending);
-  cursor: pointer;
-}
-
-.tray img,
-.photo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.tray span {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
-  width: 1.375rem;
-  border-radius: 50%;
-  background: var(--malam);
-  color: #ffffff;
-  font-size: 1rem;
-  line-height: 1.375rem;
-}
-
-.tray small {
-  color: var(--text-soft);
-  font-size: 0.875rem;
-}
-
-.tray .is-error {
-  color: var(--error);
-  font-weight: 600;
-}
-
-/* Foto di dalam chat. Ukurannya dihitung dari fotonya, supaya chat tidak meloncat saat dimuat. */
-.photo {
-  position: relative;
-  max-width: 100%;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 1.375rem 1.375rem 1.375rem 0.25rem;
-  background: var(--pending);
-  cursor: pointer;
-}
-
-.is-own .photo {
-  border-radius: 1.375rem 1.375rem 0.25rem;
-}
-
-.photo span {
-  position: absolute;
-  inset: auto 0 0;
-  padding: 0.5rem;
-  background: var(--malam);
-  color: #ffffff;
-  font: inherit;
-  font-size: 0.875rem;
-}
-
-.viewer {
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  padding: 0;
-  border: 0;
-  background: var(--malam);
-}
-
-.viewer[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.viewer form {
-  display: flex;
-  flex: none;
-  justify-content: flex-end;
-  gap: 1.5rem;
-  padding: 0.5rem 1rem;
-}
-
-.viewer .link {
-  color: #ffffff;
-}
-
-.viewer img {
-  flex: 1;
-  min-height: 0;
-  object-fit: contain;
-}
-
 /* Memilih orang, dan daftar anggota grup. */
 .people {
   margin: 0 0 1.25rem;
@@ -799,4 +663,319 @@ h2 {
   .chat-app:not([data-page="list"]) > .sidebar {
     display: none;
   }
+}
+
+/* Gambar kecil di dalam tombol. */
+.icon {
+  display: block;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  transition: rotate 0.15s;
+}
+
+.icon.is-play {
+  fill: currentcolor;
+}
+
+.icon.is-pause {
+  stroke-width: 3.5;
+}
+
+/* Tombol bulat berisi gambar. */
+.round {
+  display: grid;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ask);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.round.is-plain {
+  background: none;
+  color: inherit;
+}
+
+.round.is-plain:hover {
+  background: var(--pending);
+}
+
+/* Tanda tambah jadi tanda silang selama pilihannya terbuka. */
+.round[aria-expanded="true"] .icon {
+  rotate: 45deg;
+}
+
+.choices {
+  display: flex;
+  flex-basis: 100%;
+  gap: 0.5rem;
+}
+
+/* Yang sudah dipilih, sebelum dikirim. */
+.tray {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tray-item {
+  position: relative;
+  height: 4.5rem;
+  overflow: hidden;
+  border-radius: 0.875rem;
+  background: var(--pending);
+}
+
+.tray-item img {
+  display: block;
+  width: 4.5rem;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tray-item p {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 12rem;
+  height: 100%;
+  margin: 0;
+  padding: 0 2rem 0 0.75rem;
+}
+
+.tray-item strong {
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tray-item button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  isolation: isolate;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffffff;
+  font-size: 1rem;
+  line-height: 1.375rem;
+  cursor: pointer;
+}
+
+.tray-item button::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0.3125rem;
+  border-radius: 50%;
+  background: var(--malam);
+  content: "";
+}
+
+.tray small {
+  color: var(--text-soft);
+  font-size: 0.875rem;
+}
+
+.tray .is-error,
+.recorder .is-error {
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* Menggantikan kotak tulis selama merekam. */
+.recorder {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.recorder p {
+  flex: 1;
+  margin: 0;
+}
+
+.recorder time {
+  font-variant-numeric: tabular-nums;
+}
+
+.recorder .button {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+/* Foto dan video di dalam chat. Ukurannya dihitung dari filenya, supaya chat tidak meloncat. */
+.picture {
+  position: relative;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1.375rem 1.375rem 1.375rem 0.25rem;
+  background: var(--pending);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.is-own .picture {
+  border-radius: 1.375rem 1.375rem 0.25rem;
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.badge {
+  position: absolute;
+  top: calc(50% - 1.75rem);
+  left: calc(50% - 1.75rem);
+  display: grid;
+  width: 3.5rem;
+  height: 3.5rem;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(from var(--malam) r g b / 80%);
+}
+
+.picture .detail,
+.tray .detail {
+  position: absolute;
+  bottom: 0.625rem;
+  left: 0.625rem;
+  padding: 0 0.5rem;
+  border-radius: 0.75rem;
+  background: rgb(from var(--malam) r g b / 80%);
+  color: #ffffff;
+}
+
+.tray .detail {
+  bottom: 0.25rem;
+  left: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.picture .failed {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0.5rem;
+  background: var(--malam);
+}
+
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 17rem;
+  padding: 0.5rem 1rem 0.5rem 0.5rem;
+}
+
+.voice .round {
+  width: 2.5rem;
+  height: 2.5rem;
+  background: var(--kunyit);
+  color: var(--malam);
+}
+
+.voice input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--ask);
+}
+
+.is-own .voice input {
+  accent-color: var(--kunyit);
+}
+
+.voice .time {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.document {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.document span {
+  min-width: 0;
+}
+
+.document strong {
+  display: block;
+  font-weight: 600;
+}
+
+.message .document small {
+  padding: 0;
+  color: inherit;
+  font-size: 0.875rem;
+}
+
+.viewer {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--malam);
+}
+
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer form {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 1.5rem;
+  padding: 0.5rem 1rem;
+}
+
+.viewer .link {
+  color: #ffffff;
+}
+
+.viewer img,
+.viewer video {
+  flex: 1;
+  min-height: 0;
+  object-fit: contain;
 }

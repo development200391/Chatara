@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, dan kirim foto sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya video, file, dan pesan suara, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline dan dengan notifikasi. Berikutnya foto profil, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -303,7 +303,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
-- **Foto:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah.
+- **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
 - **Notifikasi:** hanya berisi nama pengirim atau judul grup dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
 - **Desktop:** `contextIsolation` aktif, `nodeIntegration` mati, dan navigasi ke alamat luar diblokir.
@@ -513,7 +513,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 **Media**
 - [x] Unggah langsung ke penyimpanan file, dengan persentase
 - [x] Kompres foto dan buat gambar kecil sebelum dikirim
-- [ ] Kirim video, file, dan pesan suara
+- [x] Kirim video, file, dan pesan suara
 - [ ] Foto profil dan foto grup
 
 **Status dan interaksi**

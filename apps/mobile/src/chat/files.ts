@@ -1,6 +1,9 @@
 import { ApiFailure, type FileTransport } from "@chatara/client-core";
 import { Directory, File, Paths } from "expo-file-system";
 
+/** Tempat modul Expo dan aplikasi ini menaruh salinan sementara. */
+const temporary = ["ImagePicker", "ImageManipulator", "Audio", "dikirim", "dibuka"];
+
 const folderOf = (userId: string) => new Directory(Paths.document, "files", userId);
 
 /** Foto dan file yang sudah ada di HP ini, disimpan dengan ID-nya sebagai nama. */
@@ -57,6 +60,8 @@ export function openFiles(userId: string): LocalFiles {
 
 /** Dipanggil saat keluar, supaya foto dan file tidak tertinggal di HP. */
 export function deleteFiles(userId: string) {
-  const folder = folderOf(userId);
-  if (folder.exists) folder.delete();
+  const folders = temporary.map((name) => new Directory(Paths.cache, name));
+  for (const folder of [folderOf(userId), ...folders]) {
+    if (folder.exists) folder.delete();
+  }
 }

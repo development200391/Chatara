@@ -14,7 +14,7 @@ import { Server, type Socket } from "socket.io";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiFailure } from "../src/api.ts";
 import { type ChatApi, createChatClient } from "../src/client.ts";
-import { type Photo, unpackPhoto } from "../src/file.ts";
+import { type Attachment, type Photo, unpackFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import type { LocalMessage } from "../src/store.ts";
 import { packText, unpackText } from "../src/text.ts";
@@ -669,6 +669,7 @@ describe("sinkron banyak percakapan", () => {
 
 describe("kirim foto", () => {
   const photo = (): Photo => ({
+    kind: "image",
     id: createId(),
     size: 1000,
     mime: "image/jpeg",
@@ -704,11 +705,75 @@ describe("kirim foto", () => {
     return { server, chat, me, sentFiles };
   }
 
+  const base = () => ({ id: createId(), size: 1000 });
+  const video = (): Attachment => ({
+    ...base(),
+    kind: "video",
+    mime: "video/mp4",
+    width: 800,
+    height: 600,
+    preview: "AAAA",
+    duration: 5,
+  });
+  const voice = (): Attachment => ({ ...base(), kind: "voice", mime: "audio/webm", duration: 3 });
+  const document = (): Attachment => ({ ...base(), kind: "file", name: "laporan.pdf" });
+
+  test.each([
+    ["image", photo],
+    ["video", video],
+    ["voice", voice],
+    ["file", document],
+  ])("sendFile %s: kind dan fileId terkirim, isinya utuh", async (kind, make) => {
+    const { server, chat, me } = await ready();
+    const one = make();
+    await me.client.sendFile(chat.id, one);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    expect(me.files.uploaded).toEqual([one.id]);
+    expect(server.state.received).toMatchObject([{ kind, fileId: one.id }]);
+    expect(JSON.parse(server.state.received[0]?.payload ?? "").file).not.toHaveProperty("kind");
+    expect(unpackFile(me.store.view(chat.id)[0] as LocalMessage)).toEqual(one);
+  });
+
+  test.each([
+    ["video", video],
+    ["file", document],
+  ])("%s yang masih diunggah tidak menahan foto sesudahnya", async (_kind, make) => {
+    const { chat, me, sentFiles } = await ready();
+    const { release } = gate(me.files);
+    const [big, one] = [make(), photo()];
+    await me.client.sendFile(chat.id, big);
+    await me.client.sendFile(chat.id, one);
+    await release(one.id);
+    await until(() => expect(sentFiles()).toEqual([one.id]));
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "uploading"]));
+
+    await release(big.id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+    expect(sentFiles()).toEqual([one.id, big.id]);
+  });
+
+  test("foto dan pesan suara tetap berurutan", async () => {
+    const { chat, me, sentFiles } = await ready();
+    const { release, started } = gate(me.files);
+    const all = [voice(), photo(), voice()] as const;
+    for (const each of all) await me.client.sendFile(chat.id, each);
+    await started(all[0].id);
+    await release(all[2].id);
+    await release(all[1].id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["uploading", "pending", "pending"]));
+    await me.client.send(chat.id, "penanda");
+    await until(() => expect(sentFiles()).toEqual(["penanda"]));
+
+    await release(all[0].id);
+    await until(() => expect(me.statuses(chat.id)).toEqual(Array(4).fill("sent")));
+    expect(sentFiles()).toEqual(["penanda", ...all.map((each) => each.id)]);
+  });
+
   test("diunggah dulu, baru dikirim dengan fileId", async () => {
     const { server, chat, me } = await ready();
     const { release, started } = gate(me.files);
     const one = photo();
-    await me.client.sendPhoto(chat.id, one);
+    await me.client.sendFile(chat.id, one);
     await started(one.id);
     expect(me.statuses(chat.id)).toEqual(["uploading"]);
     expect(server.state.received).toEqual([]);
@@ -717,7 +782,7 @@ describe("kirim foto", () => {
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
     expect(me.files.uploaded).toEqual([one.id]);
     expect(server.state.received).toMatchObject([{ kind: "image", fileId: one.id }]);
-    expect(unpackPhoto(me.store.view(chat.id)[0] as LocalMessage)).toEqual(one);
+    expect(unpackFile(me.store.view(chat.id)[0] as LocalMessage)).toEqual(one);
   });
 
   test("sudah sampai di penyimpanan: tidak diunggah lagi, langsung dikirim", async () => {
@@ -727,7 +792,7 @@ describe("kirim foto", () => {
     const me = setup(server);
     await me.store.saveConversations([chat]);
     await me.connect();
-    await me.client.sendPhoto(chat.id, photo());
+    await me.client.sendFile(chat.id, photo());
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
     expect(me.files.uploaded).toEqual([]);
   });
@@ -736,7 +801,7 @@ describe("kirim foto", () => {
     const { chat, me, sentFiles } = await ready();
     const { release } = gate(me.files);
     const one = photo();
-    await me.client.sendPhoto(chat.id, one);
+    await me.client.sendFile(chat.id, one);
     await me.client.send(chat.id, "duluan");
     await until(() => expect(sentFiles()).toEqual(["duluan"]));
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "uploading"]));
@@ -750,8 +815,8 @@ describe("kirim foto", () => {
     const { chat, me, sentFiles } = await ready();
     const { release, started } = gate(me.files);
     const [one, two] = [photo(), photo()];
-    await me.client.sendPhoto(chat.id, one);
-    await me.client.sendPhoto(chat.id, two);
+    await me.client.sendFile(chat.id, one);
+    await me.client.sendFile(chat.id, two);
     await started(one.id);
     await release(two.id);
     await until(() => expect(me.statuses(chat.id)).toEqual(["uploading", "pending"]));
@@ -778,7 +843,7 @@ describe("kirim foto", () => {
       }
     };
     const one = photo();
-    await me.client.sendPhoto(chat.id, one);
+    await me.client.sendFile(chat.id, one);
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
     expect(sentFiles()).toEqual([one.id]);
     expect(failures).toBe(0);
@@ -800,7 +865,7 @@ describe("kirim foto", () => {
       await me.store.saveConversations([chat]);
       await me.connect();
       const one = photo();
-      await me.client.sendPhoto(chat.id, one);
+      await me.client.sendFile(chat.id, one);
       await until(() => expect(me.statuses(chat.id)).toEqual(["failed"]));
       expect(requests).toBe(1);
       expect(server.state.received).toEqual([]);
@@ -816,8 +881,8 @@ describe("kirim foto", () => {
     const { chat, me, sentFiles } = await ready();
     const { waiting, started, release } = gate(me.files);
     const [one, two] = [photo(), photo()];
-    await me.client.sendPhoto(chat.id, one);
-    await me.client.sendPhoto(chat.id, two);
+    await me.client.sendFile(chat.id, one);
+    await me.client.sendFile(chat.id, two);
     await started(one.id);
     await me.client.discard(me.store.view(chat.id)[0] as LocalMessage);
     expect(waiting.get(one.id)?.signal.aborted).toBe(true);
@@ -834,7 +899,7 @@ describe("kirim foto", () => {
   test("discard: yang gagal terhapus beserta filenya, yang sudah terkirim tidak", async () => {
     const { chat, me } = await ready();
     const one = photo();
-    await me.client.sendPhoto(chat.id, one);
+    await me.client.sendFile(chat.id, one);
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
     await me.client.discard(me.store.view(chat.id)[0] as LocalMessage);
     expect(me.files.removed).toEqual([]);
@@ -844,7 +909,7 @@ describe("kirim foto", () => {
       throw new ApiFailure("not_found", "hilang");
     };
     const two = photo();
-    await me.client.sendPhoto(chat.id, two);
+    await me.client.sendFile(chat.id, two);
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "failed"]));
     await me.client.discard(me.store.view(chat.id)[1] as LocalMessage);
     expect(me.files.removed).toEqual([two.id]);
@@ -859,7 +924,7 @@ describe("kirim foto", () => {
     await first.store.saveConversations([chat]);
     await first.connect();
     const one = photo();
-    await first.client.sendPhoto(chat.id, one);
+    await first.client.sendFile(chat.id, one);
     await started(one.id);
     first.client.stop();
     expect(waiting.get(one.id)?.signal.aborted).toBe(true);

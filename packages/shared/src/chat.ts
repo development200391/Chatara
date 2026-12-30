@@ -61,7 +61,7 @@ export const conversationSchema = z.object({
 export const conversationListSchema = z.array(conversationSchema);
 
 /** Jenis pesan yang isinya sebuah file. */
-export const fileKindSchema = z.enum(["image"]);
+export const fileKindSchema = z.enum(["image", "video", "file", "voice"]);
 
 export const newMessageSchema = z
   .object({

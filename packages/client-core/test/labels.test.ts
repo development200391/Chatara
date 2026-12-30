@@ -1,6 +1,6 @@
 import { formatPhone, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
-import { packFile } from "../src/file.ts";
+import { type Attachment, packFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import { initialOf, previewOf, titleOf } from "../src/labels.ts";
 import type { Chat } from "../src/store.ts";
@@ -93,7 +93,7 @@ describe("previewOf", () => {
   test("foto ditulis Foto", () => {
     const image = (senderId: string) => {
       const file = { id: createId(), size: 1, mime: "image/jpeg" as const, width: 1, height: 1 };
-      const payload = packFile({ ...file, preview: "" });
+      const payload = packFile({ ...file, kind: "image", preview: "" });
       return chat({ ...pending("p1"), kind: "image", senderId, payload });
     };
     expect(previewOf(image("budi"), USER)).toBe("Foto");
@@ -102,6 +102,33 @@ describe("previewOf", () => {
     const members = [user("budi", "Budi")];
     group.conversation = { ...group.conversation, type: "group", members };
     expect(previewOf(group, USER)).toBe("Budi: Foto");
+  });
+
+  const base = { id: createId(), size: 1 };
+  test.each<[string, Attachment]>([
+    [
+      "Video",
+      {
+        ...base,
+        kind: "video",
+        mime: "video/mp4",
+        width: 1,
+        height: 1,
+        preview: "",
+        duration: 1,
+      },
+    ],
+    ["Pesan suara", { ...base, kind: "voice", mime: "audio/mp4", duration: 1 }],
+    ["laporan.pdf", { ...base, kind: "file", name: "laporan.pdf" }],
+  ])("file ditulis %s, di grup dengan nama pengirim", (text, file) => {
+    const from = (senderId: string) =>
+      chat({ ...pending("p1"), kind: file.kind, senderId, payload: packFile(file) });
+    expect(previewOf(from("budi"), USER)).toBe(text);
+    expect(previewOf(from(USER), USER)).toBe(`Kamu: ${text}`);
+    const group = from("budi");
+    const members = [user("budi", "Budi")];
+    group.conversation = { ...group.conversation, type: "group", members };
+    expect(previewOf(group, USER)).toBe(`Budi: ${text}`);
   });
 
   test("isi tidak dikenal", () => {

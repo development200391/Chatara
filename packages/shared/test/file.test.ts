@@ -32,10 +32,10 @@ describe("newMessageSchema", () => {
   const text = { id, conversationId: v4, kind: "text", enc: 0, payload: "halo" };
   const accepts = (value: object) => newMessageSchema.safeParse(value).success;
 
-  test("foto wajib punya fileId", () => {
-    expect(accepts({ ...text, kind: "image", fileId: id })).toBe(true);
-    expect(accepts({ ...text, kind: "image" })).toBe(false);
-    expect(accepts({ ...text, kind: "image", fileId: v4 })).toBe(false);
+  test.each(["image", "video", "file", "voice"])("%s wajib punya fileId", (kind) => {
+    expect(accepts({ ...text, kind, fileId: id })).toBe(true);
+    expect(accepts({ ...text, kind })).toBe(false);
+    expect(accepts({ ...text, kind, fileId: v4 })).toBe(false);
   });
 
   test("teks tidak boleh punya fileId", () => {
@@ -44,7 +44,7 @@ describe("newMessageSchema", () => {
   });
 
   test("jenis yang tidak dikenal ditolak", () => {
-    for (const kind of ["video", "system", ""]) {
+    for (const kind of ["sticker", "audio", "system", ""]) {
       expect(accepts({ ...text, kind })).toBe(false);
       expect(accepts({ ...text, kind, fileId: id })).toBe(false);
     }

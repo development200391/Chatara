@@ -2,6 +2,18 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Video, file, dan pesan suara
+
+- **Video tidak dikompres ulang.** Batasnya 100 MB per file. Mengompres di browser butuh pustaka puluhan megabita, dan di Android butuh modul tambahan. Bisa ditambah nanti tanpa mengubah bentuk pesannya.
+- **Lokasi di dalam video ditimpa di tempat.** Kamera HP menyimpannya di bagian `udta`, `meta`, dan `uuid` dalam MP4. Isinya diganti nol dan ukurannya tetap, jadi gambar dan suaranya tidak tersentuh. Kodenya satu berkas kecil di `packages/client-core/src/mp4.ts`, dipakai di web dan Android.
+- **Foto dan pesan suara diunduh begitu terlihat. Video dan file menunggu ditekan**, karena bisa besar dan memakan kuota.
+- **Video dan file tidak menahan pesan lain.** Yang di atas 5 MB punya antrean sendiri, jadi foto yang dikirim belakangan bisa sampai duluan. Foto dan pesan suara tetap berurutan.
+- **Pesan suara memakai AAC dalam MP4**, satu-satunya format yang bisa diputar di semua browser dan HP, termasuk iPhone lama. Browser yang tidak bisa membuatnya memakai Opus dalam WebM. Maksimal 15 menit.
+- **Merekam cukup sekali tekan**, tidak perlu ditahan. Lebih mudah untuk orang yang sulit menahan tombol, dan sama di web dan HP. Kalau aplikasinya ditinggalkan, rekamannya berhenti sebentar dan dilanjutkan saat kembali.
+- **Nama file dari pengguna lain dibersihkan.** Tanda pemisah folder dan tanda pembalik arah tulisan dibuang, karena yang kedua bisa membuat "gpj.exe" tampil sebagai "exe.jpg".
+- **Di web, file selalu disimpan dan tidak pernah dibuka di halaman Chatara**, supaya HTML atau SVG kiriman orang tidak bisa menjalankan skrip di sana.
+- **Ikon di Android digambar dengan `View` biasa.** Hanya ada enam bentuk sederhana, jadi modul SVG belum sepadan.
+
 ## 30 Desember 2026: Kirim foto
 
 - **Isi foto tidak lewat server aplikasi.** Server hanya memberi alamat sementara yang ditandatangani, lalu perangkat mengunggah dan mengunduh langsung ke penyimpanan file.

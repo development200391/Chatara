@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   type ChatClient,
   currentMembers,
   describeEvent,
@@ -11,7 +12,7 @@ import {
   senderNameOf,
   type Transfers,
   titleOf,
-  unpackPhoto,
+  unpackFile,
   unpackText,
 } from "@chatara/client-core";
 import { useProgress } from "@chatara/client-core/react";
@@ -20,11 +21,14 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
+import { DocumentMessage } from "./DocumentMessage.tsx";
 import { MissingChat } from "./MissingChat.tsx";
-import { PhotoMessage } from "./PhotoMessage.tsx";
+import { PhotoMessage, VideoMessage } from "./PictureMessage.tsx";
 import { closeNotifications } from "./push.ts";
 import { paths } from "./route.ts";
 import type { WebStore } from "./store.ts";
+import type { FileSource } from "./useFile.ts";
+import { VoiceMessage } from "./VoiceMessage.tsx";
 
 const PAGE_SIZE = 50;
 
@@ -132,10 +136,10 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
       ) : (
         <Composer
           title={title}
-          onSend={async (text, photos) => {
-            for (const { photo, blob } of photos) {
-              await store.files.save(photo.id, blob);
-              await client.sendPhoto(id, photo);
+          onSend={async (text, files) => {
+            for (const { attachment, blob } of files) {
+              await store.files.save(attachment.id, blob);
+              await client.sendFile(id, attachment);
             }
             if (text) await client.send(id, text);
             scroller.current?.scrollTo({ top: 0 });
@@ -183,13 +187,13 @@ interface MessageBubbleProps {
 
 function MessageBubble({ message, client, store, own, sender }: MessageBubbleProps) {
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
-  const photo = unpackPhoto(message);
+  const file = unpackFile(message);
 
   return (
     <article className={own ? "message is-own" : "message"}>
       {sender && <strong>{sender}</strong>}
-      {photo ? (
-        <PhotoMessage photo={photo} files={store.files} transfers={client.transfers} />
+      {file ? (
+        <FileContent file={file} source={{ files: store.files, transfers: client.transfers }} />
       ) : (
         <p className="bubble">
           {text ?? <em>Pesan ini belum didukung. Muat ulang halamannya.</em>}
@@ -199,9 +203,9 @@ function MessageBubble({ message, client, store, own, sender }: MessageBubblePro
         <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
         {own && message.status === "sent" && <span title="Terkirim"> ✓</span>}
         {message.status === "pending" && " · Menunggu"}
-        {message.status === "uploading" && photo && (
+        {message.status === "uploading" && file && (
           <>
-            <UploadProgress transfers={client.transfers} fileId={photo.id} />{" "}
+            <UploadProgress transfers={client.transfers} fileId={file.id} />{" "}
             <button type="button" className="link" onClick={() => client.discard(message)}>
               Batal
             </button>
@@ -221,6 +225,19 @@ function MessageBubble({ message, client, store, own, sender }: MessageBubblePro
       </small>
     </article>
   );
+}
+
+function FileContent({ file, source }: { file: Attachment; source: FileSource }) {
+  switch (file.kind) {
+    case "image":
+      return <PhotoMessage photo={file} source={source} />;
+    case "video":
+      return <VideoMessage video={file} source={source} />;
+    case "voice":
+      return <VoiceMessage voice={file} source={source} />;
+    case "file":
+      return <DocumentMessage document={file} source={source} />;
+  }
 }
 
 function UploadProgress({ transfers, fileId }: { transfers: Transfers; fileId: string }) {

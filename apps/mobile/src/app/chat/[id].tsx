@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   currentMembers,
   describeEvent,
   formatDay,
@@ -10,7 +11,7 @@ import {
   senderNameOf,
   type Transfers,
   titleOf,
-  unpackPhoto,
+  unpackFile,
   unpackText,
 } from "@chatara/client-core";
 import { useProgress, useSubmit } from "@chatara/client-core/react";
@@ -23,10 +24,14 @@ import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "rea
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type Chat, useChat } from "../../chat/ChatProvider.tsx";
 import { Composer } from "../../chat/Composer.tsx";
+import { DocumentMessage } from "../../chat/DocumentMessage.tsx";
 import { MissingChat } from "../../chat/MissingChat.tsx";
-import { PhotoMessage } from "../../chat/PhotoMessage.tsx";
+import { PictureMessage } from "../../chat/PictureMessage.tsx";
 import type { SqliteStore } from "../../chat/store.ts";
+import type { FileSource } from "../../chat/useFile.ts";
 import { useStored } from "../../chat/useStored.ts";
+import { VoiceMessage } from "../../chat/VoiceMessage.tsx";
+import { stopVoice } from "../../chat/voicePlayer.ts";
 import { useSession } from "../../session.tsx";
 import { useTheme } from "../../theme.ts";
 import { Avatar } from "../../ui/Avatar.tsx";
@@ -61,6 +66,8 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   useEffect(() => {
     if (active) dismissNotificationAsync(id).catch(() => {});
   }, [active, id]);
+
+  useEffect(() => stopVoice, []);
 
   if (!chat || !room || !messages) return null;
   const { conversation, hasMoreHere } = room;
@@ -138,10 +145,10 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         ) : (
           <Composer
             title={title}
-            onSend={async (text, photos) => {
-              for (const { photo, uri } of photos) {
-                await files.adopt(photo.id, uri);
-                await client.sendPhoto(id, photo);
+            onSend={async (text, prepared) => {
+              for (const { attachment, uri } of prepared) {
+                await files.adopt(attachment.id, uri);
+                await client.sendFile(id, attachment);
               }
               if (text) await client.send(id, text);
               list.current?.scrollToOffset({ offset: 0 });
@@ -203,7 +210,7 @@ function MessageItem({ message, chat, previous, own, sender, event }: MessageIte
   const theme = useTheme();
   const { client, files } = chat;
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
-  const photo = unpackPhoto(message);
+  const file = unpackFile(message);
   const time = formatTime(message.createdAt);
   const day = formatDay(message.createdAt);
   const isNewDay = !previous || formatDay(previous.createdAt) !== day;
@@ -229,8 +236,8 @@ function MessageItem({ message, chat, previous, own, sender, event }: MessageIte
             {sender}
           </Hint>
         )}
-        {photo ? (
-          <PhotoMessage photo={photo} own={own} files={files} transfers={client.transfers} />
+        {file ? (
+          <FileContent file={file} own={own} source={{ files, transfers: client.transfers }} />
         ) : (
           <View
             style={[
@@ -249,8 +256,8 @@ function MessageItem({ message, chat, previous, own, sender, event }: MessageIte
           accessibilityLabel={own ? `${time}, ${statusText[message.status]}` : time}
         >
           {time}
-          {message.status === "uploading" && photo ? (
-            <UploadProgress transfers={client.transfers} fileId={photo.id} />
+          {message.status === "uploading" && file ? (
+            <UploadProgress transfers={client.transfers} fileId={file.id} />
           ) : (
             own && (message.status === "sent" ? " ✓" : ` · ${statusText[message.status]}`)
           )}
@@ -267,6 +274,24 @@ function MessageItem({ message, chat, previous, own, sender, event }: MessageIte
       </View>
     </View>
   );
+}
+
+interface FileContentProps {
+  file: Attachment;
+  own: boolean;
+  source: FileSource;
+}
+
+function FileContent({ file, own, source }: FileContentProps) {
+  switch (file.kind) {
+    case "image":
+    case "video":
+      return <PictureMessage picture={file} own={own} source={source} />;
+    case "voice":
+      return <VoiceMessage voice={file} own={own} source={source} />;
+    case "file":
+      return <DocumentMessage document={file} own={own} source={source} />;
+  }
 }
 
 function UploadProgress({ transfers, fileId }: { transfers: Transfers; fileId: string }) {

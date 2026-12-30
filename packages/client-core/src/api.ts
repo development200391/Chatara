@@ -32,7 +32,10 @@ import type { ChatApi } from "./client.ts";
 const TIMEOUT_MS = 15_000;
 
 /** Kegagalan yang pesannya boleh langsung ditampilkan ke pengguna. */
-export class ApiFailure extends Error {
+export class ShownError extends Error {}
+
+/** Ditolak server, atau servernya tidak terjangkau. */
+export class ApiFailure extends ShownError {
   readonly code: ErrorCode | "offline";
 
   constructor(code: ErrorCode | "offline", message: string) {
@@ -42,7 +45,7 @@ export class ApiFailure extends Error {
 }
 
 export const messageOf = (error: unknown) =>
-  error instanceof ApiFailure ? error.message : "Terjadi kesalahan. Coba lagi.";
+  error instanceof ShownError ? error.message : "Terjadi kesalahan. Coba lagi.";
 
 export const isOffline = (error: unknown) =>
   error instanceof ApiFailure && error.code === "offline";
