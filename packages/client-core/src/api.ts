@@ -13,6 +13,9 @@ import {
   type OtpSent,
   otpSentSchema,
   type Platform,
+  type PushConfig,
+  type PushTarget,
+  pushConfigSchema,
   tokensSchema,
   type UpdateProfile,
   type User,
@@ -210,6 +213,19 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
 
     async removeDevice(id: string) {
       await sendAsUser("DELETE", `/devices/${id}`);
+    },
+
+    async getPushConfig(): Promise<PushConfig> {
+      return pushConfigSchema.parse(await sendAsUser("GET", "/push"));
+    },
+
+    /** Mengaktifkan notifikasi untuk perangkat ini. */
+    async savePushTarget(target: PushTarget) {
+      await sendAsUser("PUT", "/push", target);
+    },
+
+    async removePushTarget() {
+      await sendAsUser("DELETE", "/push");
     },
 
     async findUser(phone: string): Promise<User> {

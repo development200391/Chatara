@@ -66,6 +66,12 @@ export async function refreshSession(
   return session && { ...session, refreshToken };
 }
 
+/** Isi kolom perangkat yang dikeluarkan. Alamat notifikasinya ikut dihapus. */
+export const revokedColumns = {
+  revokedAt: sql`coalesce(${devices.revokedAt}, now())`,
+  pushToken: null,
+};
+
 /** Mengembalikan ID perangkat yang dikeluarkan, atau `undefined` kalau tokennya tidak berlaku. */
 export async function revokeSession(
   db: Database,
@@ -74,7 +80,7 @@ export async function revokeSession(
 ): Promise<string | undefined> {
   const [revoked] = await db
     .update(devices)
-    .set({ revokedAt: sql`now()` })
+    .set(revokedColumns)
     .where(ownsToken(secret, token))
     .returning({ id: devices.id });
   return revoked?.id;

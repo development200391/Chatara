@@ -38,7 +38,10 @@ export const devices = pgTable(
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
-  (table) => [index("devices_user_id_idx").on(table.userId)],
+  (table) => [
+    index("devices_user_id_idx").on(table.userId),
+    index("devices_push_token_idx").on(table.pushToken),
+  ],
 );
 
 export const conversations = pgTable("conversations", {

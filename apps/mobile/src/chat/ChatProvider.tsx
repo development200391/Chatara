@@ -1,6 +1,7 @@
 import "./crypto.ts";
 import { type ChatClient, createChatClient } from "@chatara/client-core";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
 import { api } from "../api.ts";
 import { API_URL } from "../config.ts";
 import { useSession } from "../session.tsx";
@@ -33,6 +34,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       api: api.chat,
       store,
       onOnlineChange: setOnline,
+      isVisible: () => AppState.currentState === "active",
     });
     client.start();
     setChat({ client, store });

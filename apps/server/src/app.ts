@@ -6,6 +6,9 @@ import { chatRoutes } from "./chat/routes.ts";
 import { deviceRoutes } from "./devices.ts";
 import { handleError } from "./errors.ts";
 import { meRoutes } from "./me.ts";
+import { createNotifier } from "./push/notify.ts";
+import { pushRoutes } from "./push/routes.ts";
+import type { SendPush } from "./push/web.ts";
 import { createRealtime } from "./realtime.ts";
 
 export interface HealthChecks {
@@ -17,6 +20,8 @@ interface AppOptions {
   checks: HealthChecks;
   /** Tanpa ini, hanya /health yang tersedia. */
   auth?: AuthOptions;
+  /** Tanpa ini, notifikasi mati. */
+  push?: { webKey: string; send: SendPush };
   logger?: FastifyServerOptions["logger"];
 }
 
@@ -29,7 +34,7 @@ async function statusOf(check: () => Promise<unknown>): Promise<ServiceStatus> {
   }
 }
 
-export function buildApp({ checks, auth, logger = false }: AppOptions) {
+export function buildApp({ checks, auth, push, logger = false }: AppOptions) {
   const app = Fastify({ logger });
   app.setErrorHandler(handleError);
 
@@ -50,11 +55,13 @@ export function buildApp({ checks, auth, logger = false }: AppOptions) {
   });
 
   if (auth) {
-    const options = { ...auth, realtime: createRealtime(app, auth) };
+    const notify = push && createNotifier({ db: auth.db, send: push.send, log: app.log });
+    const options = { ...auth, realtime: createRealtime(app, { ...auth, notify }) };
     app.register(authRoutes, { ...options, prefix: "/v1/auth" });
     app.register(meRoutes, { ...options, prefix: "/v1/me" });
     app.register(deviceRoutes, { ...options, prefix: "/v1/devices" });
     app.register(chatRoutes, { ...options, prefix: "/v1" });
+    app.register(pushRoutes, { ...options, webKey: push?.webKey ?? null, prefix: "/v1/push" });
   }
 
   return app;

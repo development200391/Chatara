@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 1 selesai.** Login dan chat 1-on-1 sudah jalan di web, termasuk menulis pesan saat offline. Berikutnya aplikasi Android, lihat [Tahap 2](#tahap-2-aplikasi-android-dan-notifikasi).
+> **Status: Tahap 2 sedang dikerjakan.** Login dan chat 1-on-1 sudah jalan di web dan Android, termasuk saat offline. Versi web bisa dipasang dan memberi notifikasi. Berikutnya notifikasi di Android, lihat [Tahap 2](#tahap-2-aplikasi-android-dan-notifikasi).
 
 ## Daftar isi
 
@@ -169,7 +169,7 @@ Bagian tersulit dari aplikasi chat adalah sinkronisasi. Aturan ini mencegah pesa
 ```text
 Chatara/
 ├── apps/
-│   ├── server/          REST API dan Socket.IO, nanti juga notifikasi
+│   ├── server/          REST API, Socket.IO, dan notifikasi
 │   ├── web/             Aplikasi web (React + Vite)
 │   ├── mobile/          Aplikasi Android (Expo)
 │   └── desktop/         Pembungkus Electron untuk versi web, dibuat di Tahap 4
@@ -264,6 +264,8 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | DELETE | `/v1/me` | Hapus akun |
 | GET | `/v1/devices` | Daftar perangkat yang login |
 | DELETE | `/v1/devices/:id` | Keluarkan perangkat lain |
+| GET | `/v1/push` | Kunci publik Web Push, `null` kalau notifikasi dimatikan di server |
+| PUT, DELETE | `/v1/push` | Nyalakan dan matikan notifikasi untuk perangkat ini |
 | POST | `/v1/users/lookup` | Cari pengguna lewat nomor HP |
 | POST | `/v1/contacts/match` | Cari kontak yang memakai Chatara, maksimal 500 nomor |
 | GET, POST | `/v1/conversations` | Daftar dan buat percakapan |
@@ -276,7 +278,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | Event | Arah | Isi |
 |---|---|---|
 | `message:send` | Aplikasi ke server | Pesan baru, dibalas dengan `seq` |
-| `message:new` | Server ke aplikasi | Pesan masuk, juga ke perangkat lain milik pengirim |
+| `message:new` | Server ke aplikasi | Pesan masuk, juga ke perangkat lain milik pengirim. Dibalas dengan `visible`: apakah Chatara sedang terlihat di layar. Kalau tidak, server mengirim notifikasi |
 | `receipt:delivered` | Dua arah | Pesan sudah sampai hingga `seq` tertentu |
 | `receipt:read` | Dua arah | Pesan sudah dibaca hingga `seq` tertentu |
 | `typing` | Dua arah | Sedang mengetik, tidak disimpan |
@@ -360,6 +362,18 @@ Buka http://localhost:5173. Kalau berhasil, tampil halaman **"Masuk atau daftar"
 
 Selama pengembangan, kode OTP hanya dicetak di terminal server. Tidak perlu berlangganan layanan SMS dulu.
 
+### Notifikasi di browser
+
+Notifikasi mati sampai kuncinya diisi. Buat sepasang kunci, salin ke `.env`, isi juga `VAPID_SUBJECT`, lalu jalankan ulang `pnpm dev`:
+
+```bash
+pnpm --filter @chatara/server push:keys
+```
+
+Setelah ada satu chat, ajakan menyalakan notifikasi muncul di atas daftar chat. Browser hanya mengizinkannya di `localhost` atau alamat HTTPS, dan tidak di jendela penyamaran. Di iPhone, Chatara harus ditambahkan ke layar utama dulu.
+
+Jangan mengganti kunci di server yang sudah dipakai. Semua browser berhenti menerima notifikasi sampai Chatara dibuka lagi di sana.
+
 ### Aplikasi Android
 
 Nyalakan emulator dari Android Studio, biarkan `pnpm dev` tetap berjalan, lalu di terminal lain:
@@ -395,7 +409,8 @@ pnpm --filter @chatara/mobile android
 | `OTP_PROVIDER` | `console` saat pengembangan, nama layanan SMS saat produksi. Mulai Tahap 1 |
 | `STORAGE_DRIVER` | `local` (folder di komputer) atau `s3`, mulai Tahap 3 |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Hanya kalau memakai `s3` |
-| `FCM_CREDENTIALS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Kunci notifikasi Android dan Web Push, mulai Tahap 2 |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Kunci Web Push dan alamat kontak pengelola server. Diisi semua, atau dikosongkan semua |
+| `FCM_CREDENTIALS` | Kunci notifikasi Android, mulai Tahap 2 |
 | `TURN_URL`, `TURN_SECRET` | Server TURN, mulai Tahap 5 |
 
 ## Tahap pengerjaan
@@ -461,8 +476,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Layar daftar chat dan chat
 - [x] Izin kontak, dan cari teman dari kontak
 - [ ] Notifikasi FCM untuk Android
-- [ ] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
-- [ ] Ketuk notifikasi langsung membuka chat yang benar
+- [x] Versi web bisa dipasang di layar utama (PWA), dengan notifikasi Web Push
+- [ ] Ketuk notifikasi langsung membuka chat yang benar (sudah di web, belum di Android)
 - [ ] Login web lewat scan QR dari HP
 - [x] Pasang ikon dan splash dari `assets/logo/png`
 

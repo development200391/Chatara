@@ -3,6 +3,8 @@ import type { User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Avatar } from "./Avatar.tsx";
 import { Logo } from "./Page.tsx";
+import { PushBanner } from "./PushBanner.tsx";
+import type { Push } from "./push.ts";
 import { paths } from "./route.ts";
 
 interface ChatListProps {
@@ -10,9 +12,10 @@ interface ChatListProps {
   user: User;
   selectedId: string | undefined;
   online: boolean;
+  push: Push;
 }
 
-export function ChatList({ store, user, selectedId, online }: ChatListProps) {
+export function ChatList({ store, user, selectedId, online, push }: ChatListProps) {
   const chats = useLiveQuery(() => store.listChats(), [store]);
 
   return (
@@ -28,6 +31,7 @@ export function ChatList({ store, user, selectedId, online }: ChatListProps) {
           Menunggu jaringan. Pesanmu terkirim otomatis setelah tersambung.
         </p>
       )}
+      {chats && chats.length > 0 && <PushBanner {...push} />}
       <ul className="chats">
         {chats?.map((chat) => {
           const { conversation, last } = chat;

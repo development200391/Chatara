@@ -48,7 +48,10 @@ async function fakeServer(pageSize = 50) {
     received: [] as NewMessage[],
     queries: [] as MessagesQuery[],
     behave: (_message: NewMessage): Behavior => ({}),
+    /** Jawaban klien atas `message:new`. */
+    answers: [] as { visible: boolean }[],
   };
+  const answer = (status: { visible: boolean }) => state.answers.push(status);
 
   const open = (lastMessages = 0) => {
     const info: Conversation = {
@@ -134,7 +137,10 @@ async function fakeServer(pageSize = 50) {
     open,
     add,
     messages: (id: string) => chatOf(id).messages,
-    emit: (message: Message) => io.emit("message:new", message),
+    /** Seperti server asli: satu per satu, supaya tiap klien bisa menjawab. */
+    emit: (message: Message) => {
+      for (const socket of state.sockets) socket.emit("message:new", message, answer);
+    },
     /** Jaringan putus: Socket.IO di klien menyambung lagi sendiri. */
     drop: () => {
       for (const socket of state.sockets) socket.conn.close();
@@ -148,7 +154,7 @@ async function fakeServer(pageSize = 50) {
 
 type FakeServer = Awaited<ReturnType<typeof fakeServer>>;
 
-function setup(server: FakeServer) {
+function setup(server: FakeServer, isVisible = () => true) {
   const store = memoryStore();
   const online: boolean[] = [];
   const renewals: boolean[] = [];
@@ -166,6 +172,7 @@ function setup(server: FakeServer) {
     api,
     store,
     onOnlineChange: (value) => online.push(value),
+    isVisible,
   });
   cleanups.push(() => client.stop());
 
@@ -318,6 +325,25 @@ describe("createChatClient", () => {
     expect(me.seqs(chat.id)).toEqual(range(1, 10));
   });
 
+  test("message:new dijawab sesuai terlihat atau tidak, pesannya tetap diterima", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    let visible = true;
+    const me = setup(server, () => visible);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+
+    server.emit(server.add(chat.id));
+    await until(() => expect(server.state.answers).toEqual([{ visible: true }]));
+    visible = false;
+    server.emit(server.add(chat.id));
+    await until(() =>
+      expect(server.state.answers).toEqual([{ visible: true }, { visible: false }]),
+    );
+    await me.synced(chat.id, 2);
+    expect(me.texts(chat.id)).toEqual(["pesan 1", "pesan 2"]);
+  });
+
   test("message:new percakapan baru: muncul beserta pesannya", async () => {
     const server = await fakeServer();
     const first = server.open(1);
@@ -409,7 +435,7 @@ describe("createChatClient", () => {
     const chat = server.open();
     server.state.behave = () => ({
       stored: (message, socket) => {
-        socket.emit("message:new", message);
+        socket.emit("message:new", message, () => {});
         return true;
       },
     });

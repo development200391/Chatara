@@ -37,6 +37,8 @@ interface ChatClientOptions {
   api: ChatApi;
   store: ChatStore;
   onOnlineChange?: (online: boolean) => void;
+  /** Apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
+  isVisible: () => boolean;
 }
 
 /**
@@ -49,6 +51,7 @@ export function createChatClient({
   api,
   store,
   onOnlineChange,
+  isVisible,
 }: ChatClientOptions) {
   let renewToken = false;
   const socket: Socket<ServerEvents, ClientEvents> = io(url, {
@@ -178,7 +181,8 @@ export function createChatClient({
   });
   socket.on("connect_error", retryIfRejected);
   // Kalau gagal mengambil pesan yang terlewat, sinkron mengulanginya sampai berhasil.
-  socket.on("message:new", (message) => {
+  socket.on("message:new", (message, reply) => {
+    reply({ visible: isVisible() });
     receive(message).catch(() => sync.run());
   });
 

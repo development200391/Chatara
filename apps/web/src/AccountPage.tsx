@@ -4,16 +4,18 @@ import { useState } from "react";
 import { api } from "./api.ts";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
+import type { Push } from "./push.ts";
 import { paths } from "./route.ts";
 import { countUnsent } from "./store.ts";
 
 interface AccountPageProps {
   user: User;
+  push: Push;
   onChange: (user: User) => void;
   onLogout: () => void;
 }
 
-export function AccountPage({ user, onChange, onLogout }: AccountPageProps) {
+export function AccountPage({ user, push, onChange, onLogout }: AccountPageProps) {
   const [page, setPage] = useState<"account" | "profile" | "devices">("account");
   const { busy, error, submit } = useSubmit();
 
@@ -67,6 +69,7 @@ export function AccountPage({ user, onChange, onLogout }: AccountPageProps) {
       >
         Perangkat yang masuk
       </button>
+      <PushSetting {...push} />
       <button
         type="button"
         className="button button-quiet"
@@ -75,6 +78,36 @@ export function AccountPage({ user, onChange, onLogout }: AccountPageProps) {
       >
         Keluar
       </button>
+    </>
+  );
+}
+
+function PushSetting({ status, busy, error, enable, disable }: Push) {
+  if (!status || status === "unavailable") return null;
+  if (status === "blocked" || status === "install") {
+    return (
+      <p className="hint">
+        {status === "blocked"
+          ? "Notifikasi diblokir. Izinkan lewat pengaturan situs di browsermu."
+          : "Untuk notifikasi, ketuk tombol Bagikan, lalu pilih Tambah ke Layar Utama."}
+      </p>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="button button-quiet"
+        onClick={status === "on" ? disable : enable}
+        disabled={busy}
+      >
+        {status === "on" ? "Matikan notifikasi" : "Nyalakan notifikasi"}
+      </button>
+      {error && (
+        <p className="hint is-error" role="alert">
+          {error}
+        </p>
+      )}
     </>
   );
 }

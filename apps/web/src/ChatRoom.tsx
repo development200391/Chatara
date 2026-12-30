@@ -15,6 +15,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
 import { focusOnMount } from "./Field.tsx";
+import { closeNotifications } from "./push.ts";
 import { paths } from "./route.ts";
 
 const PAGE_SIZE = 50;
@@ -40,11 +41,20 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
     setLimit(shownLimit + PAGE_SIZE);
   }, [client, id, hasMoreHere, shownLimit]);
 
+  useEffect(() => {
+    const close = () => {
+      if (document.visibilityState === "visible") closeNotifications(id).catch(() => {});
+    };
+    close();
+    document.addEventListener("visibilitychange", close);
+    return () => document.removeEventListener("visibilitychange", close);
+  }, [id]);
+
   if (!room) return null;
   const { conversation, messages } = room;
   if (!conversation) {
     return (
-      <div className="empty">
+      <div className="empty is-late">
         <p>Chat ini belum ada di perangkat ini.</p>
         <a className="link" href={paths.list}>
           Kembali ke daftar chat

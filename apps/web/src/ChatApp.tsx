@@ -6,6 +6,7 @@ import { api } from "./api.ts";
 import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
+import { usePush } from "./push.ts";
 import { useRoute } from "./route.ts";
 import { openStore } from "./store.ts";
 
@@ -18,6 +19,7 @@ interface ChatAppProps {
 export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
   const route = useRoute();
   const { chat, online } = useChat(user.id);
+  const push = usePush(online);
   if (!chat) return null;
 
   const { client, store } = chat;
@@ -25,7 +27,7 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
 
   return (
     <div className="chat-app" data-page={route.page}>
-      <ChatList store={store} user={user} selectedId={selectedId} online={online} />
+      <ChatList store={store} user={user} selectedId={selectedId} online={online} push={push} />
       <main>
         {route.page === "list" && <p className="empty">Pilih chat, atau mulai yang baru.</p>}
         {route.page === "chat" && (
@@ -38,7 +40,7 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
         )}
         {route.page === "account" && (
           <div className="page">
-            <AccountPage user={user} onChange={onChange} onLogout={onLogout} />
+            <AccountPage user={user} push={push} onChange={onChange} onLogout={onLogout} />
           </div>
         )}
       </main>
@@ -52,7 +54,13 @@ function useChat(userId: string) {
 
   useEffect(() => {
     const store = openStore(userId);
-    const client = createChatClient({ userId, api: api.chat, store, onOnlineChange: setOnline });
+    const client = createChatClient({
+      userId,
+      api: api.chat,
+      store,
+      onOnlineChange: setOnline,
+      isVisible: () => document.visibilityState === "visible",
+    });
     client.start();
     setChat({ client, store });
     return () => {

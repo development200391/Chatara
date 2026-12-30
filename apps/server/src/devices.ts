@@ -1,8 +1,8 @@
 import type { Device } from "@chatara/shared";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { type PrivateOptions, requireLogin } from "./auth/guard.ts";
-import { isUsable } from "./auth/sessions.ts";
+import { isUsable, revokedColumns } from "./auth/sessions.ts";
 import { devices } from "./db/schema.ts";
 import { ApiError, idParamsSchema, parseInput } from "./errors.ts";
 import type { Realtime } from "./realtime.ts";
@@ -38,7 +38,7 @@ export async function deviceRoutes(
     const { id } = parseInput(idParamsSchema, request.params);
     const revoked = await db
       .update(devices)
-      .set({ revokedAt: sql`coalesce(${devices.revokedAt}, now())` })
+      .set(revokedColumns)
       .where(and(eq(devices.id, id), eq(devices.userId, request.session.userId)))
       .returning({ id: devices.id });
     if (revoked.length === 0) throw new ApiError(404, "not_found", "Perangkat tidak ditemukan.");

@@ -86,5 +86,6 @@ export interface ClientEvents {
 
 /** Event Socket.IO dari server ke aplikasi. */
 export interface ServerEvents {
-  "message:new": (message: Message) => void;
+  /** Dibalas apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
+  "message:new": (message: Message, reply: (status: { visible: boolean }) => void) => void;
 }

@@ -11,6 +11,10 @@ import { isActive } from "./auth/sessions.ts";
 import { readAccessToken, type Session } from "./auth/tokens.ts";
 import { saveMessage } from "./chat/messages.ts";
 import { parseInput, toFailure } from "./errors.ts";
+import type { Notify } from "./push/notify.ts";
+
+/** Perangkat yang tidak menjawab selama ini dianggap sudah tidak terhubung. */
+const REPLY_TIMEOUT_MS = 5000;
 
 const userRoom = (userId: string) => `user:${userId}`;
 const deviceRoom = (deviceId: string) => `device:${deviceId}`;
@@ -20,7 +24,10 @@ export interface Realtime {
   disconnectDevice: (deviceId: string) => void;
 }
 
-export function createRealtime(app: FastifyInstance, { db, jwtSecret }: PrivateOptions): Realtime {
+export function createRealtime(
+  app: FastifyInstance,
+  { db, jwtSecret, notify }: PrivateOptions & { notify: Notify | undefined },
+): Realtime {
   const io = new Server<ClientEvents, ServerEvents, DefaultEventsMap, { session: Session }>(
     app.server,
     { serveClient: false, maxHttpBufferSize: 256 * 1024 },
@@ -63,9 +70,12 @@ export function createRealtime(app: FastifyInstance, { db, jwtSecret }: PrivateO
       try {
         const newMessage = parseInput(newMessageSchema, input);
         if (!(await isActive(db, session))) throw unauthorized();
-        const { message, memberIds } = await saveMessage(db, session, newMessage);
+        const { message, memberIds, isNew } = await saveMessage(db, session, newMessage);
         reply({ ok: true, seq: message.seq, createdAt: message.createdAt });
-        publish(message, memberIds, socket.id);
+        // Yang dikirim ulang sudah pernah disiarkan. Kalau disiarkan lagi, notifikasinya dobel.
+        if (isNew) {
+          publish(message, memberIds, socket.id).catch((error) => app.log.error(error));
+        }
       } catch (error) {
         reply({ ok: false, ...toFailure(error, app.log).body });
       }
@@ -73,8 +83,23 @@ export function createRealtime(app: FastifyInstance, { db, jwtSecret }: PrivateO
   });
 
   /** Ke semua perangkat semua anggota, termasuk perangkat lain milik pengirim. */
-  function publish(message: Message, memberIds: string[], senderSocketId: string) {
-    io.to(memberIds.map(userRoom)).except(senderSocketId).emit("message:new", message);
+  async function publish(message: Message, memberIds: string[], senderSocketId: string) {
+    const sockets = await io.in(memberIds.map(userRoom)).except(senderSocketId).fetchSockets();
+    // Satu perangkat bisa punya beberapa sambungan, contohnya beberapa tab di browser.
+    const replies = new Map<string, Promise<boolean>[]>();
+    for (const { id, data } of sockets) {
+      const visible = io
+        .in(id)
+        .timeout(REPLY_TIMEOUT_MS)
+        .emitWithAck("message:new", message)
+        .then(([reply]) => reply?.visible === true)
+        .catch(() => false);
+      const { deviceId } = data.session;
+      replies.set(deviceId, [...(replies.get(deviceId) ?? []), visible]);
+    }
+    await notify?.(message, memberIds, async (deviceId) =>
+      (await Promise.all(replies.get(deviceId) ?? [])).includes(true),
+    );
   }
 
   return {

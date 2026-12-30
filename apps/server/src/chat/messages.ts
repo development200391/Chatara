@@ -28,12 +28,19 @@ const toMessage = (row: MessageRow): Message => ({
   createdAt: row.createdAt.toISOString(),
 });
 
+interface SavedMessage {
+  message: Message;
+  memberIds: string[];
+  /** `false` kalau ini pengiriman ulang dari pesan yang sudah tersimpan. */
+  isNew: boolean;
+}
+
 /**
  * Menyimpan pesan dan memberinya nomor urut. Pesan dengan ID yang sama hanya disimpan sekali,
  * dan pengiriman ulangnya dijawab dengan nomor urut yang sama.
  */
 export function saveMessage(db: Database, { userId, deviceId }: Session, input: NewMessage) {
-  return db.transaction(async (tx): Promise<{ message: Message; memberIds: string[] }> => {
+  return db.transaction(async (tx): Promise<SavedMessage> => {
     // Baris percakapan dikunci sampai selesai, jadi pesan lain menunggu giliran
     // dan nomor urutnya tidak pernah kembar atau terlewat.
     const [conversation] = await tx
@@ -63,7 +70,7 @@ export function saveMessage(db: Database, { userId, deviceId }: Session, input: 
       if (existing.conversationId !== input.conversationId || existing.senderId !== userId) {
         throw idTaken();
       }
-      return { message: toMessage(existing), memberIds };
+      return { message: toMessage(existing), memberIds, isNew: false };
     }
 
     const seq = conversation.lastSeq + 1;
@@ -79,7 +86,7 @@ export function saveMessage(db: Database, { userId, deviceId }: Session, input: 
       .set({ lastSeq: seq })
       .where(eq(conversations.id, input.conversationId));
 
-    return { message: toMessage(saved), memberIds };
+    return { message: toMessage(saved), memberIds, isNew: true };
   });
 }
 

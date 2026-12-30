@@ -387,8 +387,33 @@ a.button {
   background: var(--kunyit);
   color: var(--malam);
   font-size: 0.875rem;
-  /* Tidak berkedip saat halaman baru dibuka dan sambungannya belum selesai. */
+}
+
+/* Tidak berkedip saat halaman baru dibuka dan sambungannya belum selesai. */
+.offline,
+.is-late {
   animation: appear 0.2s 1.5s backwards;
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  margin: 0 1rem 0.5rem;
+  padding: 0.625rem 0.875rem 0.25rem;
+  border-radius: 0.875rem;
+  background: var(--pending);
+  font-size: 0.875rem;
+}
+
+.banner p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.banner .link {
+  align-self: center;
+  color: var(--text);
 }
 
 @keyframes appear {

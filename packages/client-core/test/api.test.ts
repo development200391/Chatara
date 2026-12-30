@@ -16,6 +16,7 @@ afterEach(() => {
 });
 
 interface Request {
+  method: string | undefined;
   path: string;
   body: unknown;
   token: string | null;
@@ -43,6 +44,7 @@ function fakeServer(mobile: boolean) {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (state.offline) throw new TypeError("fetch failed");
     const request: Request = {
+      method: init.method,
       path: url.replace("/v1", ""),
       body: init.body === undefined ? undefined : JSON.parse(init.body as string),
       token: new Headers(init.headers).get("authorization")?.replace("Bearer ", "") ?? null,
@@ -301,5 +303,33 @@ describe("cari teman", () => {
       ["/users/lookup", { phone: USER.phone }],
       ["/conversations", { type: "direct", userId: USER.id }],
     ]);
+  });
+});
+
+describe("notifikasi", () => {
+  test("ambil kunci, simpan, dan hapus langganan", async () => {
+    const { api, server } = setup();
+    await login(api);
+    server.state.override = ({ method, path }) => {
+      if (path !== "/push") return undefined;
+      return method === "GET" ? json({ webKey: "kunci" }) : new Response(null, { status: 204 });
+    };
+    const target = {
+      type: "web" as const,
+      endpoint: "https://fcm.googleapis.com/fcm/send/abc",
+      keys: { p256dh: "A".repeat(87), auth: "A".repeat(22) },
+    };
+
+    await expect(api.getPushConfig()).resolves.toEqual({ webKey: "kunci" });
+    await api.savePushTarget(target);
+    await api.removePushTarget();
+
+    const sent = server.state.requests.slice(1);
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["GET", "/push", undefined],
+      ["PUT", "/push", target],
+      ["DELETE", "/push", undefined],
+    ]);
+    expect(sent.every((request) => request.token === server.state.token)).toBe(true);
   });
 });

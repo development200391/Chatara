@@ -2,6 +2,16 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Versi web yang bisa dipasang, dan notifikasinya
+
+- **Penerima yang menentukan perlu tidaknya notifikasi.** Setiap pesan yang sampai lewat Socket.IO dibalas dengan `visible`. Kalau tidak ada tab yang terlihat, atau tidak ada jawaban dalam 5 detik, server mengirim notifikasi. Hanya melihat apakah perangkat tersambung tidak cukup, karena tab di latar belakang tetap tersambung.
+- **Isi notifikasi hanya ID percakapan dan nama pengirim.** Isi pesan tidak pernah lewat layanan push, jadi ini tidak perlu diubah saat pesan mulai dienkripsi. Notifikasi yang tidak sampai dalam 3 hari dibuang.
+- **Server hanya mengirim ke layanan push yang dikenal** (Google, Mozilla, Apple, Microsoft). Alamatnya diisi oleh browser, jadi tanpa daftar ini server bisa disuruh menghubungi alamat mana pun, termasuk jaringan dalam.
+- **Alamat push dihapus saat perangkat keluar atau dikeluarkan.** Alamat yang dijawab 404 atau 410 juga dihapus. Layanan Microsoft masih menjawab "diterima" setelah langganannya dicabut, jadi alamat lama di sana bisa bertahan lebih lama.
+- **Service worker ditulis sendiri**, kurang dari 100 baris di `apps/web/src/sw.ts`. `vite-plugin-pwa` membawa lebih dari 200 paket, sedangkan yang dibutuhkan hanya menyimpan berkas aplikasi dan menampilkan notifikasi.
+- **Halaman utama selalu diambil dari jaringan dulu**, dan yang tersimpan dipakai kalau server tidak menjawab dalam 3 detik. Jadi versi baru langsung terpakai tanpa tombol "perbarui".
+- **Profil sendiri disimpan di browser**, supaya chat bisa dibuka saat offline. Sesinya tetap dicek ke server begitu tersambung.
+
 ## 30 Desember 2026: Cari teman dari kontak
 
 - **Nomor kontak dikirim apa adanya, bukan dalam bentuk hash.** Hash nomor HP mudah dibalik karena kemungkinan nomornya sedikit, jadi hanya memberi rasa aman yang palsu. Sebagai gantinya, nomornya tidak disimpan di server, dan pengguna diberi tahu sebelum izinnya diminta.

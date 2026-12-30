@@ -21,12 +21,13 @@ const phones: string[] = [];
 const ips: string[] = [];
 
 /** Dipanggil di dalam `describe`: menyiapkan server, lalu membersihkan data buatan tes. */
-export function useLogin() {
+export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
   beforeAll(async () => {
     database = createDatabase(DATABASE_URL as string);
     redis = createRedis(REDIS_URL as string);
     await new Promise((resolve) => redis.once("ready", resolve));
     app = buildApp({
+      ...(push && { push }),
       checks: { database: async () => {}, redis: async () => {} },
       auth: {
         db: database.db,
@@ -123,7 +124,7 @@ export const ageDevice = (id: string, days: number) =>
     .where(eq(devices.id, id));
 
 export const call = (
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   url: string,
   accessToken?: string,
   payload?: object,

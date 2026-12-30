@@ -6,4 +6,5 @@ export * from "./error.ts";
 export * from "./health.ts";
 export * from "./id.ts";
 export * from "./phone.ts";
+export * from "./push.ts";
 export * from "./user.ts";
