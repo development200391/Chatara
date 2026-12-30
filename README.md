@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 4 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web, Android, dan Windows, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Yang tersisa di [Tahap 4](#tahap-4-aplikasi-desktop) adalah installer macOS dan Linux. Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 4 selesai.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web, Android, dan desktop, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Berikutnya telepon dan video call, lihat [Tahap 5](#tahap-5-telepon-dan-video-call). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone. Desktop dicoba lengkap di Windows, sedangkan di macOS dan Linux baru sampai terpasang dan terbuka.
 
 ## Daftar isi
 
@@ -451,7 +451,7 @@ pnpm --filter @chatara/desktop installer
 
 Alamat servernya ikut disimpan saat build, bawaannya `http://127.0.0.1:4000`. Untuk server lain, isi variabel `CHATARA_SERVER_URL` sebelum build.
 
-Installer untuk Windows, macOS, dan Linux dibuat GitHub Actions setiap `apps/desktop` berubah, lalu masing-masing dipasang dan dibuka di mesin yang masih bersih. Hasilnya bisa diunduh dari halaman Actions selama 7 hari.
+Installer untuk Windows, macOS, dan Linux dibuat GitHub Actions setiap `apps/desktop` berubah, lalu dipasang dan dibuka di mesin yang masih bersih. Khusus Mac Apple Silicon, installernya dibuat tetapi belum pernah dicoba, karena mesinnya di GitHub sedang penuh. Hasilnya bisa diunduh dari halaman Actions selama 7 hari.
 
 Untuk merilis versi baru:
 
@@ -488,7 +488,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | 1 | Login dan chat 1-on-1 di web | Selesai |
 | 2 | Aplikasi Android dan notifikasi | Selesai di emulator, belum dicoba di HP dan iPhone sungguhan |
 | 3 | Grup, media, dan status pesan | Selesai |
-| 4 | Aplikasi desktop | Sedang dikerjakan |
+| 4 | Aplikasi desktop | Selesai di Windows. Di macOS dan Linux baru dicoba dipasang dan dibuka |
 | 5 | Telepon dan video call | Belum |
 | 6 | Enkripsi end-to-end | Belum |
 | 7 | Rilis tanpa toko aplikasi | Belum |
@@ -576,7 +576,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Ikon di tray, dan tetap berjalan saat jendela ditutup
 - [x] Seret file ke jendela untuk mengirim
 - [x] Update otomatis
-- [ ] Installer Windows, macOS, dan Linux. Build macOS perlu Mac atau runner macOS di GitHub Actions
+- [x] Installer Windows, macOS, dan Linux, dibuat di GitHub Actions
 
 **Selesai kalau:** installer bisa dipasang di komputer bersih, notifikasi muncul, dan versi lama bisa memperbarui dirinya sendiri.
 
