@@ -15,6 +15,7 @@ export const conversation = (id = A, lastSeq = 0): Conversation => ({
   lastSeq,
   joinedSeq: 0,
   members: [],
+  isBlocked: false,
 });
 
 export const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
@@ -191,6 +192,14 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect(await store.saveUser(other)).toEqual([]);
       expect(await membersOf(A)).toEqual([person("budi", null)]);
     });
+  });
+
+  test("isBlocked tersimpan dan mengikuti data server terbaru", async () => {
+    for (const isBlocked of [true, false]) {
+      await store.saveConversations([{ ...conversation(), isBlocked }]);
+      expect((await store.getConversation(A))?.isBlocked).toBe(isBlocked);
+      expect((await store.listChats())[0]?.conversation.isBlocked).toBe(isBlocked);
+    }
   });
 
   describe("centang dan belum dibaca", () => {

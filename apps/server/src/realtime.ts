@@ -1,5 +1,6 @@
 import {
   type ClientEvents,
+  type Conversation,
   idSchema,
   isChangeKind,
   newMessageSchema,
@@ -54,6 +55,8 @@ export interface Realtime {
   disconnectDevice: (deviceId: string) => void;
   /** Memberi tahu semua perangkat anggota bahwa grupnya berubah. */
   announceGroup: (update: GroupUpdate) => void;
+  /** Memberi tahu semua perangkat `userId` setelah ia memblokir `otherId` atau membukanya lagi. */
+  announceBlock: (userId: string, otherId: string, conversation: Conversation) => Promise<void>;
   /** Memberi tahu perangkat pengguna ini dan teman chatnya bahwa profilnya berubah. */
   announceUser: (user: User) => Promise<void>;
   /** Dipanggil begitu statusnya disembunyikan. */
@@ -209,6 +212,16 @@ export function createRealtime(
     };
   }
 
+  /** Perangkat `viewerId` berhenti melihat status `userId`, atau status siapa pun. */
+  async function stopWatching(viewerId: string, userId?: string) {
+    for (const socket of await io.in(userRoom(viewerId)).fetchSockets()) {
+      const { watching } = socket.data;
+      if (!watching || (userId && watching !== userId)) continue;
+      socket.leave(watcherRoom(watching));
+      socket.emit("presence", unknownPresence(watching));
+    }
+  }
+
   /** Ke semua perangkat semua anggota, termasuk perangkat lain milik pengirim. */
   async function publish(
     { message, memberIds, hiddenFrom = [] }: SavedMessage,
@@ -244,6 +257,11 @@ export function createRealtime(
         io.in(userRoom(userId)).emit("conversation:updated", { conversation, messages });
       }
     },
+    announceBlock: async (userId, otherId, conversation) => {
+      io.in(userRoom(userId)).emit("conversation:updated", { conversation, messages: [] });
+      if (!conversation.isBlocked) return;
+      await Promise.all([stopWatching(userId, otherId), stopWatching(otherId, userId)]);
+    },
     announceUser: async (user) => {
       const ids = [user.id, ...(await findPartnerIds(db, user.id))];
       io.in(ids.map(userRoom)).emit("user:updated", user);
@@ -253,12 +271,7 @@ export function createRealtime(
       watchers.emit("presence", unknownPresence(userId));
       watchers.socketsLeave(watcherRoom(userId));
       // Perangkatnya sendiri juga berhenti melihat status orang lain.
-      for (const socket of await io.in(userRoom(userId)).fetchSockets()) {
-        const { watching } = socket.data;
-        if (!watching) continue;
-        socket.leave(watcherRoom(watching));
-        socket.emit("presence", unknownPresence(watching));
-      }
+      await stopWatching(userId);
     },
   };
 }

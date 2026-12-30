@@ -1,5 +1,6 @@
 import { and, eq, exists, inArray, isNull, notExists } from "drizzle-orm";
 import type { Redis } from "ioredis";
+import { notBlocked } from "./chat/blocks.ts";
 import { directKeyOf } from "./chat/conversations.ts";
 import type { Database } from "./db/client.ts";
 import { conversationMembers, conversations, messages, users } from "./db/schema.ts";
@@ -33,6 +34,7 @@ export async function canSeeActivity(db: Database, viewerId: string, userId: str
         eq(conversations.directKey, directKeyOf(viewerId, userId)),
         exists(replied),
         notExists(hiding),
+        notBlocked(db, viewerId, userId),
       ),
     );
   return allowed !== undefined;
@@ -49,6 +51,7 @@ export async function findTypingAudience(db: Database, userId: string, conversat
         eq(conversationMembers.conversationId, conversationId),
         isNull(conversationMembers.leftSeq),
         eq(users.showsActivity, true),
+        notBlocked(db, userId, users.id),
       ),
     );
   const ids = members.map(({ id }) => id);

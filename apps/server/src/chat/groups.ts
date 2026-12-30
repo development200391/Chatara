@@ -11,6 +11,7 @@ import type { Session } from "../auth/tokens.ts";
 import type { Database, Transaction } from "../db/client.ts";
 import { conversationMembers, conversations, messages, users } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
+import { notBlocked } from "./blocks.ts";
 import {
   conversationColumns,
   conversationNotFound,
@@ -40,6 +41,22 @@ interface Group {
 }
 
 const invalid = (message: string) => new ApiError(400, "invalid_request", message);
+
+const cannotAdd = () => new ApiError(404, "not_found", "Orang ini tidak bisa ditambahkan ke grup.");
+
+/** Siapa saja yang boleh dimasukkan ke grup. Yang memblokir atau diblokir dilewati. */
+const findAddable = (tx: Transaction, { userId }: Session, userIds: string[]) =>
+  tx
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        inArray(users.id, userIds),
+        ne(users.id, userId),
+        isNull(users.deletedAt),
+        notBlocked(tx, userId, users.id),
+      ),
+    );
 
 const isOf = (id: string, userId: string) =>
   and(eq(conversationMembers.conversationId, id), eq(conversationMembers.userId, userId));
@@ -137,13 +154,8 @@ export async function createGroup(
   { id, title, memberIds }: NewGroup,
 ): Promise<GroupUpdate> {
   const created = await db.transaction(async (tx) => {
-    const others = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(
-        and(inArray(users.id, memberIds), ne(users.id, session.userId), isNull(users.deletedAt)),
-      );
-    if (others.length === 0) throw new ApiError(404, "not_found", "Pengguna tidak ditemukan.");
+    const others = await findAddable(tx, session, memberIds);
+    if (others.length === 0) throw cannotAdd();
 
     const inserted = await tx
       .insert(conversations)
@@ -193,11 +205,8 @@ export const addMembers = (db: Database, session: Session, id: string, userIds: 
     const current = new Set(members.map((member) => member.user.id));
     const wanted = userIds.filter((userId) => !current.has(userId));
     if (wanted.length === 0) return [];
-    const found = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(and(inArray(users.id, wanted), isNull(users.deletedAt)));
-    if (found.length === 0) throw new ApiError(404, "not_found", "Pengguna tidak ditemukan.");
+    const found = await findAddable(tx, session, wanted);
+    if (found.length === 0) throw cannotAdd();
     if (members.length + found.length > GROUP_MAX) {
       throw invalid(`Grup maksimal ${GROUP_MAX} anggota.`);
     }

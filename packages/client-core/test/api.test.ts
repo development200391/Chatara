@@ -299,6 +299,7 @@ describe("cari teman", () => {
       lastSeq: 0,
       joinedSeq: 0,
       members: [{ ...USER, role: "member", deliveredSeq: 0, readSeq: 0 }],
+      isBlocked: false,
     };
     const chat = { id: crypto.randomUUID(), type: "direct", ...shown };
     server.state.override = ({ path }) => (path === "/conversations" ? json(chat) : undefined);
@@ -316,7 +317,14 @@ describe("grup", () => {
   test("kelima permintaan memakai metode, alamat, dan isi yang benar", async () => {
     const { api, server } = setup();
     await login(api);
-    const shown = { title: "Arisan", avatarKey: null, lastSeq: 0, joinedSeq: 0, members: [] };
+    const shown = {
+      title: "Arisan",
+      avatarKey: null,
+      lastSeq: 0,
+      joinedSeq: 0,
+      members: [],
+      isBlocked: false,
+    };
     const group = { id: "g1", type: "group" as const, ...shown };
     server.state.override = () => json({ ...group, id: crypto.randomUUID() });
 
@@ -353,6 +361,36 @@ describe("privasi", () => {
     expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
       ["GET", "/me/privacy", undefined],
       ["PATCH", "/me/privacy", { showsActivity: false }],
+    ]);
+    expect(sent.every((request) => request.token === server.state.token)).toBe(true);
+  });
+});
+
+describe("blokir dan laporkan", () => {
+  test("setBlocked dan report memakai metode, alamat, dan isi yang benar", async () => {
+    const { api, server } = setup();
+    await login(api);
+    const chat = {
+      id: crypto.randomUUID(),
+      type: "direct",
+      title: null,
+      avatarKey: null,
+      lastSeq: 0,
+      joinedSeq: 0,
+      members: [],
+      isBlocked: true,
+    };
+    server.state.override = ({ path }) =>
+      path === "/reports" ? new Response(null, { status: 204 }) : json(chat);
+
+    await expect(api.setBlocked("u1", true)).resolves.toEqual(chat);
+    await api.setBlocked("u1", false);
+    await api.report({ userId: "u1", reason: "spam" });
+    const sent = server.state.requests.slice(1);
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["PUT", "/blocks/u1", undefined],
+      ["DELETE", "/blocks/u1", undefined],
+      ["POST", "/reports", { userId: "u1", reason: "spam" }],
     ]);
     expect(sent.every((request) => request.token === server.state.token)).toBe(true);
   });

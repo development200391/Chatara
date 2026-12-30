@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conversationSchema, errorSchema, loginResultSchema } from "@chatara/shared";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, or, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect } from "vitest";
 import { buildApp } from "../src/app.ts";
 import { createDatabase } from "../src/db/client.ts";
@@ -14,6 +14,7 @@ import {
   devices,
   files,
   messages,
+  reports,
   users,
 } from "../src/db/schema.ts";
 import { createLocalStorage } from "../src/files/localStorage.ts";
@@ -74,14 +75,25 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
       if (ids.length)
         await redis.del(
           ...ids.flatMap((id) =>
-            ["lookup", "contacts", "invites", "uploads", "upload-bytes", "profile", "seen"].map(
-              (key) => `${key}:${id}`,
-            ),
+            [
+              "lookup",
+              "contacts",
+              "invites",
+              "uploads",
+              "upload-bytes",
+              "profile",
+              "seen",
+              "reports",
+            ].map((key) => `${key}:${id}`),
           ),
         );
       // Foto profil menunjuk ke file, jadi dilepas dulu.
       await database.db.update(users).set({ avatarKey: null }).where(inArray(users.id, ids));
       await database.db.delete(files).where(inArray(files.ownerId, ids));
+      // Laporan tidak ikut terhapus bersama penggunanya.
+      await database.db
+        .delete(reports)
+        .where(or(inArray(reports.reporterId, ids), inArray(reports.reportedId, ids)));
       await database.db.delete(users).where(inArray(users.phone, phones));
       const keys = phones.flatMap((p) => [`otp:code:${p}`, `otp:resend:${p}`, `otp:phone:${p}`]);
       await redis.del(...keys, ...ips.map((ip) => `otp:ip:${ip}`));

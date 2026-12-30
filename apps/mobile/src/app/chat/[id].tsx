@@ -25,7 +25,7 @@ import {
   unpackFile,
   unpackText,
 } from "@chatara/client-core";
-import { useActivity, useProgress, useSubmit } from "@chatara/client-core/react";
+import { useActivity, useBlock, useProgress, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { setStringAsync } from "expo-clipboard";
 import { dismissNotificationAsync } from "expo-notifications";
@@ -34,6 +34,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { api } from "../../api.ts";
 import { useChat } from "../../chat/ChatProvider.tsx";
 import { Composer } from "../../chat/Composer.tsx";
 import { DocumentMessage } from "../../chat/DocumentMessage.tsx";
@@ -118,6 +119,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const { files } = chat;
   const isGroup = conversation.type === "group";
   const hasLeft = roleOf(conversation, user.id) === "left";
+  const isClosed = hasLeft || conversation.isBlocked;
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
   const memberCount = hasLeft
@@ -170,7 +172,8 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
               title={title}
               photo={photoOf(conversation, user.id)}
               detail={activity ?? (isGroup ? memberCount : phone)}
-              onPress={isGroup ? () => router.push(`/group/${id}`) : undefined}
+              hint={isGroup ? "Membuka info grup" : "Membuka info kontak"}
+              onPress={() => router.push(isGroup ? `/group/${id}` : `/contact/${id}`)}
             />
           ),
         }}
@@ -197,7 +200,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
               const quoted = targets.get(item.targetId ?? "");
               if (quoted) showTarget(quoted);
             }}
-            actions={hasLeft ? [] : actionsFor(item, user.id)}
+            actions={isClosed ? [] : actionsFor(item, user.id)}
             isOpen={item.id === openId}
             onToggle={() => setOpenId(item.id === openId ? undefined : item.id)}
             onAction={(action) => act(action, item)}
@@ -226,6 +229,8 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
       <View style={{ paddingBottom: insets.bottom }}>
         {hasLeft ? (
           <Hint style={styles.closed}>Kamu sudah bukan anggota grup ini.</Hint>
+        ) : partner && conversation.isBlocked ? (
+          <BlockedBar name={title} userId={partner.id} client={client} />
         ) : (
           <>
             <Composer
@@ -262,22 +267,38 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   );
 }
 
+/** Menggantikan kotak tulis selama lawan bicaranya diblokir. */
+function BlockedBar(props: { name: string; userId: string; client: ChatClient }) {
+  const { name, userId, client } = props;
+  const { busy, error, setBlocked } = useBlock(api, client);
+  return (
+    <View style={styles.blocked}>
+      <Hint isError={error !== undefined}>{error ?? `Kamu memblokir ${name}.`}</Hint>
+      <Button
+        kind="link"
+        title="Buka blokir"
+        onPress={() => setBlocked(userId, false)}
+        disabled={busy}
+      />
+    </View>
+  );
+}
+
 interface ChatTitleProps {
   title: string;
   photo: string | null;
   detail: string | null | undefined;
-  /** Hanya di grup, untuk membuka infonya. */
-  onPress: (() => void) | undefined;
+  hint: string;
+  onPress: () => void;
 }
 
-function ChatTitle({ title, photo, detail, onPress }: ChatTitleProps) {
+function ChatTitle({ title, photo, detail, hint, onPress }: ChatTitleProps) {
   return (
     <Pressable
       style={styles.title}
       onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole={onPress && "button"}
-      accessibilityHint={onPress && "Membuka info grup"}
+      accessibilityRole="button"
+      accessibilityHint={hint}
     >
       <Avatar name={title} photo={photo} />
       <View style={styles.fill}>
@@ -486,4 +507,11 @@ const styles = StyleSheet.create({
   time: { fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
   closed: { padding: 16, textAlign: "center" },
+  blocked: {
+    padding: 8,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

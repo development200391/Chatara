@@ -2,7 +2,7 @@ import type { Conversation } from "@chatara/shared";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database, Transaction } from "../db/client.ts";
-import { conversationMembers, conversations, users } from "../db/schema.ts";
+import { blocks, conversationMembers, conversations, users } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
 import { userColumns } from "../users.ts";
 
@@ -41,9 +41,10 @@ export type MemberRow = Awaited<ReturnType<typeof findMembers>>[number];
 
 /** Percakapan seperti yang boleh dilihat `viewer`. Setelah keluar, isinya berhenti di sana. */
 export function viewOf(
-  conversation: Omit<Conversation, "joinedSeq" | "members">,
+  conversation: Omit<Conversation, "joinedSeq" | "members" | "isBlocked">,
   members: MemberRow[],
   { joinedSeq, leftSeq, leftTitle }: MemberRow,
+  isBlocked = false,
 ): Conversation {
   const hasLeft = leftSeq !== null;
   const lastSeq = leftSeq ?? conversation.lastSeq;
@@ -63,6 +64,7 @@ export function viewOf(
         deliveredSeq: Math.min(deliveredSeq, lastSeq),
         readSeq: Math.min(readSeq, lastSeq),
       })),
+    isBlocked,
   };
 }
 
@@ -86,10 +88,18 @@ export async function findConversations(
 
   const ids = found.map((conversation) => conversation.id);
   const byConversation = Map.groupBy(await findMembers(db, ids), (row) => row.conversationId);
+  const blocked = await db
+    .select({ id: blocks.blockedId })
+    .from(blocks)
+    .where(eq(blocks.blockerId, userId));
+  const blockedIds = new Set(blocked.map(({ id }) => id));
   return found.flatMap((conversation) => {
     const members = byConversation.get(conversation.id) ?? [];
     const viewer = members.find((member) => member.user.id === userId);
-    return viewer ? [viewOf(conversation, members, viewer)] : [];
+    if (!viewer) return [];
+    const isBlocked =
+      conversation.type === "direct" && members.some(({ user }) => blockedIds.has(user.id));
+    return [viewOf(conversation, members, viewer, isBlocked)];
   });
 }
 

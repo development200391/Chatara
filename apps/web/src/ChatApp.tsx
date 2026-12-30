@@ -5,6 +5,7 @@ import { AccountPage } from "./AccountPage.tsx";
 import { api } from "./api.ts";
 import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
+import { ContactPage } from "./ContactPage.tsx";
 import { GroupPage } from "./GroupPage.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
 import { NewGroupPage } from "./NewGroupPage.tsx";
@@ -55,6 +56,11 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
           {route.page === "group" && (
             <div className="page">
               <GroupPage key={route.id} id={route.id} client={client} store={store} user={user} />
+            </div>
+          )}
+          {route.page === "contact" && (
+            <div className="page">
+              <ContactPage key={route.id} id={route.id} client={client} store={store} user={user} />
             </div>
           )}
           {route.page === "account" && (

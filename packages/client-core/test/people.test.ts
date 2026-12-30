@@ -57,3 +57,29 @@ test("peopleFrom: tanpa dobel, nama kontak didahulukan, grup tidak ikut", () => 
     ["budi", "Zaki"],
   ]);
 });
+
+test("peopleFrom: yang diblokir tidak ikut, juga kalau ada di kontak", () => {
+  const user = (id: string): Member => ({
+    id,
+    phone: OWN,
+    name: id,
+    about: null,
+    avatarKey: null,
+    role: "member",
+    deliveredSeq: 0,
+    readSeq: 0,
+  });
+  const chat = (id: string, isBlocked: boolean): Chat => ({
+    conversation: {
+      ...conversation(id),
+      hasOlder: false,
+      members: [user(USER), user(id)],
+      isBlocked,
+    },
+    last: undefined,
+    unread: 0,
+  });
+  const friends = ["budi", "sari"].map((id) => ({ user: user(id) as User, contactName: id }));
+  const chats = [chat("budi", true), chat("dodi", true), chat("eka", false)];
+  expect(peopleFrom(chats, friends, USER).map((each) => each.user.id)).toEqual(["eka", "sari"]);
+});

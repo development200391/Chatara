@@ -735,7 +735,8 @@ a.summary {
   gap: 0.5rem;
 }
 
-p.composer {
+.composer.is-closed {
+  align-items: center;
   justify-content: center;
   color: var(--text-soft);
 }

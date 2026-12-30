@@ -15,14 +15,18 @@ export function parseOtherPhone(value: string, ownPhone: string): string {
   return phone;
 }
 
-/** Orang yang bisa diajak ke grup: lawan chat 1-on-1 dan teman dari kontak, urut abjad. */
+/**
+ * Orang yang bisa diajak ke grup: lawan chat 1-on-1 dan teman dari kontak, urut abjad. Yang
+ * diblokir tidak ikut.
+ */
 export function peopleFrom(chats: Chat[], friends: Friend[], ownId: string): Friend[] {
-  const people = new Map<string, Friend>();
+  const people = new Map(friends.map((friend) => [friend.user.id, friend]));
   for (const { conversation } of chats) {
     const user = partnerOf(conversation, ownId);
-    if (user) people.set(user.id, { user, contactName: nameOf(user) });
+    if (!user) continue;
+    if (conversation.isBlocked) people.delete(user.id);
+    // Nama di buku kontak didahulukan.
+    else if (!people.has(user.id)) people.set(user.id, { user, contactName: nameOf(user) });
   }
-  // Nama di buku kontak didahulukan.
-  for (const friend of friends) people.set(friend.user.id, friend);
   return [...people.values()].sort((a, b) => compareNames(a.contactName, b.contactName));
 }

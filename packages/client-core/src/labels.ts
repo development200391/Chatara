@@ -1,3 +1,4 @@
+import type { ReportReason } from "@chatara/shared";
 import { type Attachment, unpackFile } from "./file.ts";
 import { describeEvent, nameOf, senderNameOf } from "./group.ts";
 import { isDeleted } from "./rules.ts";
@@ -60,6 +61,17 @@ export const actionLabels: Record<MessageAction, string> = {
   reply: "Balas",
   edit: "Edit",
   delete: "Hapus",
+};
+
+/** Penjelasan sebelum memblokir lawan bicara. */
+export const blockWarning =
+  "Kalian tidak bisa saling mengirim pesan di chat ini, dan tidak bisa melihat status online.";
+
+export const reportLabels: Record<ReportReason, string> = {
+  spam: "Spam",
+  scam: "Penipuan",
+  harassment: "Pelecehan atau ancaman",
+  other: "Lainnya",
 };
 
 /** Yang bisa dilakukan pada pesan ini. Yang belum terkirim punya tombolnya sendiri. */

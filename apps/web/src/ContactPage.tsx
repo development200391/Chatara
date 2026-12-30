@@ -1,0 +1,112 @@
+import {
+  blockWarning,
+  type ChatClient,
+  type LocalStore,
+  nameOf,
+  partnerOf,
+  reportLabels,
+} from "@chatara/client-core";
+import { useBlock, useReport } from "@chatara/client-core/react";
+import { formatPhone, reportReasonSchema, type User } from "@chatara/shared";
+import { useLiveQuery } from "dexie-react-hooks";
+import { Avatar } from "./Avatar.tsx";
+import { api } from "./api.ts";
+import { MissingChat } from "./MissingChat.tsx";
+import { paths } from "./route.ts";
+
+interface ContactPageProps {
+  /** ID chat 1-on-1 dengannya. */
+  id: string;
+  client: ChatClient;
+  store: LocalStore;
+  user: User;
+}
+
+/** Info lawan bicara, tempat memblokir dan melaporkannya. */
+export function ContactPage({ id, client, store, user }: ContactPageProps) {
+  const conversation = useLiveQuery(() => store.getConversation(id), [store, id]);
+  const { busy, error, setBlocked } = useBlock(api, client);
+  const partner = conversation && partnerOf(conversation, user.id);
+  if (!partner) return <MissingChat />;
+
+  const { isBlocked } = conversation;
+  const name = nameOf(partner);
+
+  function toggle(userId: string) {
+    if (!isBlocked && !confirm(`Blokir ${name}? ${blockWarning}`)) return;
+    setBlocked(userId, !isBlocked);
+  }
+
+  return (
+    <>
+      <a className="link back" href={paths.chat(id)}>
+        Kembali ke chat
+      </a>
+      <Avatar name={name} photo={partner.avatarKey} isLarge />
+      <h1>{name}</h1>
+      <div className="row">
+        <p className="bubble bubble-ask">
+          {formatPhone(partner.phone)}
+          {partner.about && <span className="help">{partner.about}</span>}
+        </p>
+      </div>
+      <button
+        type="button"
+        className="button button-quiet"
+        onClick={() => toggle(partner.id)}
+        disabled={busy}
+      >
+        {isBlocked ? "Buka blokir" : "Blokir"}
+      </button>
+      {error && (
+        <p className="hint is-error" role="alert">
+          {error}
+        </p>
+      )}
+      <Report userId={partner.id} name={name} />
+    </>
+  );
+}
+
+function Report({ userId, name }: { userId: string; name: string }) {
+  const { step, busy, error, open, close, send } = useReport(api, userId);
+
+  if (step === "sent") {
+    return (
+      <p className="hint" role="status">
+        Laporanmu sudah terkirim. Terima kasih.
+      </p>
+    );
+  }
+  if (step === "closed") {
+    return (
+      <button type="button" className="button button-quiet" onClick={open}>
+        Laporkan
+      </button>
+    );
+  }
+  return (
+    <>
+      <h2>Kenapa kamu melaporkan {name}?</h2>
+      {reportReasonSchema.options.map((reason) => (
+        <button
+          key={reason}
+          type="button"
+          className="button button-quiet"
+          onClick={() => send(reason)}
+          disabled={busy}
+        >
+          {reportLabels[reason]}
+        </button>
+      ))}
+      {error && (
+        <p className="hint is-error" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="button" className="link" onClick={close} disabled={busy}>
+        Batal
+      </button>
+    </>
+  );
+}

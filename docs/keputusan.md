@@ -2,6 +2,16 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 30 Desember 2026: Blokir dan laporkan
+
+- **Pesan dari yang diblokir ditolak server**, bukan disimpan diam-diam. Pengirimnya melihat "Gagal terkirim" tanpa diberi tahu alasannya. Menyimpannya diam-diam lebih halus, tetapi server jadi menumpuk pesan yang tidak akan pernah dibaca, dan nomor urutnya harus berbeda untuk setiap orang.
+- **Berlaku dua arah.** Yang memblokir juga harus membukanya dulu sebelum mengirim, jadi tidak bisa berbicara sepihak.
+- **Edit dan hapus ikut ditolak.** Pesan lama tidak bisa diganti menjadi pesan baru yang mengganggu, dan yang dilaporkan tidak bisa menghapus buktinya.
+- **Grup tidak ikut diblokir.** Pesan di grup yang diikuti bersama tetap terlihat, karena percakapannya jadi sulit dipahami kalau sebagian hilang. Yang dicegah adalah saling memasukkan ke grup. Kalau beberapa orang ditambahkan sekaligus, yang memblokir dilewati tanpa penjelasan.
+- **Nama dan foto profil tetap terlihat** oleh yang diblokir, karena keduanya memang bisa dilihat siapa saja yang tahu nomornya.
+- **Tidak ada halaman daftar yang diblokir.** Chatnya tetap ada di daftar chat, dan tombol "Buka blokir" menggantikan kotak tulisnya.
+- **Melapor cukup memilih alasan.** Laporannya hanya berisi siapa, melaporkan siapa, dan kenapa. Belum ada halaman untuk membacanya, jadi dilihat langsung di database. Setelah isi pesan dienkripsi, server tidak bisa lagi memeriksa pesannya sendiri, jadi laporan perlu membawa pesan yang dipilih pelapor.
+
 ## 30 Desember 2026: Balas, edit, dan hapus
 
 - **Edit dan hapus disimpan sebagai pesan baru**, lalu diterapkan setiap kali pesannya dibaca dari perangkat. Pesan aslinya tidak ditimpa, jadi hasilnya selalu sama walau kabarnya datang tidak berurutan atau baru sebagian. Cara ini juga tidak perlu diubah saat isi pesan nanti dienkripsi.

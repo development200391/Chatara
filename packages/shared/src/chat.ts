@@ -65,6 +65,8 @@ export const conversationSchema = z.object({
   joinedSeq: seqSchema,
   /** Termasuk diri sendiri. */
   members: z.array(memberSchema),
+  /** Pengguna ini memblokir lawan bicaranya. Yang diblokir tidak diberi tahu lewat sini. */
+  isBlocked: z.boolean(),
 });
 
 export const conversationListSchema = z.array(conversationSchema);
@@ -184,7 +186,7 @@ export interface ClientEvents {
 export interface ServerEvents {
   /** Dibalas apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
   "message:new": (message: Message, reply: (status: { visible: boolean }) => void) => void;
-  /** Grup berubah. `messages` adalah catatan perubahannya di dalam chat. */
+  /** Grup atau blokirnya berubah. `messages` adalah catatan perubahan grup di dalam chat. */
   "conversation:updated": (update: { conversation: Conversation; messages: Message[] }) => void;
   /** Hanya ke pengirim pesannya, dan ke perangkat lain milik pembacanya. */
   "receipt:new": (receipt: MemberReceipt) => void;

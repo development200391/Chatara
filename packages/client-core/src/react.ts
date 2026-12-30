@@ -1,6 +1,8 @@
+import type { ReportReason } from "@chatara/shared";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Activity, describePresence, describeTyping } from "./activity.ts";
 import { type Api, messageOf } from "./api.ts";
+import type { ChatClient } from "./client.ts";
 import type { Friend } from "./contacts.ts";
 import { nameOf } from "./group.ts";
 import { partnerOf } from "./labels.ts";
@@ -118,9 +120,10 @@ interface ActivityOptions {
 /** Contoh "online" atau "Rani sedang mengetik". `undefined` kalau tidak ada. */
 export function useActivity({ activity, conversation, ownId, isShown }: ActivityOptions) {
   const partnerId = conversation && partnerOf(conversation, ownId)?.id;
+  const isWatching = isShown && !conversation?.isBlocked;
   useEffect(() => {
-    if (activity && partnerId && isShown) return activity.watch(partnerId);
-  }, [activity, partnerId, isShown]);
+    if (activity && partnerId && isWatching) return activity.watch(partnerId);
+  }, [activity, partnerId, isWatching]);
 
   const subscribe = useCallback(
     (listener: () => void) => activity?.subscribe(listener) ?? (() => {}),
@@ -156,6 +159,35 @@ export function useActivitySetting(api: Pick<Api, "getPrivacy" | "updatePrivacy"
     });
 
   return { isShown, busy, error, toggle };
+}
+
+/** Memblokir lawan bicara, atau membukanya lagi. */
+export function useBlock(
+  api: Pick<Api, "setBlocked">,
+  client: Pick<ChatClient, "addConversation"> | undefined,
+) {
+  const { submit, ...status } = useSubmit();
+  const setBlocked = (userId: string, isBlocked: boolean) =>
+    submit(async () => client?.addConversation(await api.setBlocked(userId, isBlocked)));
+  return { ...status, setBlocked };
+}
+
+/** Melaporkan seseorang. Alasannya dipilih dulu, lalu langsung terkirim. */
+export function useReport(api: Pick<Api, "report">, userId: string) {
+  const [step, setStep] = useState<"closed" | "choosing" | "sent">("closed");
+  const { busy, error, submit } = useSubmit();
+  return {
+    step,
+    busy,
+    error,
+    open: () => setStep("choosing"),
+    close: () => setStep("closed"),
+    send: (reason: ReportReason) =>
+      submit(async () => {
+        await api.report({ userId, reason });
+        setStep("sent");
+      }),
+  };
 }
 
 /** Hitung mundur sampai `time` (dalam milidetik), untuk tombol yang belum boleh ditekan. */

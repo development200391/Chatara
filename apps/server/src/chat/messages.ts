@@ -12,6 +12,7 @@ import type { Database, Transaction } from "../db/client.ts";
 import { conversationMembers, conversations, messages } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
 import { attachFile, detachFile } from "../files/files.ts";
+import { hasBlock } from "./blocks.ts";
 import { conversationNotFound } from "./conversations.ts";
 
 const PAGE_SIZE = 50;
@@ -98,7 +99,7 @@ export function saveMessage(
     // Baris percakapan dikunci sampai selesai, jadi pesan lain menunggu giliran
     // dan nomor urutnya tidak pernah kembar atau terlewat.
     const [conversation] = await tx
-      .select({ lastSeq: conversations.lastSeq })
+      .select({ type: conversations.type, lastSeq: conversations.lastSeq })
       .from(conversations)
       .where(eq(conversations.id, input.conversationId))
       .for("update");
@@ -126,11 +127,19 @@ export function saveMessage(
       return { message: toMessage(existing), memberIds, isNew: false };
     }
 
+    // Juga untuk edit dan hapus, supaya pesan yang dilaporkan tidak bisa diubah pengirimnya.
+    const partnerId = memberIds.find((id) => id !== userId);
+    if (conversation.type === "direct" && partnerId && (await hasBlock(tx, userId, partnerId))) {
+      throw new ApiError(403, "forbidden", "Pesan tidak bisa dikirim ke orang ini.");
+    }
+
     const { kind, targetId } = input;
     const targetSeq = targetId ? await requireTarget(tx, userId, targetId, input) : undefined;
     const hiddenFrom =
       kind === "edit" && targetSeq !== undefined
-        ? members.filter((member) => member.joinedSeq >= targetSeq).map((member) => member.userId)
+        ? members
+            .filter((member) => member.userId !== userId && member.joinedSeq >= targetSeq)
+            .map((member) => member.userId)
         : [];
 
     const seq = conversation.lastSeq + 1;
@@ -178,8 +187,10 @@ export async function listMessages(
     .select({
       ...messageColumns,
       // Editan dari pesan yang tidak boleh dilihat dikirim tanpa isi, supaya nomornya tetap urut.
+      // Yang ditulis sendiri selalu boleh dilihat.
       payload: sql<string>`case
-        when ${messages.kind} = 'edit' and ${target.seq} <= ${member.joinedSeq} then ''
+        when ${messages.kind} = 'edit' and ${messages.senderId} <> ${userId}
+          and ${target.seq} <= ${member.joinedSeq} then ''
         else ${messages.payload}
       end`,
     })

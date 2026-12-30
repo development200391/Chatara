@@ -24,11 +24,12 @@ import {
   unpackFile,
   unpackText,
 } from "@chatara/client-core";
-import { useActivity, useProgress } from "@chatara/client-core/react";
+import { useActivity, useBlock, useProgress } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
+import { api } from "./api.ts";
 import { Composer } from "./Composer.tsx";
 import { DocumentMessage } from "./DocumentMessage.tsx";
 import { EditBox } from "./EditBox.tsx";
@@ -104,6 +105,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
 
   const isGroup = conversation.type === "group";
   const hasLeft = roleOf(conversation, user.id) === "left";
+  const isClosed = hasLeft || conversation.isBlocked;
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
   const memberCount = hasLeft
@@ -137,17 +139,10 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
           Kembali
         </a>
         <Avatar name={title} photo={photoOf(conversation, user.id)} />
-        {isGroup ? (
-          <a className="summary" href={paths.group(id)}>
-            <strong>{title}</strong>
-            <small>{detail}</small>
-          </a>
-        ) : (
-          <span className="summary">
-            <strong>{title}</strong>
-            {detail && <small>{detail}</small>}
-          </span>
-        )}
+        <a className="summary" href={isGroup ? paths.group(id) : paths.contact(id)}>
+          <strong>{title}</strong>
+          {detail && <small>{detail}</small>}
+        </a>
       </header>
 
       <div className="scroller" ref={scroller}>
@@ -181,7 +176,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
                       const quoted = targets.get(message.targetId ?? "");
                       if (quoted) showTarget(quoted);
                     }}
-                    actions={hasLeft ? [] : actionsFor(message, user.id)}
+                    actions={isClosed ? [] : actionsFor(message, user.id)}
                     isOpen={message.id === openId}
                     onToggle={() => setOpenId(message.id === openId ? undefined : message.id)}
                     onAction={(action) => act(action, message)}
@@ -200,7 +195,9 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
       </div>
 
       {hasLeft ? (
-        <p className="composer">Kamu sudah bukan anggota grup ini.</p>
+        <p className="composer is-closed">Kamu sudah bukan anggota grup ini.</p>
+      ) : partner && conversation.isBlocked ? (
+        <BlockedBar name={title} userId={partner.id} client={client} />
       ) : (
         <>
           <Composer
@@ -233,6 +230,31 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
         </>
       )}
     </section>
+  );
+}
+
+/** Menggantikan kotak tulis selama lawan bicaranya diblokir. */
+function BlockedBar(props: { name: string; userId: string; client: ChatClient }) {
+  const { name, userId, client } = props;
+  const { busy, error, setBlocked } = useBlock(api, client);
+  return (
+    <div className="composer is-closed">
+      {error ? (
+        <span className="is-error" role="alert">
+          {error}
+        </span>
+      ) : (
+        <span>Kamu memblokir {name}.</span>
+      )}
+      <button
+        type="button"
+        className="link"
+        onClick={() => setBlocked(userId, false)}
+        disabled={busy}
+      >
+        Buka blokir
+      </button>
+    </div>
   );
 }
 

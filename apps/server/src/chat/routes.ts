@@ -6,22 +6,24 @@ import {
   type MessagePage,
   matchContactsSchema,
   messagesQuerySchema,
+  newReportSchema,
   openConversationSchema,
   type User,
   updateGroupSchema,
   updateMemberSchema,
 } from "@chatara/shared";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import { type PrivateOptions, requireLogin } from "../auth/guard.ts";
-import { users } from "../db/schema.ts";
+import { reports, users } from "../db/schema.ts";
 import { ApiError, idParamsSchema, parseInput } from "../errors.ts";
 import { requirePhoto } from "../files/files.ts";
 import type { FileStorage } from "../files/storage.ts";
 import { enforceLimits } from "../rateLimit.ts";
 import type { Realtime } from "../realtime.ts";
-import { userColumns } from "../users.ts";
+import { findUserById, userColumns } from "../users.ts";
+import { setBlocked } from "./blocks.ts";
 import { conversationNotFound, findConversations, openDirect } from "./conversations.ts";
 import {
   addMembers,
@@ -132,6 +134,31 @@ export async function chatRoutes(
   app.delete("/conversations/:id/members/:userId", async (request): Promise<Conversation> => {
     const { id, userId } = parseInput(memberParamsSchema, request.params);
     return announce(await removeMember(db, request.session, id, userId), request.session.userId);
+  });
+
+  const changeBlock =
+    (isBlocked: boolean) =>
+    async (request: FastifyRequest): Promise<Conversation> => {
+      const { id } = parseInput(idParamsSchema, request.params);
+      const { userId } = request.session;
+      const conversation = await setBlocked(db, userId, id, isBlocked);
+      await realtime.announceBlock(userId, id, conversation);
+      return conversation;
+    };
+  app.put("/blocks/:id", changeBlock(true));
+  app.delete("/blocks/:id", changeBlock(false));
+
+  app.post("/reports", async (request, reply) => {
+    const { userId, reason } = parseInput(newReportSchema, request.body);
+    const { userId: reporterId } = request.session;
+    await enforceLimits(redis, "melapor", [
+      { key: `reports:${reporterId}`, max: 20, windowSeconds: DAY },
+    ]);
+    if (userId === reporterId || !(await findUserById(db, userId))) {
+      throw new ApiError(404, "not_found", "Pengguna tidak ditemukan.");
+    }
+    await db.insert(reports).values({ reporterId, reportedId: userId, reason });
+    return reply.code(204).send();
   });
 
   app.get("/conversations/:id/messages", async (request): Promise<MessagePage> => {

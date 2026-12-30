@@ -1,6 +1,6 @@
 // Definisi tabel database.
 // Setelah mengubah file ini, jalankan: pnpm db:generate, lalu pnpm db:migrate
-import type { Platform } from "@chatara/shared";
+import type { Platform, ReportReason } from "@chatara/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -115,6 +115,39 @@ export const messages = pgTable(
     unique("messages_conversation_id_seq_unique").on(table.conversationId, table.seq),
     index("messages_target_id_idx").on(table.targetId).where(sql`target_id is not null`),
   ],
+);
+
+export const blocks = pgTable(
+  "blocks",
+  {
+    blockerId: uuid("blocker_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockedId: uuid("blocked_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.blockerId, table.blockedId] }),
+    index("blocks_blocked_id_idx").on(table.blockedId),
+  ],
+);
+
+export const reports = pgTable(
+  "reports",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    reporterId: uuid("reporter_id")
+      .notNull()
+      .references(() => users.id),
+    reportedId: uuid("reported_id")
+      .notNull()
+      .references(() => users.id),
+    reason: text("reason").$type<ReportReason>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("reports_reported_id_idx").on(table.reportedId)],
 );
 
 /** Hanya catatannya. Isi filenya ada di penyimpanan file, dengan ID ini sebagai namanya. */

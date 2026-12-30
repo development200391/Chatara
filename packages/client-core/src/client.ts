@@ -31,7 +31,7 @@ const REPORT_DELAY_MS = 250;
 const RECEIPT_DELAY_MS = 100;
 
 /** Kegagalan yang tidak akan berhasil walau dikirim ulang. */
-const permanentErrors: ErrorCode[] = ["invalid_request", "not_found"];
+const permanentErrors: ErrorCode[] = ["invalid_request", "not_found", "forbidden"];
 /** Batas harian file baru pulih besok, jadi pengguna yang menentukan kapan diulang. */
 const permanentUploadErrors: ApiFailure["code"][] = [...permanentErrors, "rate_limited"];
 

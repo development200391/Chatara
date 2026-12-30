@@ -10,4 +10,5 @@ export * from "./id.ts";
 export * from "./link.ts";
 export * from "./phone.ts";
 export * from "./push.ts";
+export * from "./report.ts";
 export * from "./user.ts";

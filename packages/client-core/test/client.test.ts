@@ -74,6 +74,7 @@ async function fakeServer(pageSize = 50) {
       lastSeq: 0,
       joinedSeq: 0,
       members,
+      isBlocked: false,
     };
     chats.set(info.id, { info, messages: [] });
     for (let i = 0; i < lastMessages; i++) add(info.id);
@@ -360,7 +361,7 @@ describe("createChatClient", () => {
     expect(me.seqs(chat.id)).toEqual([1, 2]);
   });
 
-  test.each<ErrorCode>(["invalid_request", "not_found"])(
+  test.each<ErrorCode>(["invalid_request", "not_found", "forbidden"])(
     "%s: failed, berikutnya terkirim, resend mengirim ulang",
     async (error) => {
       const server = await fakeServer();
@@ -1448,9 +1449,14 @@ describe("balas, edit, dan hapus", () => {
     expect(server.state.received).toMatchObject([{ kind: "delete", payload: "" }]);
   });
 
-  test.each(["edit", "remove"] as const)("%s ditolak server: dibatalkan", async (action) => {
+  test.each([
+    ["edit", "invalid_request"],
+    ["remove", "invalid_request"],
+    ["edit", "forbidden"],
+    ["remove", "forbidden"],
+  ] as const)("%s ditolak server (%s): dibatalkan", async (action, error) => {
     const { server, chat, me, target } = await ready();
-    server.state.behave = () => ({ reject: "invalid_request" });
+    server.state.behave = () => ({ reject: error });
     if (action === "edit") await me.client.edit(target(), "diubah");
     else await me.client.remove(target());
     await me.connect();

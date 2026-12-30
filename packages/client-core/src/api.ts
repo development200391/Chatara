@@ -14,6 +14,7 @@ import {
   loginResultSchema,
   matchedUsersSchema,
   messagePageSchema,
+  type NewReport,
   type OtpSent,
   otpSentSchema,
   type Platform,
@@ -305,6 +306,14 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     /** Membuka chat 1-on-1, atau membuatnya kalau belum ada. */
     openChat: (userId: string) =>
       changeConversation("POST", "/conversations", { type: "direct", userId }),
+
+    /** Memblokir atau membukanya lagi. Hasilnya chat 1-on-1 dengan orang itu. */
+    setBlocked: (userId: string, isBlocked: boolean) =>
+      changeConversation(isBlocked ? "PUT" : "DELETE", `/blocks/${userId}`),
+
+    async report(report: NewReport) {
+      await sendAsUser("POST", "/reports", report);
+    },
 
     /** Permintaan yang diulang dengan `id` yang sama tidak membuat grup kedua. */
     createGroup: (group: { id: string; title: string; memberIds: string[] }) =>

@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 3 sedang dikerjakan.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, centang dibaca, status online, serta balas, edit, dan hapus pesan. Berikutnya blokir dan laporkan pengguna, lihat [Tahap 3](#tahap-3-grup-media-dan-status-pesan). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
+> **Status: Tahap 3 selesai.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web dan Android, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Berikutnya aplikasi desktop, lihat [Tahap 4](#tahap-4-aplikasi-desktop). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone.
 
 ## Daftar isi
 
@@ -247,7 +247,9 @@ Chatara/
 
 **files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). `message_id` kosong untuk foto profil dan foto grup. Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
 
-**blocks** dan **reports**: pengguna yang diblokir dan laporan pelanggaran
+**blocks**: siapa memblokir siapa (`blocker_id`, `blocked_id`)
+
+**reports**: laporan pelanggaran (`reporter_id`, `reported_id`, `reason`). `reason` berisi `spam`, `scam`, `harassment`, atau `other`
 
 **calls**: riwayat panggilan (`conversation_id`, `caller_id`, `kind`, `status`, `started_at`, `ended_at`)
 
@@ -280,6 +282,8 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
 | POST | `/v1/conversations/:id/members` | Tambah anggota grup |
 | PATCH, DELETE | `/v1/conversations/:id/members/:userId` | Atur admin, dan keluarkan anggota. Dengan ID sendiri berarti keluar dari grup |
+| PUT, DELETE | `/v1/blocks/:userId` | Blokir seseorang, dan buka lagi. Dijawab dengan chat 1-on-1-nya |
+| POST | `/v1/reports` | Laporkan seseorang, maksimal 20 kali sehari |
 | POST | `/v1/uploads` | Minta alamat untuk mengunggah file, berlaku 1 jam. `null` kalau filenya sudah sampai |
 | GET | `/v1/files/:id` | Minta alamat untuk mengunduh file, berlaku 5 menit |
 
@@ -295,7 +299,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `presence:active` | Aplikasi ke server | Chatara mulai atau berhenti terlihat di layar |
 | `presence:watch` | Aplikasi ke server | Mulai melihat status satu orang, atau berhenti |
 | `presence` | Server ke aplikasi | Online atau terakhir dilihat, untuk orang yang sedang dilihat |
-| `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system` |
+| `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system`. Juga dikirim ke perangkat sendiri setelah memblokir seseorang atau membukanya lagi |
 | `user:updated` | Server ke aplikasi | Profil sendiri atau teman chat berubah. Berisi profil terbarunya |
 | `call:offer`, `call:answer`, `call:ice`, `call:end` | Dua arah | Sinyal untuk memulai dan mengakhiri panggilan |
 
@@ -311,6 +315,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
 - **Foto profil:** bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
 - **Hapus pesan:** isi, semua versi editnya, dan filenya hilang dari server saat itu juga, dan dari perangkat lain begitu tersambung. Yang bisa mengedit dan menghapus hanya pengirimnya.
+- **Blokir:** server menolak semua pesan di chat 1-on-1 itu dari kedua sisi, termasuk edit dan hapus. Keduanya juga tidak bisa saling melihat status online atau memasukkan ke grup.
 - **Status online:** hanya terlihat oleh orang yang pernah dibalas di chat 1-on-1, dan bisa disembunyikan. Yang menyembunyikannya juga tidak melihat status orang lain.
 - **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
@@ -530,7 +535,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Centang satu, dua, dan terbaca, termasuk untuk grup
 - [x] Sedang mengetik, online, dan terakhir dilihat, dengan opsi menyembunyikan
 - [x] Balas, edit, dan hapus pesan
-- [ ] Blokir dan laporkan pengguna
+- [x] Blokir dan laporkan pengguna
 
 **Selesai kalau:** grup 50 anggota berjalan lancar, foto terkirim di jaringan lambat, dan pengguna yang diblokir benar-benar tidak bisa mengirim pesan.
 

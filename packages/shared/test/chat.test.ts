@@ -11,6 +11,7 @@ import {
   updateGroupSchema,
   updateMemberSchema,
 } from "../src/chat.ts";
+import { newReportSchema } from "../src/report.ts";
 
 const id = "01890a5d-ac96-774b-bcce-b302099a8057";
 const group = { type: "group", id, title: "Arisan", memberIds: [id] };
@@ -121,5 +122,15 @@ describe("newMessageSchema: balas, edit, dan hapus", () => {
   test("isChangeKind", () => {
     expect(["edit", "delete"].map(isChangeKind)).toEqual([true, true]);
     for (const kind of ["text", "image", "system", ""]) expect(isChangeKind(kind)).toBe(false);
+  });
+});
+
+describe("newReportSchema", () => {
+  test.each(["spam", "scam", "harassment", "other"])("alasan %s diterima", (reason) => {
+    expect(newReportSchema.parse({ userId: id, reason })).toEqual({ userId: id, reason });
+  });
+
+  test.each([{ reason: "lain" }, { reason: undefined }, { userId: "abc" }])("ditolak %o", (bad) => {
+    expect(newReportSchema.safeParse({ userId: id, reason: "spam", ...bad }).success).toBe(false);
   });
 });
