@@ -1,4 +1,4 @@
-import type { ReportReason } from "@chatara/shared";
+import type { Info, ReportReason } from "@chatara/shared";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Activity, describePresence, describeTyping } from "./activity.ts";
 import { type Api, messageOf } from "./api.ts";
@@ -198,6 +198,28 @@ export function useActivitySetting(api: Pick<Api, "getPrivacy" | "updatePrivacy"
     });
 
   return { isShown, busy, error, toggle };
+}
+
+const INFO_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/** Kabar terbaru dari pengelola server. Dicek saat dibuka, lalu paling sering setiap 6 jam. */
+export function useInfo(api: Pick<Api, "getInfo">, isActive: boolean): Info | undefined {
+  const checkedAt = useRef(0);
+  const [info, setInfo] = useState<Info>();
+
+  useEffect(() => {
+    if (!isActive || Date.now() - checkedAt.current < INFO_EVERY_MS) return;
+    api.getInfo().then(
+      (found) => {
+        checkedAt.current = Date.now();
+        setInfo(found);
+      },
+      // Dicoba lagi saat aplikasinya dibuka berikutnya.
+      () => {},
+    );
+  }, [api, isActive]);
+
+  return info;
 }
 
 /** Memblokir lawan bicara, atau membukanya lagi. */

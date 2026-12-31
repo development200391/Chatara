@@ -30,3 +30,6 @@ Thumbs.db
 # Firebase. Berkas adminsdk adalah kunci rahasia server.
 google-services.json
 *-firebase-adminsdk-*.json
+
+# Berkas rahasia di server produksi
+infra/production/secrets/

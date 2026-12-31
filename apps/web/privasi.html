@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1f0a1a" media="(prefers-color-scheme: dark)" />
+    <title>Kebijakan privasi - Chatara</title>
+    <script type="module" src="/src/article.ts"></script>
+  </head>
+  <body>
+    <main class="page article">
+      <a href="/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/logo/chatara-logo-dark.svg" />
+          <img class="logo" src="../../assets/logo/chatara-logo-light.svg" alt="Chatara" width="1519" height="348" />
+        </picture>
+      </a>
+      <h1>Kebijakan privasi</h1>
+      <p>Berlaku sejak %VITE_LEGAL_DATE%.</p>
+      <p>
+        Halaman ini menjelaskan data apa yang disimpan Chatara, untuk apa, berapa lama, dan apa
+        hakmu. Isinya mengikuti Undang-Undang Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi.
+      </p>
+
+      <h2>Siapa yang mengelola</h2>
+      <p>
+        Chatara dikelola oleh %VITE_OPERATOR%, yang bertanggung jawab atas data di bawah ini.
+        Hubungi lewat <a href="mailto:%VITE_CONTACT%">%VITE_CONTACT%</a>.
+      </p>
+
+      <h2>Data yang kami simpan</h2>
+      <dl>
+        <dt>Nomor HP</dt>
+        <dd>Untuk masuk, dan supaya orang yang tahu nomormu bisa menemukanmu.</dd>
+        <dt>Nama, info singkat, dan foto profil</dt>
+        <dd>Untuk ditampilkan ke orang lain. Info singkat dan foto boleh dikosongkan.</dd>
+        <dt>Perangkat yang masuk</dt>
+        <dd>
+          Jenis dan nama perangkat, kapan terakhir dipakai, dan alamat notifikasinya. Dipakai supaya
+          pesan sampai ke semua perangkatmu, dan supaya kamu bisa mengeluarkan yang tidak dikenal.
+        </dd>
+        <dt>Pesan, foto, file, dan pesan suara</dt>
+        <dd>
+          Disimpan dalam keadaan terkunci, supaya bisa dibuka lagi di perangkatmu. Yang bisa kami
+          lihat hanya siapa mengirim ke siapa, kapan, jenisnya, ukurannya, dan kapan dibaca.
+        </dd>
+        <dt>Grup</dt>
+        <dd>Judul, foto, daftar anggota, dan catatan siapa yang masuk atau keluar.</dd>
+        <dt>Panggilan</dt>
+        <dd>Siapa menelepon siapa, kapan, dan berapa lama. Suara dan gambarnya tidak direkam.</dd>
+        <dt>Kunci enkripsi</dt>
+        <dd>
+          Bagian yang memang untuk umum, dan cadangan yang terkunci. Kami tidak punya kunci untuk
+          membukanya.
+        </dd>
+        <dt>Blokir dan laporan</dt>
+        <dd>Siapa yang kamu blokir, serta siapa yang dilaporkan dan alasannya.</dd>
+        <dt>Alamat IP</dt>
+        <dd>
+          Dihitung paling lama satu jam untuk mencegah penyalahgunaan saat masuk, lalu hilang. Tidak
+          dicatat di log server.
+        </dd>
+      </dl>
+
+      <h2>Yang tidak kami simpan</h2>
+      <ul>
+        <li>
+          <strong>Isi pesanmu dalam bentuk yang bisa dibaca.</strong> Pesan dikunci di perangkat
+          pengirim dan dibuka di perangkat penerima. Cara mengunci ini belum ditinjau ahli
+          kriptografi dari luar, jadi jangan mengandalkannya untuk hal yang sangat berisiko.
+        </li>
+        <li>
+          <strong>Buku kontakmu.</strong> Kalau kamu mengizinkan, hanya nomornya yang dicocokkan
+          dengan pengguna Chatara, lalu dibuang. Nama di kontakmu tidak pernah dikirim.
+        </li>
+        <li>
+          <strong>Lokasi.</strong> Lokasi di dalam foto dan video dibuang sebelum dikirim, kecuali
+          kalau kamu mengirimnya sebagai file.
+        </li>
+        <li><strong>Data untuk iklan.</strong> Tidak ada iklan, dan datamu tidak dijual.</li>
+      </ul>
+
+      <h2>Dasar pemrosesan</h2>
+      <p>
+        Datamu diproses atas persetujuanmu, yang kamu berikan saat mendaftar. Kamu bisa menariknya
+        kapan saja dengan menghapus akun. Izin untuk kontak, kamera, mikrofon, dan notifikasi
+        diminta terpisah, dan Chatara tetap bisa dipakai tanpa izin itu.
+      </p>
+
+      <h2>Siapa lagi yang menerima datamu</h2>
+      <ul>
+        <li>
+          <strong>Orang yang chat denganmu.</strong> Mereka melihat nama, nomor, info, dan fotomu.
+          Status online bisa kamu sembunyikan. Selama menelepon, lawan bicaramu bisa mengetahui
+          alamat IP-mu.
+        </li>
+        <li>
+          <strong>%VITE_SMS_SERVICE%</strong>, yang mengirim kode masuk ke nomormu.
+        </li>
+        <li>
+          <strong>Google</strong> di Android, atau <strong>pembuat browsermu</strong> di web, untuk
+          menyampaikan notifikasi. Isinya nama pengirim atau judul grup, tanpa isi pesan. Di web,
+          notifikasinya terkunci.
+        </li>
+        <li>
+          <strong>Penyedia server dan penyimpanan</strong>, tempat semua data di atas disimpan, di
+          %VITE_SERVER_COUNTRY%.
+        </li>
+        <li>
+          <strong>GitHub</strong>, kalau kamu mengunduh aplikasinya dari
+          <a href="/unduh">halaman unduhan</a>, atau memakai aplikasi desktop yang mencari versi baru.
+        </li>
+      </ul>
+      <p>
+        Kalau negara tempat datanya disimpan bukan Indonesia, dengan mendaftar kamu juga menyetujui
+        datamu dikirim ke sana. Selain daftar di atas, datamu hanya diberikan kalau diwajibkan hukum.
+      </p>
+
+      <h2>Berapa lama disimpan</h2>
+      <ul>
+        <li>Data akun, pesan, dan file: selama akunmu ada, atau sampai kamu menghapusnya.</li>
+        <li>Kode masuk: 5 menit.</li>
+        <li>Waktu terakhir online: 30 hari.</li>
+        <li>File yang tidak jadi dikirim dan foto lama: paling lama 8 hari.</li>
+        <li>Log server: paling lama 30 hari, tanpa isi pesan.</li>
+        <li>
+          Cadangan database: 14 hari. Yang sudah kamu hapus masih ada di cadangan lama sampai
+          cadangan itu ikut terhapus.
+        </li>
+      </ul>
+
+      <h2>Kalau akunmu dihapus</h2>
+      <p>
+        Nomor, nama, info, foto, cadangan kunci, dan daftar blokirmu hilang dari server saat itu
+        juga. Pesan yang sudah terkirim tetap dimiliki penerimanya, dengan nama "Akun dihapus".
+        Laporan tentangmu tetap disimpan tanpa nama dan nomor.
+      </p>
+
+      <h2>Hakmu</h2>
+      <ul>
+        <li><strong>Melihat dan mendapat salinan</strong> datamu.</li>
+        <li><strong>Memperbaiki</strong> data yang salah, langsung lewat Ubah profil.</li>
+        <li>
+          <strong>Menghapus</strong> akun dan datanya, lewat Akun lalu Hapus akun. Menghapus akun
+          juga berarti menarik persetujuanmu.
+        </li>
+        <li><strong>Meminta pemrosesan ditunda atau dibatasi.</strong></li>
+        <li><strong>Mengajukan keberatan, menggugat, dan menerima ganti rugi</strong> sesuai hukum.</li>
+      </ul>
+      <p>
+        Untuk yang tidak ada tombolnya, kirim permintaan ke
+        <a href="mailto:%VITE_CONTACT%">%VITE_CONTACT%</a>. Kami menjawab paling lambat 3 x 24 jam,
+        setelah memastikan nomor itu memang milikmu. Tidak ada keputusan tentangmu yang dibuat
+        otomatis tanpa manusia, selain batas jumlah permintaan untuk mencegah penyalahgunaan.
+      </p>
+
+      <h2>Anak-anak</h2>
+      <p>
+        Kalau umurmu di bawah 18 tahun, pakai Chatara hanya dengan izin orang tua atau walimu. Orang
+        tua atau wali bisa meminta akun anaknya dihapus lewat alamat di atas.
+      </p>
+
+      <h2>Kalau datanya bocor</h2>
+      <p>
+        Kami memberitahumu dan lembaga yang berwenang secara tertulis paling lambat 3 x 24 jam:
+        data apa yang bocor, kapan dan bagaimana, serta apa yang sudah dilakukan.
+      </p>
+
+      <h2>Kalau kebijakan ini berubah</h2>
+      <p>
+        Perubahan yang memengaruhi datamu diberitahukan di dalam aplikasi sebelum berlaku. Tanggal
+        di atas menunjukkan versi terakhir.
+      </p>
+
+      <p><a href="/syarat">Syarat layanan</a></p>
+    </main>
+  </body>
+</html>

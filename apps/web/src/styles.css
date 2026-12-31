@@ -60,6 +60,11 @@ h1 {
   letter-spacing: -0.02em;
 }
 
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
 dl,
 dd,
 .bubble {
@@ -235,9 +240,20 @@ dd,
   padding-left: 1.25rem;
 }
 
+.button + .steps {
+  margin-top: 1rem;
+}
+
 .steps li {
   margin-bottom: 0.375rem;
   padding-left: 0.25rem;
+}
+
+.step-picture {
+  display: block;
+  width: 100%;
+  max-width: 20rem;
+  margin: 0.5rem 0 0.75rem;
 }
 
 /* Kode pemulihan dan kode keamanan. */
@@ -1504,4 +1520,38 @@ h2 {
 
 .controls .round.is-danger {
   margin-left: 0.5rem;
+}
+
+.legal {
+  margin: 1.5rem 0 0;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+}
+
+/* Halaman untuk dibaca: kebijakan privasi dan syarat layanan. */
+.article {
+  max-width: 40rem;
+}
+
+/* Sejajar dengan tulisan di bawahnya. */
+.page > nav {
+  margin-left: -0.25rem;
+}
+
+.article h2 {
+  margin: 2rem 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+.article ul {
+  padding-left: 1.25rem;
+}
+
+.article li,
+.article dd {
+  margin-bottom: 0.625rem;
+}
+
+.article dt {
+  font-weight: 600;
 }

@@ -8,6 +8,7 @@
     "start": "node src/index.ts",
     "typecheck": "tsc",
     "test": "vitest run",
+    "load": "node --env-file-if-exists=../../.env load/run.ts",
     "push:keys": "web-push generate-vapid-keys",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts"

@@ -1,3 +1,4 @@
+import { ANNOUNCEMENT_MAX } from "@chatara/shared";
 import { z } from "zod";
 
 // Baris yang dibiarkan kosong di .env sama dengan tidak diisi.
@@ -41,6 +42,16 @@ const envSchema = z
         .optional(),
     ),
     TURN_SECRET: optional.pipe(z.string().min(32).optional()),
+    // Kosong berarti kesalahan di server hanya dicatat di log.
+    ALERT_URL: optional.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    ANNOUNCEMENT: optional.pipe(z.string().max(ANNOUNCEMENT_MAX).optional()),
+    // Kosong berarti tidak ada pemberitahuan versi baru, dan halaman unduhannya kosong.
+    RELEASES_REPO: optional.pipe(
+      z
+        .string()
+        .regex(/^[\w.-]+\/[\w.-]+$/)
+        .optional(),
+    ),
   })
   .superRefine((env, context) => {
     const isEmpty = (name: keyof typeof env) => !env[name];

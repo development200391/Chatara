@@ -1,0 +1,26 @@
+# Yang tidak boleh ikut ke image, terutama rahasia dan hasil build di komputer ini
+**/node_modules
+**/dist
+**/release
+**/.turbo
+**/*.tsbuildinfo
+**/coverage
+**/target
+**/.data
+.git
+.github
+.idea
+.vscode
+.codegraph
+
+**/.env
+**/.env.*
+**/*.keystore
+**/*.jks
+**/google-services.json
+**/*-firebase-adminsdk-*.json
+infra/production/secrets
+
+apps/mobile
+apps/desktop
+docs

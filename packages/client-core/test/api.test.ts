@@ -247,6 +247,38 @@ describe("hapus akun", () => {
   });
 });
 
+describe("getInfo", () => {
+  const info = {
+    release: { version: "1.2.3", downloads: { android: "https://contoh.id/chatara.apk" } },
+    announcement: "Server dirawat besok.",
+  };
+
+  test.each([
+    ["web", undefined],
+    ["mobile", memoryTokens()],
+  ])("%s yang belum masuk: tanpa token dan tanpa memperpanjang login", async (_name, tokens) => {
+    const { api, server } = setup(tokens);
+    server.state.override = () => json(info);
+    await expect(api.getInfo()).resolves.toEqual(info);
+    expect(server.paths()).toEqual(["/info"]);
+    expect(server.last("/info")).toMatchObject({ method: "GET", token: null });
+  });
+
+  test.each<[string, object]>([
+    ["versi tidak wajar", { ...info, release: { ...info.release, version: "baru" } }],
+    [
+      "unduhan bukan https",
+      { ...info, release: { version: "1.0.0", downloads: { linux: "http://contoh.id/a" } } },
+    ],
+    ["pengumuman kepanjangan", { ...info, announcement: "a".repeat(301) }],
+    ["kosong", {}],
+  ])("jawaban %s ditolak", async (_name, answer) => {
+    const { api, server } = setup();
+    server.state.override = () => json(answer);
+    await expect(api.getInfo()).rejects.toThrow();
+  });
+});
+
 describe("kegagalan", () => {
   test("server yang tidak menjawab dianggap offline setelah 15 detik", async () => {
     vi.useFakeTimers();

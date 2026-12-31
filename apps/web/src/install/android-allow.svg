@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 148" font-family="system-ui, sans-serif">
+  <title>Tombol Izinkan dari sumber ini</title>
+  <rect width="320" height="148" rx="20" fill="#f1e9ee"/>
+  <!-- Aplikasi yang dipakai mengunduh, contohnya browser -->
+  <circle cx="160" cy="34" r="16" fill="#ffffff"/>
+  <circle cx="160" cy="34" r="7" fill="none" stroke="#8c7686" stroke-width="2.5"/>
+  <rect x="124" y="58" width="72" height="8" rx="4" fill="#d5c7d0"/>
+  <rect x="16" y="80" width="288" height="52" rx="16" fill="#ffffff" stroke="#ffb52e" stroke-width="4"/>
+  <text x="32" y="111" font-size="15" font-weight="600" fill="#1f0a1a">Izinkan dari sumber ini</text>
+  <rect x="244" y="94" width="44" height="24" rx="12" fill="#5a1846"/>
+  <circle cx="276" cy="106" r="9" fill="#ffffff"/>
+</svg>

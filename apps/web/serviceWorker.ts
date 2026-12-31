@@ -4,9 +4,11 @@ import type { Plugin } from "vite";
 const SOURCE = "src/sw.ts";
 const FILE = "sw.js";
 
-/** Huruf selain Latin dasar diambil dari jaringan kalau dibutuhkan. */
+/** Huruf selain Latin dasar dan halaman di luar chat diambil dari jaringan kalau dibutuhkan. */
 const isNeeded = (file: string) =>
-  file !== FILE && !file.endsWith(".map") && !/plus-jakarta-sans-(?!latin-wght-normal)/.test(file);
+  file !== FILE &&
+  !/\.map$|plus-jakarta-sans-(?!latin-wght-normal)/.test(file) &&
+  (file === "index.html" || !file.endsWith(".html"));
 
 const fill = (code: string, files: string[], version: string) =>
   code

@@ -9,7 +9,8 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
-      "env": ["CHATARA_SERVER_URL"]
+      "env": ["CHATARA_SERVER_URL", "VITE_*"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env"]
     },
     "typecheck": {},
     "test": {

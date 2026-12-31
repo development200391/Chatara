@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { BrowserWindow, Menu, type MenuItemConstructorOptions, nativeTheme } from "electron";
+import { BrowserWindow, Menu, type MenuItemConstructorOptions, nativeTheme, shell } from "electron";
+import { serverUrl } from "./config.ts";
 import { isOwnPage, ORIGIN } from "./routes.ts";
 
 const editItems: MenuItemConstructorOptions[] = [
@@ -54,7 +55,11 @@ export function createWindow() {
   });
 
   const { webContents } = window;
-  webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  webContents.setWindowOpenHandler(({ url }) => {
+    // Hanya halaman di server Chatara sendiri, contohnya kebijakan privasi.
+    if (url.startsWith(`${serverUrl}/`)) shell.openExternal(url);
+    return { action: "deny" };
+  });
   webContents.on("will-navigate", (event) => {
     if (!isOwnPage(event.url)) event.preventDefault();
   });

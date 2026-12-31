@@ -54,7 +54,6 @@ export interface AuthOptions {
   sendOtp: SendOtp;
 }
 
-// Di belakang proxy, request.ip adalah alamat proxy sampai `trustProxy` diatur di Fastify.
 const otpLimits = (ip: string, phone: string): RateLimit[] => [
   { key: `otp:ip:${ip}`, max: 30, windowSeconds: HOUR },
   { key: `otp:resend:${phone}`, max: 1, windowSeconds: RESEND_SECONDS },

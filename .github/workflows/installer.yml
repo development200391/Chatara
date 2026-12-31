@@ -1,6 +1,6 @@
 # Membuat installer desktop untuk Windows, macOS, dan Linux, lalu mencobanya di mesin yang masih
-# bersih. Tag versi, contohnya v0.1.0, sekaligus menyiapkan draf rilisnya.
-name: Installer desktop
+# bersih. Tag versi, contohnya v0.1.0, juga membuat APK Android dan menyiapkan draf rilisnya.
+name: Installer
 
 on:
   workflow_dispatch:
@@ -86,10 +86,77 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  # Isi berkas rahasianya hanya ada di Settings > Secrets di GitHub, bukan di repo.
+  android:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_API_URL: ${{ vars.CHATARA_SERVER_URL }}
+      CHATARA_KEYSTORE: ${{ github.workspace }}/../chatara.keystore
+      CHATARA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Pasang paket
+        run: pnpm install --frozen-lockfile
+
+      - name: Tag dan alamat server harus benar
+        run: |
+          version=$(node -p "require('./apps/mobile/app.json').expo.version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          case "$EXPO_PUBLIC_API_URL" in https://*) ;; *) echo "CHATARA_SERVER_URL harus https"; exit 1 ;; esac
+          echo "APK=Chatara-$version-android.apk" >> "$GITHUB_ENV"
+
+      - name: Siapkan keystore dan berkas Firebase
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          FIREBASE: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          test -n "$KEYSTORE" && test -n "$FIREBASE"
+          base64 -d <<< "$KEYSTORE" > "$CHATARA_KEYSTORE"
+          printf '%s' "$FIREBASE" > apps/mobile/google-services.json
+
+      - name: Buat APK untuk HP
+        working-directory: apps/mobile
+        run: |
+          pnpm exec expo prebuild --platform android --no-install
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --console=plain
+          mv app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/$APK"
+
+      # APK dengan kunci percobaan tidak boleh ikut dirilis, karena tidak akan bisa diperbarui.
+      - name: Periksa tanda tangannya
+        run: |
+          signer=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK")
+          echo "$signer"
+          ! grep -q "Android Debug" <<< "$signer"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-Android
+          path: ${{ env.APK }}
+          retention-days: 7
+          compression-level: 0
+
   # Belum terlihat siapa pun sampai drafnya diterbitkan di halaman Releases.
   release:
     if: github.ref_type == 'tag'
-    needs: installer
+    needs: [installer, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

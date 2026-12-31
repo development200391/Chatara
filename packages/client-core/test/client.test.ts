@@ -28,6 +28,7 @@ import { unannouncedIn } from "../src/rules.ts";
 import type { LocalMessage } from "../src/store.ts";
 import { packText, unpackText } from "../src/text.ts";
 import type { FileTransport } from "../src/transfers.ts";
+import * as devices from "./devices.ts";
 import { fakeCipher, unwrap, wrap } from "./fakeCipher.ts";
 import { memoryStore } from "./memoryStore.ts";
 import { uid } from "./uid.ts";
@@ -210,6 +211,11 @@ async function fakeServer(pageSize = 50) {
     add,
     note,
     messages: (id: string) => chatOf(id).messages,
+    /** Meniru server yang dipulihkan dari cadangan: pesan setelah `seq` hilang. */
+    rewind: (id: string, seq: number) => {
+      chatOf(id).info.lastSeq = seq;
+      chatOf(id).messages.splice(seq);
+    },
     /** Seperti server asli: satu per satu, supaya tiap klien bisa menjawab. */
     /** Kabar bahwa ada kiriman kunci di kotak masuk. */
     envelopes: () => {
@@ -2641,4 +2647,114 @@ describe("akun yang dihapus", () => {
     await until(async () => expect(await phones()).toEqual([null, null]));
     expect(me.profiles).toEqual([]);
   });
+});
+
+describe("setelah server dipulihkan dari cadangan", () => {
+  const texts = (from: number, to: number) => range(from, to).map((seq) => `teks ${seq}`);
+
+  /** Server pesan dan server kunci, dengan kripto sungguhan. */
+  async function restorable() {
+    const server = await fakeServer();
+    const chat = server.open();
+    const keys = devices.fakeServer();
+    const me = devices.makeDevice(keys, ME);
+    const other = devices.makeDevice(keys, OTHER);
+    await me.keyring.sync();
+    await other.keyring.sync();
+    keys.state.conversations.set(chat.id, new Set([ME, OTHER]));
+
+    const say = async (from: number, to: number) => {
+      for (const seq of range(from, to)) {
+        const sealed = await devices.send(keys, other, chat.id, `teks ${seq}`);
+        server.add(chat.id, { id: sealed.id, enc: 1, payload: sealed.payload });
+      }
+    };
+    /** Seperti `repairAfterRestore`: 100 perintah hapus tanpa isi, menunjuk pesan terakhir. */
+    const repair = () => {
+      const targetId = server.messages(chat.id).at(-1)?.id as string;
+      for (let i = 0; i < 100; i++) {
+        server.add(chat.id, { kind: "delete", enc: 1, payload: "", targetId });
+      }
+      return targetId;
+    };
+    /** Aplikasi di satu perangkat. Membuka lagi dengan `store` yang sama meneruskan isinya. */
+    const launch = async (store = memoryStore(ME)) => {
+      const client = createChatClient({
+        url: server.url,
+        userId: ME,
+        api: { ...server.api, accessToken: async () => "token" },
+        store,
+        files: fakeFiles().transport,
+        keyring: me.keyring,
+        cipher: me.cipher,
+        isVisible: () => true,
+      });
+      cleanups.push(() => client.stop());
+      client.start();
+      const shows = async (expected: string[], syncedSeq: number) =>
+        until(async () => {
+          expect((await store.getConversation(chat.id))?.syncedSeq).toBe(syncedSeq);
+          const listed = await store.listMessages(chat.id, 1000);
+          expect(listed.map((each) => unpackText(each.payload))).toEqual(expected);
+          expect(await store.listLocked()).toEqual([]);
+          // Semuanya dari orang lain dan belum dibaca. Pengisinya tidak dihitung.
+          const [shown] = await store.listChats();
+          expect(shown?.unread).toBe(expected.length);
+          expect(unpackText(shown?.last?.payload ?? "")).toBe(expected.at(-1));
+        });
+      return { client, store, shows };
+    };
+    return { server, chat, say, repair, launch };
+  }
+
+  test("sudah punya sampai 103: pesan 201 masuk, pengisinya diabaikan", async () => {
+    const { server, chat, say, repair, launch } = await restorable();
+    await say(1, 50);
+    const before = await launch();
+    await before.shows(texts(1, 50), 50);
+    await say(51, 103);
+    for (const message of server.messages(chat.id).slice(50)) server.emit(message);
+    await before.shows(texts(1, 103), 103);
+    before.client.stop();
+
+    server.rewind(chat.id, 100);
+    const target = repair();
+    await say(201, 201);
+    const after = await launch(before.store);
+    await after.shows([...texts(1, 103), "teks 201"], 201);
+    const [kept] = await after.store.findMessages([target]);
+    expect(unpackText(kept?.payload ?? "")).toBe("teks 100");
+  }, 30_000);
+
+  test("tertinggal di 98: menyusul sampai pesan 201", async () => {
+    const { say, repair, launch } = await restorable();
+    await say(1, 98);
+    const before = await launch();
+    await before.shows(texts(49, 98), 98);
+    before.client.stop();
+
+    await say(99, 100);
+    repair();
+    await say(201, 201);
+    const behind = await launch(before.store);
+    await behind.shows([...texts(49, 100), "teks 201"], 201);
+  }, 30_000);
+
+  test("perangkat baru, halaman pertama pengisi semua: mengambil sampai ada pesan", async () => {
+    const { server, say, repair, launch } = await restorable();
+    await say(1, 100);
+    repair();
+    const fresh = await launch();
+    await fresh.shows(texts(51, 100), 200);
+    expect(server.state.queries).toEqual([{}, { before: 151 }, { before: 101 }]);
+  }, 30_000);
+
+  test("perangkat baru setelah ada pesan baru: pesan 201 tampil", async () => {
+    const { say, repair, launch } = await restorable();
+    await say(1, 100);
+    repair();
+    await say(201, 201);
+    const fresh = await launch();
+    await fresh.shows(["teks 201"], 201);
+  }, 30_000);
 });

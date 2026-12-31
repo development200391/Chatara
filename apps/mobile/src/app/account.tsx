@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { Alert, StyleSheet, View } from "react-native";
 import { api } from "../api.ts";
 import { useChat } from "../chat/ChatProvider.tsx";
+import { LegalLinks } from "../LegalLinks.tsx";
 import { PhotoSetting } from "../PhotoSetting.tsx";
 import { usePush } from "../push/PushProvider.tsx";
 import { openPushSettings } from "../push/settings.ts";
@@ -71,6 +72,7 @@ export default function AccountScreen() {
         onPress={() => router.push("/delete-account")}
         disabled={busy}
       />
+      <LegalLinks before="Baca" />
     </Screen>
   );
 }

@@ -1,0 +1,44 @@
+{
+	# Yang dicatat hanya kesalahan, tanpa alamat IP dan data permintaannya. Ini dijanjikan di
+	# halaman kebijakan privasi.
+	log default {
+		level WARN
+		format filter {
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers delete
+			request>uri delete
+		}
+	}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	@server path /v1/* /socket.io/* /health
+	handle @server {
+		# Jawaban server hanya data. Kalau sampai terbuka sebagai halaman, isinya tidak boleh berjalan.
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox"
+		reverse_proxy server:4000
+	}
+
+	handle {
+		root /srv
+		# Sama dengan contentPolicy di apps/desktop/src/routes.ts
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: wss://{$DOMAIN}; img-src 'self' blob: data:; font-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+		@pages not path /assets/*
+		header @pages Cache-Control no-cache
+		# Nama berkasnya berganti setiap isinya berubah.
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} {path}.html
+		file_server
+	}
+}

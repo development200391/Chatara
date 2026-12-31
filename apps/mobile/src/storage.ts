@@ -28,6 +28,12 @@ export const savedUser = {
   write: (user: User | null) => write("user", user && JSON.stringify(user)),
 };
 
+/** Pengumuman yang terakhir ditutup, supaya tidak ditampilkan lagi. */
+export const readAnnouncement = {
+  get: () => getItemAsync("readAnnouncement"),
+  set: (text: string) => setItemAsync("readAnnouncement", text),
+};
+
 /** Ajakan menyalakan notifikasi. Setelah ditutup, tidak ditampilkan lagi. */
 export const pushInvite = {
   isClosed: async () => (await getItemAsync("pushInviteClosed")) !== null,

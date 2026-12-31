@@ -9,7 +9,9 @@ import {
   downloadSchema,
   type ErrorCode,
   errorSchema,
+  type Info,
   inboxSchema,
+  infoSchema,
   keyBackupsSchema,
   keyStatusSchema,
   type Link,
@@ -309,6 +311,11 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
       await refreshing?.catch(() => {});
       await send("POST", "/auth/logout", await refreshBody());
       await forgetTokens();
+    },
+
+    /** Pengumuman dan versi yang terakhir dirilis. Tidak butuh login. */
+    async getInfo(): Promise<Info> {
+      return infoSchema.parse(await send("GET", "/info"));
     },
 
     /** Menghapus akun ini di server. Semua perangkatnya ikut keluar. */

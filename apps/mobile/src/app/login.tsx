@@ -3,6 +3,7 @@ import { formatPhone, normalizePhone } from "@chatara/shared";
 import { useCallback, useEffect, useState } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
 import { api } from "../api.ts";
+import { LegalLinks } from "../LegalLinks.tsx";
 import { useSession } from "../session.tsx";
 import { Bubble } from "../ui/Bubble.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -92,6 +93,7 @@ function PhoneStep({ value, onChange, sent, onSent }: PhoneStepProps) {
         onPress={handleSubmit}
         disabled={busy}
       />
+      <LegalLinks before="Dengan melanjutkan, kamu menyetujui" />
     </>
   );
 }

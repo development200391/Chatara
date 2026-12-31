@@ -182,11 +182,14 @@ Chatara/
 │   ├── client-core/     Login, antrean kirim, sinkronisasi, koneksi socket
 │   └── crypto/          Pustaka enkripsi dalam Rust, dan penghubungnya ke TypeScript
 ├── infra/
-│   └── docker-compose.yml   PostgreSQL, Redis, dan TURN untuk komputer lokal
+│   ├── docker-compose.yml   PostgreSQL, Redis, dan TURN untuk komputer lokal
+│   └── production/          Server produksi: web, API, database, cadangan, dan TURN
 ├── assets/logo/         Logo dan ikon aplikasi
 ├── docs/
 │   ├── keputusan.md     Catatan keputusan teknis dan alasannya
-│   └── enkripsi.md      Rancangan enkripsi end-to-end
+│   ├── enkripsi.md      Rancangan enkripsi end-to-end
+│   ├── produksi.md      Menjalankan server produksi, cadangan, dan pemulihannya
+│   └── rilis.md         Merilis versi baru
 ├── .github/workflows/   Tes otomatis dan pembuatan installer di GitHub Actions
 ├── .env.example         Contoh pengaturan
 ├── biome.json           Aturan gaya kode
@@ -278,6 +281,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 
 | Metode | Alamat | Fungsi |
 |---|---|---|
+| GET | `/v1/info` | Versi terbaru, alamat unduhannya, dan pengumuman. Tanpa login |
 | POST | `/v1/auth/otp` | Minta kode OTP |
 | POST | `/v1/auth/verify` | Tukar kode OTP dengan token |
 | POST | `/v1/auth/refresh` | Perbarui token |
@@ -359,7 +363,9 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Tidak ada sisa di HP:** jawaban server dikirim dengan `no-store`, jadi tidak ada salinannya di luar penyimpanan Chatara, yang dihapus saat keluar.
 - **Notifikasi:** hanya berisi nama pengirim atau judul grup, dan "Pesan baru" atau kabar panggilannya. Isi pesannya tidak ikut. Di Android, nama itu lewat server Google.
 - **Desktop:** halamannya tidak punya akses ke Node.js, tidak bisa pindah ke alamat luar, dan hanya menjalankan skrip dari dalam aplikasinya sendiri. Aplikasi yang sudah dipasang menolak terbuka kalau isinya diganti (Windows dan macOS).
-- **Rahasia:** file `.env` dan kunci dari Firebase tidak pernah masuk Git.
+- **Log server:** tanpa alamat IP, isi permintaan ke database, dan isi pesan. Dibuang setelah 30 hari.
+- **Cadangan database:** dikunci sebelum keluar dari server, dan dihapus setelah 14 hari.
+- **Rahasia:** file `.env`, keystore Android, dan kunci dari Firebase tidak pernah masuk Git.
 
 ### Tentang enkripsi end-to-end
 
@@ -507,14 +513,16 @@ Alamat servernya ikut disimpan saat build, bawaannya `http://127.0.0.1:4000`. Un
 
 Installer untuk Windows, macOS, dan Linux dibuat GitHub Actions setiap `apps/desktop` berubah, lalu dipasang dan dibuka di mesin yang masih bersih. Khusus Mac Apple Silicon, installernya dibuat tetapi belum pernah dicoba, karena mesinnya di GitHub sedang penuh. Hasilnya bisa diunduh dari halaman Actions selama 7 hari.
 
-Untuk merilis versi baru:
+### Server produksi dan rilis
 
-1. Naikkan `version` di `apps/desktop/package.json`, lalu gabungkan ke `main`.
-2. Pastikan variabel `CHATARA_SERVER_URL` sudah diisi di **Settings > Secrets and variables > Actions > Variables** di GitHub.
-3. Push tag dengan nomor yang sama, contohnya `v0.2.0`. GitHub Actions menyiapkan draf di halaman Releases.
-4. Periksa drafnya, lalu terbitkan. Aplikasi yang sudah terpasang mengunduhnya sendiri, paling lambat 6 jam kemudian, lalu menawarkan mulai ulang.
+- [Menjalankan server produksi](docs/produksi.md): menyalakan, memperbarui, mencadangkan, dan memulihkan.
+- [Merilis versi baru](docs/rilis.md): keystore Android, tag versi, dan halaman unduhan.
 
-Installernya belum ditandatangani, jadi Windows dan macOS menampilkan peringatan saat pertama dibuka. Di macOS, pembaruan otomatis juga baru bisa jalan setelah ada tanda tangan dari akun Apple Developer. Sebelum itu, versi barunya dipasang manual.
+Untuk mengukur kekuatan server, jalankan uji beban saat servernya menyala. Angkanya berarti jumlah pengguna, lamanya dalam detik, dan pesan per menit dari setiap pengguna. Data buatannya dihapus lagi, tetapi jangan dijalankan ke server yang sedang dipakai orang.
+
+```bash
+pnpm --filter @chatara/server load 200 30 12
+```
 
 ### Variabel di `.env`
 
@@ -531,6 +539,12 @@ Installernya belum ditandatangani, jadi Windows dan macOS menampilkan peringatan
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Kunci Web Push dan alamat kontak pengelola server. Diisi semua, atau dikosongkan semua |
 | `FCM_CREDENTIALS` | Nama berkas kunci akun layanan Firebase untuk notifikasi Android, dihitung dari folder utama |
 | `TURN_URL`, `TURN_SECRET` | Alamat server TURN, dan rahasia yang sama dengan `static-auth-secret` di sana. Diisi keduanya, atau dikosongkan keduanya |
+| `RELEASES_REPO` | Tempat rilisnya di GitHub, contohnya `pemilik/repo`. Kosong berarti tidak ada pemberitahuan versi baru |
+| `ANNOUNCEMENT` | Pengumuman di atas daftar chat semua pengguna, maksimal 300 karakter |
+| `ALERT_URL` | Alamat yang menerima kabar kesalahan server |
+| `VITE_OPERATOR`, `VITE_CONTACT`, `VITE_LEGAL_DATE`, `VITE_SERVER_COUNTRY`, `VITE_SMS_SERVICE` | Isi halaman kebijakan privasi dan syarat layanan. Dibaca saat versi web di-build |
+
+Server produksi memakai berkas `.env` lain, yang contohnya ada di `infra/production/.env.example`.
 
 ## Tahap pengerjaan
 
@@ -545,7 +559,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | 4 | Aplikasi desktop | Selesai di Windows. Di macOS dan Linux baru dicoba dipasang dan dibuka |
 | 5 | Telepon dan video call | Selesai di web, desktop, dan emulator. Belum dicoba antara WiFi dan data seluler |
 | 6 | Enkripsi end-to-end | Selesai, tetapi belum ditinjau orang yang paham kriptografi |
-| 7 | Rilis tanpa toko aplikasi | Sedang dikerjakan |
+| 7 | Rilis tanpa toko aplikasi | Sedang dikerjakan. Yang tersisa: VPS, layanan SMS, keystore, dan rilis pertama |
 
 ### Tahap 0: Persiapan
 
@@ -672,20 +686,21 @@ Chatara tidak dipublikasikan di Google Play dan App Store. Cara memasangnya:
 > **Aturan baru Android.** Google mulai mewajibkan identitas developer terdaftar untuk aplikasi Android. Sejak 30 September 2026 aturan ini berlaku di Indonesia, Thailand, Brasil, dan Singapura untuk aplikasi dari toko yang ikut serta. Pada 2027 cakupannya diperluas ke semua aplikasi, termasuk APK yang dibagikan langsung. Akun *limited distribution* gratis, tidak butuh KTP, dan cukup untuk maksimal 50 perangkat. Info resmi: https://developer.android.com/developer-verification
 
 **Server**
-- [ ] Server produksi dengan HTTPS, cadangan database otomatis, dan pemantauan error
+- [x] Konfigurasi server produksi dengan HTTPS, cadangan database otomatis, dan pemantauan error. Sudah dicoba di Docker lokal, termasuk memulihkan dari cadangan
+- [ ] Pasang di VPS, lalu coba pulihkan cadangannya di sana
 - [ ] Layanan SMS untuk OTP sungguhan
-- [ ] Uji beban
+- [x] Uji beban
 
 **Aplikasi**
 - [x] Hapus akun dari dalam aplikasi
-- [ ] Kebijakan privasi dan syarat layanan, disesuaikan dengan UU Pelindungan Data Pribadi
-- [ ] Pemberitahuan versi baru di Android, karena tidak ada update otomatis dari toko
+- [x] Kebijakan privasi dan syarat layanan, disesuaikan dengan UU Pelindungan Data Pribadi. Nama pengelola dan kontaknya diisi saat dipasang di server
+- [x] Pemberitahuan versi baru di Android, karena tidak ada update otomatis dari toko
 
 **Distribusi**
-- [ ] Buat APK bertanda tangan. Simpan keystore dan cadangannya di luar repo, karena tanpa file itu aplikasi yang sudah terpasang tidak bisa diperbarui
+- [ ] Buat keystore, lalu APK bertanda tangan lewat GitHub Actions ([caranya](docs/rilis.md)). Simpan keystore dan cadangannya di luar repo, karena tanpa file itu aplikasi yang sudah terpasang tidak bisa diperbarui
 - [ ] Daftar akun *limited distribution* Android
-- [ ] Halaman unduhan di web Chatara
-- [ ] Panduan singkat memasang di Android dan iPhone, lengkap dengan gambar
+- [x] Halaman unduhan di web Chatara
+- [x] Panduan singkat memasang di Android dan iPhone, lengkap dengan gambar. Langkah di iPhone belum dicocokkan dengan iPhone sungguhan
 - [ ] Tanda tangan digital installer desktop (opsional, tanpa ini Windows dan macOS menampilkan peringatan)
 
 **Selesai kalau:** Chatara bisa dipasang dari halaman unduhan di perangkat yang belum pernah dipakai mengembangkannya, dan pemulihan database dari cadangan sudah pernah dicoba dan berhasil.

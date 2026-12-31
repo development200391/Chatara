@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 172" font-family="system-ui, sans-serif">
+  <title>Tombol Instal</title>
+  <rect width="320" height="172" rx="20" fill="#f1e9ee"/>
+  <rect x="24" y="16" width="272" height="140" rx="20" fill="#ffffff"/>
+  <!-- Ikon Chatara -->
+  <rect x="44" y="34" width="32" height="32" rx="9" fill="#5a1846"/>
+  <path d="M67 44a9 9 0 1 0 0 12" fill="none" stroke="#ffffff" stroke-width="5"/>
+  <circle cx="67" cy="50" r="3.5" fill="#ffb52e"/>
+  <text x="88" y="56" font-size="17" font-weight="600" fill="#1f0a1a">Chatara</text>
+  <text x="44" y="92" font-size="14" fill="#1f0a1a">Ingin menginstal aplikasi ini?</text>
+  <text x="152" y="134" font-size="15" text-anchor="middle" fill="#8c7686">Batal</text>
+  <rect x="196" y="110" width="84" height="38" rx="19" fill="#ffffff" stroke="#ffb52e" stroke-width="4"/>
+  <text x="238" y="134" font-size="15" font-weight="600" text-anchor="middle" fill="#5a1846">Instal</text>
+</svg>

@@ -9,6 +9,7 @@ import {
 import type { User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect } from "react";
+import { AnnouncementBanner } from "./AnnouncementBanner.tsx";
 import { Avatar } from "./Avatar.tsx";
 import { desktop } from "./desktop.ts";
 import { Logo } from "./Page.tsx";
@@ -46,6 +47,7 @@ export function ChatList({ store, user, selectedId, online, push }: ChatListProp
           Menunggu jaringan. Pesanmu terkirim otomatis setelah tersambung.
         </p>
       )}
+      <AnnouncementBanner />
       {chats && chats.length > 0 && <PushBanner {...push} />}
       <UpdateBanner />
       <ul className="chats">

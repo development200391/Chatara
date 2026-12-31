@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 132" font-family="system-ui, sans-serif">
+  <title>Tombol Bagikan di Safari</title>
+  <rect width="320" height="132" rx="20" fill="#f1e9ee"/>
+  <!-- Alamat halaman -->
+  <rect x="24" y="16" width="272" height="36" rx="18" fill="#ffffff"/>
+  <text x="160" y="39" font-size="14" text-anchor="middle" fill="#1f0a1a">chatara</text>
+  <!-- Tombol di bawah layar Safari -->
+  <g fill="none" stroke="#8c7686" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44 82l-9 9 9 9M96 82l9 9-9 9"/>
+    <path d="M220 84c5-3 11-3 15 0v17c-4-3-10-3-15 0-5-3-11-3-15 0V84c4-3 10-3 15 0v17"/>
+    <rect x="268" y="87" width="15" height="15" rx="3"/>
+    <path d="M273 82h10a5 5 0 0 1 5 5v10"/>
+  </g>
+  <circle cx="160" cy="92" r="26" fill="#ffffff" stroke="#ffb52e" stroke-width="4"/>
+  <g fill="none" stroke="#5a1846" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M154 88h-4v16h20V88h-4M160 97V78M154.5 83l5.5-5.5 5.5 5.5"/>
+  </g>
+</svg>

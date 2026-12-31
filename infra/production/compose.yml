@@ -1,0 +1,213 @@
+# Semua yang dibutuhkan Chatara di satu VPS. Cara memakainya ada di docs/produksi.md
+name: chatara-produksi
+
+# Dibuang setelah 30 hari oleh pengaturan journald.conf di folder ini.
+x-logging: &logging
+  driver: ${LOG_DRIVER:-journald}
+
+x-base: &base
+  restart: unless-stopped
+  logging: *logging
+
+x-server: &server
+  <<: *base
+  image: chatara-server
+  build:
+    context: ../..
+    dockerfile: infra/production/server.Dockerfile
+  environment:
+    HOST: 0.0.0.0
+    PORT: 4000
+    DATABASE_URL: postgresql://chatara:${POSTGRES_PASSWORD:?}@postgres:5432/chatara
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${JWT_SECRET:?}
+    OTP_PROVIDER: ${OTP_PROVIDER:?}
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+    VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+    FCM_CREDENTIALS: ${FCM_FILE:+/run/chatara/${FCM_FILE}}
+    TURN_URL: turn:${DOMAIN:?}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+    TURN_SECRET: ${TURN_SECRET:?}
+    RELEASES_REPO: ${RELEASES_REPO:-}
+    ANNOUNCEMENT: ${ANNOUNCEMENT:-}
+    ALERT_URL: ${ALERT_URL:-}
+    STORAGE_DRIVER: s3
+    S3_ENDPOINT: ${S3_ENDPOINT:?}
+    S3_REGION: ${S3_REGION:?}
+    S3_BUCKET: ${S3_BUCKET:?}
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+    S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+  volumes:
+    - ./secrets:/run/chatara:ro
+
+x-postgres: &postgres
+  <<: *base
+  image: chatara-postgres
+  build:
+    context: ../..
+    dockerfile: infra/production/postgres.Dockerfile
+  volumes:
+    - postgres-data:/var/lib/postgresql
+    - postgres-socket:/var/run/postgresql
+  environment: &postgres-env
+    TZ: Asia/Jakarta
+    POSTGRES_USER: chatara
+    POSTGRES_DB: chatara
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    PGUSER: chatara
+    PGDATABASE: chatara
+    ALERT_URL: ${ALERT_URL:-}
+    PGBACKREST_STANZA: chatara
+    PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
+    PGBACKREST_PG1_SOCKET_PATH: /var/run/postgresql
+    PGBACKREST_PG1_USER: chatara
+    PGBACKREST_REPO1_TYPE: s3
+    PGBACKREST_REPO1_PATH: /chatara
+    PGBACKREST_REPO1_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:?}
+    PGBACKREST_REPO1_S3_REGION: ${BACKUP_S3_REGION:?}
+    PGBACKREST_REPO1_S3_BUCKET: ${BACKUP_S3_BUCKET:?}
+    PGBACKREST_REPO1_S3_KEY: ${BACKUP_S3_ACCESS_KEY:?}
+    PGBACKREST_REPO1_S3_KEY_SECRET: ${BACKUP_S3_SECRET_KEY:?}
+    PGBACKREST_REPO1_S3_URI_STYLE: path
+    PGBACKREST_REPO1_STORAGE_VERIFY_TLS: ${BACKUP_S3_VERIFY_TLS:-y}
+    # Dikunci sebelum keluar dari server ini.
+    PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+    PGBACKREST_REPO1_CIPHER_PASS: ${BACKUP_PASSWORD:?}
+    # Satu salinan sehari, jadi 14 hari. Angka ini tertulis di kebijakan privasi.
+    PGBACKREST_REPO1_RETENTION_FULL: 14
+    PGBACKREST_REPO1_BUNDLE: y
+    PGBACKREST_COMPRESS_TYPE: zst
+    PGBACKREST_START_FAST: y
+    PGBACKREST_LOG_LEVEL_CONSOLE: warn
+    PGBACKREST_LOG_LEVEL_FILE: "off"
+
+services:
+  web:
+    <<: *base
+    image: chatara-web
+    build:
+      context: ../..
+      dockerfile: infra/production/web.Dockerfile
+      args:
+        VITE_OPERATOR: ${VITE_OPERATOR:?}
+        VITE_CONTACT: ${VITE_CONTACT:?}
+        VITE_LEGAL_DATE: ${VITE_LEGAL_DATE:?}
+        VITE_SERVER_COUNTRY: ${VITE_SERVER_COUNTRY:?}
+        VITE_SMS_SERVICE: ${VITE_SMS_SERVICE:-}
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - server
+
+  server:
+    <<: *server
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+
+  # Menyesuaikan tabel database, lalu selesai.
+  migrate:
+    <<: *server
+    restart: "no"
+    command: ["node", "src/db/migrate.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    <<: *postgres
+    command:
+      - postgres
+      # Setiap perubahan ikut dicadangkan, paling lama satu menit kemudian.
+      - -carchive_mode=on
+      - -carchive_timeout=60
+      - -carchive_command=pgbackrest archive-push %p
+      # Tanpa isi barisnya, yang bisa berupa nomor HP.
+      - -clog_error_verbosity=terse
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      # Setelah dipulihkan dari cadangan, menyalanya lebih lama.
+      start_period: 10m
+      start_interval: 1s
+
+  # Menjalankan cadangan sesuai jadwal di backup/jadwal.
+  backup:
+    <<: *postgres
+    user: postgres
+    entrypoint: []
+    command: ["/backup/mulai.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Isinya hanya sementara, jadi tidak pernah ditulis ke disk.
+  redis:
+    <<: *base
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Perantara panggilan antara dua jaringan yang berbeda.
+  turn:
+    <<: *base
+    image: coturn/coturn:4.19-alpine
+    # Catatannya memuat alamat IP penelepon, jadi tidak disimpan.
+    logging:
+      driver: none
+    # Port perantaranya ratusan, terlalu banyak untuk diteruskan Docker satu per satu.
+    network_mode: host
+    command:
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?}
+      - --realm=${DOMAIN:?}
+      - --external-ip=$$(detect-external-ip)
+      - --min-port=49152
+      - --max-port=50175
+      - --user-quota=16
+      - --total-quota=1000
+      - --no-tls
+      # Tidak boleh dipakai untuk menjangkau jaringan dalam server ini.
+      - --no-multicast-peers
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+
+networks:
+  default:
+    # Tanpa ini, semua pengguna IPv6 terlihat memakai satu alamat yang sama, jadi batas
+    # percobaan loginnya juga dihitung bersama.
+    enable_ipv6: true
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  postgres-socket:

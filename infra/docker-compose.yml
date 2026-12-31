@@ -35,14 +35,13 @@ services:
 
   # Perantara panggilan antara dua jaringan yang berbeda. Hanya menyala lewat `pnpm turn:up`.
   turn:
-    image: coturn/coturn:4-alpine
+    image: coturn/coturn:4.19-alpine
     profiles: ["turn"]
     restart: unless-stopped
     command:
       - --use-auth-secret
       - --static-auth-secret=hanya-untuk-komputer-lokal-bukan-produksi
       - --realm=chatara
-      - --no-cli
       - --no-multicast-peers
     ports:
       - "127.0.0.1:3478:3478"

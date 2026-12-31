@@ -10,6 +10,7 @@ import { handleError } from "./errors.ts";
 import { LOCAL_FILES_PATH } from "./files/localStorage.ts";
 import { fileRoutes } from "./files/routes.ts";
 import type { FileStorage } from "./files/storage.ts";
+import { type InfoOptions, infoRoutes } from "./info.ts";
 import { keyRoutes } from "./keys/routes.ts";
 import { meRoutes } from "./me.ts";
 import { createNotifier } from "./push/notify.ts";
@@ -30,6 +31,7 @@ interface AppOptions {
   push?: PushSenders;
   /** Tanpa ini, panggilan hanya tersambung di jaringan yang sama. */
   turn?: TurnOptions | undefined;
+  info?: InfoOptions;
   logger?: FastifyServerOptions["logger"];
 }
 
@@ -42,8 +44,9 @@ async function statusOf(check: () => Promise<unknown>): Promise<ServiceStatus> {
   }
 }
 
-export function buildApp({ checks, auth, push = {}, turn, logger = false }: AppOptions) {
-  const app = Fastify({ logger });
+export function buildApp({ checks, auth, push = {}, turn, info = {}, logger = false }: AppOptions) {
+  // Alamat asli pengguna hanya dipercaya dari proxy di jaringan yang sama. Alamat itu tidak dicatat.
+  const app = Fastify({ logger, trustProxy: "loopback, uniquelocal" });
   app.setErrorHandler(handleError);
   // Tanpa ini, Android menyimpan jawaban server di HP, dan isinya tertinggal setelah keluar.
   app.addHook("onRequest", async (_request, reply) => {
@@ -65,6 +68,8 @@ export function buildApp({ checks, auth, push = {}, turn, logger = false }: AppO
     };
     return reply.code(healthy ? 200 : 503).send(body);
   });
+
+  app.register(infoRoutes, { ...info, prefix: "/v1/info" });
 
   if (auth) {
     const notify = createNotifier({ db: auth.db, senders: push, log: app.log });

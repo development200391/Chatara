@@ -1,0 +1,4 @@
+# menit jam tanggal bulan hari, dalam WIB
+17 * * * * /backup/periksa.sh
+30 2 * * * /backup/cadangkan.sh
+0 4 * * 0 /backup/coba-pulih.sh

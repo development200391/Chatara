@@ -2,6 +2,21 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Server produksi dan rilis
+
+- **Satu VPS dengan Docker Compose, tanpa layanan khusus satu penyedia.** Cukup untuk pengguna sebanyak ini, dan bisa dipindah kapan saja. Risikonya satu mesin yang mati berarti Chatara mati, sampai dipulihkan di mesin lain.
+- **File dan cadangan disimpan di luar VPS, di dua bucket S3 yang terpisah.** VPS yang hilang jadi tidak membawa data apa pun, dan kunci untuk file tidak bisa menjangkau cadangannya.
+- **Cadangannya dikirim setiap menit dengan pgBackRest, bukan hanya sekali sehari.** Token refresh berganti setiap dipakai. Kalau yang dipulihkan salinan kemarin, hampir semua perangkat dikeluarkan dan data di dalamnya terhapus.
+- **Setelah memulihkan, 100 nomor pesan berikutnya dilewati di setiap chat yang masih aktif.** Perangkat bisa sudah menerima pesan yang tidak sempat dicadangkan, dan pesan baru dengan nomor yang sama dikira sudah pernah diterima. Nomornya diisi perintah hapus tanpa isi, karena aplikasi menolak nomor yang bolong: itu yang menjaganya dari server yang menyembunyikan pesan.
+- **Kunci sekali pakai dibuang setelah memulihkan.** Sebagian mungkin sudah pernah diberikan. Perangkatnya mengisi yang baru sendiri.
+- **Cadangannya diuji otomatis setiap minggu, dan hasilnya selalu dikabarkan.** Cadangan yang tidak pernah dicoba belum tentu bisa dipakai, dan diam tidak boleh berarti baik-baik saja.
+- **Kabar kesalahan hanya memuat jenis dan tempatnya.** Kabarnya lewat layanan orang lain, dan pesan kesalahan dari database memuat isi permintaannya, termasuk nomor HP. Dari log server, bagian itu juga dibuang.
+- **Catatan TURN tidak disimpan sama sekali**, karena isinya alamat IP penelepon.
+- **Rilis diambil dari halaman Releases di GitHub, dan yang mengeceknya server.** Tidak perlu tempat sendiri untuk menyimpan berkas besar, dan HP pengguna tidak perlu menghubungi GitHub hanya untuk tahu ada versi baru.
+- **APK hanya dibuat dari tag, dan ditolak kalau tanda tangannya kunci percobaan.** Aplikasi yang terpasang dengan kunci yang salah tidak akan pernah bisa diperbarui.
+- **Nomor versi Android dihitung dari nomor versinya**, jadi tidak ada angka kedua yang bisa lupa dinaikkan.
+- **Halaman privasi dan syarat ada di versi web, dan aplikasi lain membukanya di browser.** Isinya jadi hanya ada di satu tempat, dan bisa dibaca sebelum mendaftar.
+
 ## 31 Desember 2026: Hapus akun
 
 - **Data dirinya dihapus, barisnya tetap ada tanpa isi.** Nomor, nama, info, foto, kunci akun, cadangan kunci, dan daftar blokirnya hilang dari server. Kalau barisnya ikut dihapus, pesan yang sudah diterima temannya kehilangan pengirim, padahal pesan itu juga milik temannya.

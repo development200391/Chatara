@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { createAlerts } from "./alerts.ts";
 import { buildApp } from "./app.ts";
 import type { SendOtp } from "./auth/routes.ts";
 import { createDatabase } from "./db/client.ts";
@@ -8,6 +9,7 @@ import { createLocalStorage } from "./files/localStorage.ts";
 import { createS3Storage } from "./files/s3Storage.ts";
 import type { FileStorage } from "./files/storage.ts";
 import { removeUnusedKeys } from "./keys/keys.ts";
+import { createLogger } from "./logging.ts";
 import { createAndroidPush } from "./push/android.ts";
 import { createWebPush } from "./push/web.ts";
 import { createRedis } from "./redis.ts";
@@ -37,8 +39,12 @@ const storage: FileStorage =
 const { TURN_URL: urls, TURN_SECRET: secret } = env;
 const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject } = env;
 
+const alert =
+  env.ALERT_URL &&
+  createAlerts(env.ALERT_URL, () => app.log.warn("Kabar kesalahan ke ALERT_URL gagal dikirim"));
+
 const app = buildApp({
-  logger: true,
+  logger: createLogger(alert || undefined),
   checks: {
     database: () => pool.query("select 1"),
     redis: () => redis.ping(),
@@ -51,6 +57,7 @@ const app = buildApp({
     storage,
   },
   turn: urls && secret ? { urls, secret } : undefined,
+  info: { repository: env.RELEASES_REPO, announcement: env.ANNOUNCEMENT },
   push: {
     web:
       publicKey && privateKey && subject
@@ -74,6 +81,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 await app.listen({ host: env.HOST, port: env.PORT });
+if (process.env.NODE_ENV === "production" && env.OTP_PROVIDER === "console") {
+  app.log.warn("Kode OTP tidak dikirim ke pengguna, hanya dicetak di log ini");
+}
 
 function removeUnused() {
   removeUnusedFiles(db, storage).catch((error) => app.log.error(error, "Gagal membersihkan file"));

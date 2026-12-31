@@ -5,6 +5,7 @@ import { FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChat } from "../chat/ChatProvider.tsx";
 import { listChats, useStored } from "../chat/useStored.ts";
+import { InfoBanners } from "../InfoBanners.tsx";
 import { PushBanner } from "../push/PushBanner.tsx";
 import { useSession } from "../session.tsx";
 import { kunyit, malam } from "../theme.ts";
@@ -36,6 +37,7 @@ export default function ChatListScreen() {
           </Hint>
         </Late>
       )}
+      <InfoBanners />
       {chats && chats.length > 0 && <PushBanner />}
       <FlatList
         data={chats}

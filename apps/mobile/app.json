@@ -3,7 +3,7 @@
     "name": "Chatara",
     "slug": "chatara",
     "scheme": "chatara",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "orientation": "portrait",
     "icon": "../../assets/logo/png/icon-1024.png",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,10 @@
         "android.permission.WRITE_CONTACTS",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#5A1846",
@@ -25,6 +28,7 @@
     },
     "plugins": [
       "./plugins/withShortObjectPaths.js",
+      "./plugins/withReleaseSigning.js",
       ["./plugins/withDialogColor.js", { "light": "#5A1846", "dark": "#FFB52E" }],
       [
         "expo-font",

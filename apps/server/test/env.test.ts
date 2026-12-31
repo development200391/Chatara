@@ -119,3 +119,29 @@ test("TURN_URL yang salah dan TURN_SECRET yang pendek ditolak", () => {
   const short = { ...valid, ...turn, TURN_SECRET: "a".repeat(31) };
   expect(() => loadEnv(short)).toThrow(/TURN_SECRET/);
 });
+
+test("ALERT_URL, RELEASES_REPO, dan ANNOUNCEMENT boleh kosong", () => {
+  const empty = { ALERT_URL: "", RELEASES_REPO: "", ANNOUNCEMENT: "" };
+  for (const source of [valid, { ...valid, ...empty }]) {
+    const env = loadEnv(source);
+    expect([env.ALERT_URL, env.RELEASES_REPO, env.ANNOUNCEMENT]).toEqual(Array(3).fill(undefined));
+  }
+  const filled = {
+    ALERT_URL: "https://ntfy.sh/topik",
+    RELEASES_REPO: "pemilik/repo.nama-1",
+    ANNOUNCEMENT: "a".repeat(300),
+  };
+  expect(loadEnv({ ...valid, ...filled })).toMatchObject(filled);
+});
+
+test.each([
+  ["ALERT_URL", "ftp://contoh.id"],
+  ["ALERT_URL", "bukan alamat"],
+  ["RELEASES_REPO", "repo"],
+  ["RELEASES_REPO", "a/b/c"],
+  ["RELEASES_REPO", "https://github.com/a/b"],
+  ["RELEASES_REPO", "a/b?x=1"],
+  ["ANNOUNCEMENT", "a".repeat(301)],
+])("%s yang salah ditolak: %s", (name, value) => {
+  expect(() => loadEnv({ ...valid, [name]: value })).toThrow(`Pengaturan belum benar: ${name}.`);
+});

@@ -3,6 +3,7 @@ import { formatPhone, normalizePhone, type User } from "@chatara/shared";
 import { type SubmitEvent, useState } from "react";
 import { api } from "./api.ts";
 import { Field, focusOnMount } from "./Field.tsx";
+import { LegalLinks } from "./LegalLinks.tsx";
 import { QrLogin } from "./QrLogin.tsx";
 
 const PHONE_QUESTION = "Nomor HP kamu berapa?";
@@ -99,6 +100,9 @@ function PhoneStep({ value, onChange, sent, onSent, onUseQr }: PhoneStepProps) {
       <button type="button" className="button button-quiet" onClick={onUseQr} disabled={busy}>
         Masuk lewat HP dengan kode QR
       </button>
+      <p className="legal">
+        Dengan melanjutkan, kamu menyetujui <LegalLinks />.
+      </p>
     </form>
   );
 }

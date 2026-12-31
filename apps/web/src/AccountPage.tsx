@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api } from "./api.ts";
 import { DeleteAccountPage } from "./DeleteAccountPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
+import { LegalLinks } from "./LegalLinks.tsx";
 import { PhotoSetting } from "./PhotoSetting.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
 import type { Push } from "./push.ts";
@@ -120,6 +121,9 @@ export function AccountPage({ user, client, push, onChange, onLogout }: AccountP
       >
         Hapus akun
       </button>
+      <p className="legal">
+        Baca <LegalLinks />.
+      </p>
     </>
   );
 }
