@@ -80,6 +80,7 @@ Semua bagian ditulis dengan **TypeScript**, supaya tipe data dan logika bisa dip
 | File | Penyimpanan yang kompatibel S3 | File besar tidak lewat server aplikasi |
 | Notifikasi | FCM (Android), Web Push (web dan iPhone) | Web Push jalan di iPhone tanpa akun developer Apple |
 | Panggilan | WebRTC + server TURN (coturn) | Suara dan video langsung antarperangkat |
+| Enkripsi | vodozemac (Rust) | Jalan sebagai WebAssembly di web dan desktop, dan kode asli di Android |
 | Validasi | Zod | Satu skema untuk server dan aplikasi |
 | Monorepo | pnpm + Turborepo | Semua aplikasi dalam satu repo |
 | Gaya kode | Biome | Lint dan format dengan satu alat |
@@ -177,11 +178,14 @@ Chatara/
 │   └── desktop/         Aplikasi Windows, macOS, dan Linux (Electron), isinya versi web
 ├── packages/
 │   ├── shared/          Tipe data dan skema Zod yang dipakai semua aplikasi
-│   └── client-core/     Login, antrean kirim, sinkronisasi, koneksi socket
+│   ├── client-core/     Login, antrean kirim, sinkronisasi, koneksi socket
+│   └── crypto/          Pustaka enkripsi dalam Rust, dan penghubungnya ke TypeScript
 ├── infra/
 │   └── docker-compose.yml   PostgreSQL, Redis, dan TURN untuk komputer lokal
 ├── assets/logo/         Logo dan ikon aplikasi
-├── docs/keputusan.md    Catatan keputusan teknis dan alasannya
+├── docs/
+│   ├── keputusan.md     Catatan keputusan teknis dan alasannya
+│   └── enkripsi.md      Rancangan enkripsi end-to-end
 ├── .github/workflows/   Tes otomatis dan pembuatan installer di GitHub Actions
 ├── .env.example         Contoh pengaturan
 ├── biome.json           Aturan gaya kode
@@ -341,7 +345,7 @@ Sebelum Tahap 6 selesai, pesan hanya terlindungi selama perjalanan (TLS), dan **
 
 Rancangannya sudah disiapkan dari awal: server memperlakukan `payload` sebagai data tertutup, dan kolom `enc` menandai versi enkripsinya. Konsekuensinya, pencarian pesan dilakukan di perangkat, bukan di server.
 
-Enkripsinya tidak dibuat sendiri, tetapi memakai [vodozemac](https://docs.rs/vodozemac/) dari Matrix (lisensi Apache-2.0). Alasannya ada di [catatan keputusan](docs/keputusan.md). Pustaka ini dicoba dulu di semua platform pada awal Tahap 6, sebelum benar-benar dipakai.
+Enkripsinya tidak dibuat sendiri, tetapi memakai [vodozemac](https://docs.rs/vodozemac/) dari Matrix (lisensi Apache-2.0). Cara kerjanya, termasuk apa yang tidak dilindungi, ada di [rancangan enkripsi](docs/enkripsi.md).
 
 ## Menjalankan projek
 
@@ -385,6 +389,7 @@ Buka http://localhost:5173. Kalau berhasil, tampil halaman **"Masuk atau daftar"
 | `pnpm db:generate` | Buat file migrasi setelah mengubah `apps/server/src/db/schema.ts` |
 | `pnpm db:migrate` | Terapkan migrasi ke database |
 | `pnpm desktop` | Build lalu buka aplikasi desktop |
+| `pnpm crypto:build` | Buat ulang pustaka enkripsi di dalam Docker. Hanya perlu setelah mengubah `packages/crypto/rust` |
 | `pnpm test` | Semua tes |
 | `pnpm lint` | Cek gaya kode |
 | `pnpm format` | Rapikan kode otomatis |
@@ -435,7 +440,7 @@ pnpm --filter @chatara/mobile android
 Perintah ini membuat aplikasinya, memasangnya di emulator, lalu menjalankannya. Yang pertama bisa makan waktu belasan menit karena mengunduh banyak pustaka. Setelah itu, perubahan kode langsung tampil tanpa build ulang. Build ulang hanya perlu kalau `app.json`, `google-services.json`, isi `apps/mobile/modules`, atau paket yang dipasang berubah.
 
 - Variabel `ANDROID_HOME` harus menunjuk ke folder Android SDK, dan `JAVA_HOME` ke JDK 17 atau 21.
-- Folder `apps/mobile/android` dibuat otomatis dari `app.json`, jadi jangan diubah manual. Kode Android yang ditulis sendiri ada di `apps/mobile/modules/calls`: dering, layar panggilan di atas layar kunci, dan menjaga panggilan tetap jalan di latar belakang.
+- Folder `apps/mobile/android` dibuat otomatis dari `app.json`, jadi jangan diubah manual. Kode Android yang ditulis sendiri ada di `apps/mobile/modules`. `calls` berisi dering, layar panggilan di atas layar kunci, dan menjaga panggilan tetap jalan di latar belakang. `crypto` menghubungkan pustaka enkripsinya.
 - Kalau build berhenti dengan pesan `insufficient memory`, tutup aplikasi lain, termasuk emulatornya, lalu ulangi. Yang sudah selesai tidak diulang.
 - Kalau di Windows muncul `Unable to resolve "@chatara/shared"`, buka foldernya dengan huruf drive besar, misalnya `cd D:\Projek\Chatara`, bukan `d:\`.
 
@@ -618,10 +623,11 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 ### Tahap 6: Enkripsi end-to-end
 
-- [ ] Percobaan kecil pustaka pilihan di mobile, web, dan desktop
+- [x] Percobaan kecil pustaka pilihan di mobile, web, dan desktop
 - [ ] Kunci per perangkat, disimpan aman di perangkat
 - [ ] Enkripsi chat 1-on-1, lalu grup
 - [ ] Enkripsi file sebelum diunggah
+- [ ] Enkripsi sinyal telepon
 - [ ] Layar verifikasi kode keamanan antara dua pengguna
 - [ ] Cadangan riwayat yang juga terenkripsi
 - [ ] Minta tinjauan dari orang yang paham kriptografi

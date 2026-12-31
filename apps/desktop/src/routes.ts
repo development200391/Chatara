@@ -17,6 +17,8 @@ export function fileFor(folder: string, pathname: string): string | undefined {
 export const contentPolicy = (serverUrl: string) =>
   [
     "default-src 'self'",
+    // Untuk pustaka enkripsinya. Yang diizinkan hanya WebAssembly, eval tetap tidak.
+    "script-src 'self' 'wasm-unsafe-eval'",
     // File dikirim langsung ke penyimpanannya, yang alamatnya baru diketahui dari server.
     `connect-src 'self' https: ${serverUrl} ${serverUrl.replace(/^http/, "ws")}`,
     "img-src 'self' blob: data:",

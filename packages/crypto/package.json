@@ -1,0 +1,19 @@
+{
+  "name": "@chatara/crypto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./web": "./src/web.ts",
+    "./crypto.wasm": "./lib/crypto.wasm"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "vitest": "^5.1.2"
+  }
+}

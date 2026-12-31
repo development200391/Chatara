@@ -5,6 +5,7 @@ release/
 .turbo/
 *.tsbuildinfo
 coverage/
+packages/crypto/rust/target/
 
 # Rahasia, jangan pernah di-commit
 .env

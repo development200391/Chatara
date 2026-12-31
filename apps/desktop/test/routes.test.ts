@@ -61,10 +61,12 @@ describe("contentPolicy", () => {
   test("skrip hanya dari aplikasinya sendiri", () => {
     const all = directives("https://chat.contoh.id");
     expect(all).toContain("default-src 'self'");
-    expect(all.filter((each) => each.startsWith("script-src"))).toEqual([]);
+    expect(all.filter((each) => each.startsWith("script-src"))).toEqual([
+      "script-src 'self' 'wasm-unsafe-eval'",
+    ]);
     expect(all.filter((each) => each.includes("unsafe-inline"))).toEqual([
       "style-src 'self' 'unsafe-inline'",
     ]);
-    expect(contentPolicy("https://chat.contoh.id")).not.toContain("unsafe-eval");
+    expect(contentPolicy("https://chat.contoh.id")).not.toContain("'unsafe-eval'");
   });
 });

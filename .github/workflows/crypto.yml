@@ -1,0 +1,35 @@
+# Memastikan pustaka enkripsi yang tersimpan di repo benar-benar dibuat dari kode Rust di sini.
+name: Pustaka enkripsi
+
+on:
+  push:
+    paths:
+      - packages/crypto/rust/**
+      - packages/crypto/lib/**
+      - apps/mobile/modules/crypto/android/src/main/jniLibs/**
+      - .github/workflows/crypto.yml
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Versi Rust diambil dari rust-toolchain.toml
+      - name: Cek gaya kode dan kesalahan umum
+        working-directory: packages/crypto/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy --locked --target aarch64-linux-android -- -D warnings
+
+      - name: Buat ulang pustakanya
+        run: docker build packages/crypto/rust --output .
+
+      - name: Bandingkan dengan yang ada di repo
+        run: git diff --stat --exit-code

@@ -16,6 +16,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "crypto:build": "docker build packages/crypto/rust --output .",
     "db:up": "docker compose -f infra/docker-compose.yml up -d --wait",
     "db:down": "docker compose -f infra/docker-compose.yml down",
     "turn:up": "docker compose -f infra/docker-compose.yml up -d --wait turn",

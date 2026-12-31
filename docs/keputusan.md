@@ -2,6 +2,15 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Pustaka enkripsi
+
+- **vodozemac terbukti jalan di Android, web, dan desktop**, dan ketiganya bisa saling membuka pesan. Mengunci atau membuka satu pesan butuh kurang dari 1 milidetik, juga di emulator.
+- **Penghubungnya ditulis sendiri**, di `packages/crypto`. Pembungkus siap pakai di npm ada, tetapi sedikit pemakainya dan tidak ada yang mencakup Android sekaligus web. Yang ditulis sendiri hanya jembatannya, tidak ada kriptografi baru.
+- **Satu fungsi untuk semua platform:** perintah masuk sebagai JSON, jawabannya juga JSON. Android dan web jadi memakai kode TypeScript yang sama persis, dan jembatannya cukup beberapa baris.
+- **Pustakanya tidak menyimpan apa pun.** Kunci dikembalikan dalam keadaan tersegel, dan aplikasinya yang menyimpan. Beberapa tab browser jadi bisa bergantian memakainya tanpa keadaan yang berbeda-beda di memori.
+- **Hasil build ikut disimpan di repo**, supaya yang mengerjakan bagian lain tidak perlu memasang Rust. Dibuat di dalam Docker dengan versi alat yang dikunci, lalu CI membuatnya ulang dan memastikan isinya sama persis. Jadi siapa pun bisa membuktikan berkas itu berasal dari kode di repo ini.
+- **Aturan halaman desktop kini mengizinkan WebAssembly** (`wasm-unsafe-eval`). `eval` dan skrip sisipan tetap ditolak.
+
 ## 31 Desember 2026: Telepon dan video call
 
 - **WebRTC langsung antara dua perangkat**, tanpa server media. Untuk dua orang, server media hanya menambah biaya dan jeda. Baru dibutuhkan kalau nanti ada panggilan grup.

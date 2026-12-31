@@ -227,6 +227,9 @@ importers:
       '@chatara/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
+      '@chatara/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
       '@chatara/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -385,6 +388,9 @@ importers:
       '@chatara/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
+      '@chatara/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
       '@chatara/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -450,6 +456,15 @@ importers:
       socket.io:
         specifier: ^4.8.4
         version: 4.8.4(supports-color@8.1.1)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16))
+
+  packages/crypto:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16))

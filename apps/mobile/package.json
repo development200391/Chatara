@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@chatara/client-core": "workspace:*",
+    "@chatara/crypto": "workspace:*",
     "@chatara/shared": "workspace:*",
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
     "expo": "~58.1.5",

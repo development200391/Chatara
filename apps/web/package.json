@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@chatara/client-core": "workspace:*",
+    "@chatara/crypto": "workspace:*",
     "@chatara/shared": "workspace:*",
     "@fontsource-variable/plus-jakarta-sans": "^6.0.1",
     "dexie": "^4.4.7",
