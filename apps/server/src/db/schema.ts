@@ -102,6 +102,21 @@ export const envelopes = pgTable(
   ],
 );
 
+/** Kunci percakapan yang dititipkan pemilik akunnya, terkunci dengan kunci akun itu. */
+export const keyBackups = pgTable(
+  "key_backups",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id").notNull(),
+    groupId: text("group_id").notNull(),
+    firstIndex: integer("first_index").notNull(),
+    body: text("body").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.senderId, table.groupId] })],
+);
+
 export const conversations = pgTable(
   "conversations",
   {

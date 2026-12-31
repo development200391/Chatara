@@ -225,6 +225,8 @@ Chatara/
 
 **envelopes**: kiriman terkunci antar perangkat yang belum diambil (`device_id`, `sender_device_id`, `type`, `body`)
 
+**key_backups**: kunci percakapan yang dititipkan untuk perangkat berikutnya, terkunci dengan kunci akun pemiliknya (`user_id`, `sender_id`, `group_id`, `first_index`, `body`). Pesan sebelum `first_index` tidak bisa dibuka dengannya
+
 **conversations**: chat 1-on-1 atau grup
 
 | Kolom | Keterangan |
@@ -254,8 +256,8 @@ Chatara/
 | `sender_id`, `sender_device_id` | Pengirim |
 | `kind` | `text`, `image`, `video`, `file`, `voice`, `edit`, `delete`, `system`, `call` |
 | `target_id` | Pesan yang dibalas, diedit, atau dihapus |
-| `enc` | Versi enkripsi. `0` berarti belum terenkripsi end-to-end |
-| `payload` | Isi pesan. Server menyimpan apa adanya dan tidak membaca isinya. Kosong kalau pesannya sudah dihapus |
+| `enc` | Versi enkripsi. `0` hanya untuk catatan yang ditulis server sendiri, yaitu `system` dan `call` |
+| `payload` | Isi pesan, terkunci. Kosong kalau pesannya sudah dihapus |
 | `created_at` | Waktu diterima server |
 
 **files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). `message_id` kosong untuk foto profil dan foto grup. Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
@@ -284,6 +286,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | GET, PUT | `/v1/keys` | Lihat keadaan kunci di server, dan daftarkan kunci perangkat ini |
 | POST | `/v1/keys/prekeys` | Titip kunci sekali pakai |
 | GET, POST | `/v1/keys/inbox`, `/v1/keys/inbox/clear` | Ambil kiriman untuk perangkat ini, lalu hapus yang sudah disimpan |
+| POST | `/v1/keys/backups`, `/v1/keys/backups/find` | Titip kunci percakapan yang sudah terkunci, dan ambil yang dibutuhkan |
 | GET, PATCH | `/v1/me` | Lihat dan ubah profil |
 | GET, PATCH | `/v1/me/privacy` | Lihat dan ubah siapa yang boleh melihat status online |
 | DELETE | `/v1/me` | Hapus akun |
@@ -298,7 +301,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
 | POST | `/v1/conversations/:id/members` | Tambah anggota grup |
 | PATCH, DELETE | `/v1/conversations/:id/members/:userId` | Atur admin, dan keluarkan anggota. Dengan ID sendiri berarti keluar dari grup |
-| GET | `/v1/conversations/:id/devices` | Perangkat semua anggota, beserta kunci publiknya |
+| GET | `/v1/conversations/:id/devices` | Perangkat semua anggota, beserta kunci publiknya dan versi daftarnya |
 | POST | `/v1/conversations/:id/prekeys` | Minta satu kunci sekali pakai untuk setiap perangkat |
 | POST | `/v1/conversations/:id/envelopes` | Kirim kunci percakapan ke perangkat anggota lain |
 | PUT, DELETE | `/v1/blocks/:userId` | Blokir seseorang, dan buka lagi. Dijawab dengan chat 1-on-1-nya |
@@ -310,7 +313,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 
 | Event | Arah | Isi |
 |---|---|---|
-| `message:send` | Aplikasi ke server | Pesan baru, dibalas dengan `seq` |
+| `message:send` | Aplikasi ke server | Pesan baru, dibalas dengan `seq`. Ditolak dengan `conflict` kalau daftar perangkat yang dipakai sudah berubah |
 | `message:new` | Server ke aplikasi | Pesan masuk, juga ke perangkat lain milik pengirim. Dibalas dengan `visible`: apakah Chatara sedang terlihat di layar. Kalau tidak, server mengirim notifikasi |
 | `receipt:send` | Aplikasi ke server | Pesan sudah sampai (`delivered`) atau dibaca (`read`) hingga `seq` tertentu |
 | `receipt:new` | Server ke aplikasi | Kabar yang sama, hanya ke pengirim pesannya dan perangkat lain milik pembacanya |
@@ -337,6 +340,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **OTP:** berlaku 5 menit, maksimal 5 kali salah, dan permintaannya dibatasi per nomor dan per IP.
 - **Token:** token akses berlaku 15 menit. Token refresh diganti setiap dipakai dan bisa dicabut per perangkat.
 - **Penyimpanan token:** SecureStore di mobile, cookie `httpOnly` di web, dan berkas yang dienkripsi dengan kunci akun sistem operasi di desktop.
+- **Isi pesan:** dikunci di perangkat pengirim, dan hanya bisa dibuka di perangkat anggota percakapannya. Server tetap tahu siapa mengirim ke siapa, kapan, dan jenis pesannya. Batasnya dijelaskan di [bawah](#tentang-enkripsi-end-to-end).
 - **Kunci enkripsi:** dibuat di perangkat dan disimpan dalam keadaan tersegel. Kunci penyegelnya ada di SecureStore di mobile, dienkripsi sistem operasi di desktop, dan dibungkus kunci yang tidak bisa dikeluarkan dari browser di web. Semuanya dihapus saat keluar.
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
@@ -356,9 +360,9 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 
 ### Tentang enkripsi end-to-end
 
-Sebelum Tahap 6 selesai, pesan hanya terlindungi selama perjalanan (TLS), dan **pengelola server secara teknis masih bisa membacanya**. Jangan mengiklankan Chatara sebagai "terenkripsi end-to-end" sebelum tahap itu selesai dan diuji.
+Isi pesan sudah terkunci, di chat 1-on-1 dan grup. **Isi file dan sinyal telepon belum**: keduanya masih terlindungi selama perjalanan saja (TLS), jadi pengelola server secara teknis masih bisa membukanya. Jangan mengiklankan Chatara sebagai "terenkripsi end-to-end" sebelum Tahap 6 selesai dan ditinjau orang yang paham kriptografi.
 
-Rancangannya sudah disiapkan dari awal: server memperlakukan `payload` sebagai data tertutup, dan kolom `enc` menandai versi enkripsinya. Konsekuensinya, pencarian pesan dilakukan di perangkat, bukan di server.
+Karena server tidak bisa membaca pesan, pencariannya nanti dilakukan di perangkat, bukan di server.
 
 Enkripsinya tidak dibuat sendiri, tetapi memakai [vodozemac](https://docs.rs/vodozemac/) dari Matrix (lisensi Apache-2.0). Cara kerjanya, termasuk apa yang tidak dilindungi, ada di [rancangan enkripsi](docs/enkripsi.md).
 
@@ -640,11 +644,11 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 - [x] Percobaan kecil pustaka pilihan di mobile, web, dan desktop
 - [x] Kunci per perangkat, disimpan aman di perangkat
-- [ ] Enkripsi chat 1-on-1, lalu grup
+- [x] Enkripsi chat 1-on-1, lalu grup
 - [ ] Enkripsi file sebelum diunggah
 - [ ] Enkripsi sinyal telepon
 - [ ] Layar verifikasi kode keamanan antara dua pengguna
-- [ ] Cadangan riwayat yang juga terenkripsi
+- [x] Cadangan riwayat yang juga terenkripsi
 - [ ] Minta tinjauan dari orang yang paham kriptografi
 
 **Selesai kalau:** isi `payload` di database tidak bisa dibaca pengelola server, dan perangkat baru tetap bisa bergabung dengan aman.

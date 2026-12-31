@@ -670,7 +670,7 @@ a.summary {
   }
 }
 
-.message .bubble.is-deleted {
+.message .bubble.is-missing {
   border: 1px solid var(--line);
   background: none;
   color: var(--text-soft);

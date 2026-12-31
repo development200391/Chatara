@@ -29,7 +29,7 @@ describe("requestUploadSchema", () => {
 });
 
 describe("newMessageSchema", () => {
-  const text = { id, conversationId: v4, kind: "text", enc: 0, payload: "halo" };
+  const text = { id, conversationId: v4, kind: "text", enc: 1, payload: "halo", roster: "v1" };
   const accepts = (value: object) => newMessageSchema.safeParse(value).success;
 
   test.each(["image", "video", "file", "voice"])("%s wajib punya fileId", (kind) => {

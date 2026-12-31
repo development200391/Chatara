@@ -5,7 +5,7 @@ use vodozemac::{
     Curve25519PublicKey,
     megolm::{
         ExportedSessionKey, GroupSession, GroupSessionPickle, InboundGroupSession,
-        InboundGroupSessionPickle, MegolmMessage, SessionConfig as GroupConfig, SessionKey,
+        InboundGroupSessionPickle, MegolmMessage, SessionConfig as GroupConfig,
     },
     olm::{
         Account, AccountPickle, InboundCreationResult, OlmMessage, Session, SessionConfig,
@@ -120,21 +120,19 @@ enum Command {
         message: Envelope,
     },
     NewGroup,
-    /// Kuncinya mulai dari pesan berikutnya. Yang menerimanya tidak bisa membuka pesan sebelumnya.
-    ShareGroup {
-        group: String,
-    },
     EncryptGroup {
         group: String,
         text: String,
     },
-    OpenGroup {
-        key: String,
-    },
-    /// Untuk cadangan. Berbeda dengan `OpenGroup`, asal kuncinya tidak dibuktikan.
+    /// Mulai dari pesan nomor `from`, atau dari yang paling awal dimiliki. Yang menerimanya tidak
+    /// bisa membuka pesan sebelum itu.
     ExportGroup {
         inbound: String,
+        #[serde(default)]
+        from: u32,
     },
+    /// Siapa pemilik kuncinya tidak dibuktikan di sini. Pengirimnya diketahui dari sesi yang
+    /// membawanya, dan ditulis lagi di dalam setiap pesan.
     ImportGroup {
         key: Zeroizing<String>,
     },
@@ -146,6 +144,7 @@ enum Command {
     SealFile {
         source: String,
         target: String,
+        key: Zeroizing<String>,
     },
     OpenFile {
         source: String,
@@ -194,6 +193,7 @@ fn execute(Request { device_key, command }: Request) -> Answer {
     let inbound_answer = |inbound: InboundGroupSession| {
         Ok(json!({
             "id": inbound.session_id(),
+            "firstIndex": inbound.first_known_index(),
             "inbound": keys.seal(INBOUND, &inbound.pickle()).ok_or("seal")?,
         }))
     };
@@ -305,15 +305,10 @@ fn execute(Request { device_key, command }: Request) -> Answer {
         }
         Command::NewGroup => {
             let group = GroupSession::new(GroupConfig::version_1());
-            Ok(json!({
-                "id": group.session_id(),
-                "key": group.session_key().to_base64(),
-                "group": keys.seal(GROUP, &group.pickle()).ok_or("seal")?,
-            }))
-        }
-        Command::ShareGroup { group } => {
-            let pickle = keys.open::<GroupSessionPickle>(GROUP, &group).ok_or("invalid_group")?;
-            Ok(json!({ "key": GroupSession::from(pickle).session_key().to_base64() }))
+            let inbound = InboundGroupSession::new(&group.session_key(), GroupConfig::version_1());
+            let mut answer = inbound_answer(inbound)?;
+            answer["group"] = keys.seal(GROUP, &group.pickle()).ok_or("seal")?.into();
+            Ok(answer)
         }
         Command::EncryptGroup { group, text } => {
             let pickle = keys.open::<GroupSessionPickle>(GROUP, &group).ok_or("invalid_group")?;
@@ -321,14 +316,12 @@ fn execute(Request { device_key, command }: Request) -> Answer {
             let body = group.encrypt(text).to_base64();
             Ok(json!({ "group": keys.seal(GROUP, &group.pickle()).ok_or("seal")?, "body": body }))
         }
-        Command::OpenGroup { key } => {
-            let key = SessionKey::from_base64(&Zeroizing::new(key)).map_err(|_| "invalid_key")?;
-            inbound_answer(InboundGroupSession::new(&key, GroupConfig::version_1()))
-        }
-        Command::ExportGroup { inbound } => {
+        Command::ExportGroup { inbound, from } => {
             let pickle =
                 keys.open::<InboundGroupSessionPickle>(INBOUND, &inbound).ok_or("invalid_group")?;
-            let key = InboundGroupSession::from(pickle).export_at_first_known_index();
+            let mut inbound = InboundGroupSession::from(pickle);
+            let first = from.max(inbound.first_known_index());
+            let key = inbound.export_at(first).ok_or("invalid_group")?;
             Ok(json!({ "key": key.to_base64() }))
         }
         Command::ImportGroup { key } => {
@@ -343,14 +336,10 @@ fn execute(Request { device_key, command }: Request) -> Answer {
                 InboundGroupSession::from(pickle).decrypt(&message).map_err(|_| "undecryptable")?;
             Ok(json!({ "text": text_from(opened.plaintext)?, "index": opened.message_index }))
         }
-        Command::SealFile { source, target } => {
-            let mut key = Zeroizing::new([0; 32]);
-            getrandom::fill(key.as_mut()).map_err(|_| "random")?;
+        Command::SealFile { source, target, key } => {
+            let key = decode_key(&key)?;
             let digest = convert(&source, &target, &key, Direction::Seal).ok_or("file")?;
-            Ok(json!({
-                "key": STANDARD_NO_PAD.encode(key.as_ref()),
-                "digest": STANDARD_NO_PAD.encode(digest),
-            }))
+            Ok(json!({ "digest": STANDARD_NO_PAD.encode(digest) }))
         }
         Command::OpenFile { source, target, key, digest } => {
             let found = convert(&source, &target, &*decode_key(&key)?, Direction::Open);

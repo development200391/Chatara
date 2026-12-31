@@ -98,23 +98,41 @@ export function countsAsUnread(
 
 export const isDeleted = ({ payload }: Pick<LocalMessage, "payload">) => payload === "";
 
+/** Isinya bisa dibaca, atau memang sudah dihapus. */
+export const isOpened = ({ enc }: Pick<LocalMessage, "enc">) => enc === 0;
+/** Kuncinya belum sampai di perangkat ini. */
+export const isLocked = (message: Pick<LocalMessage, "enc" | "payload">) =>
+  !isOpened(message) && !isDeleted(message);
+
+/** Pesan yang isinya hilang karena `deletes`. Orang lain tidak bisa menghapusnya. */
+export function erasedBy(deletes: Pick<LocalMessage, "senderId" | "targetId">[]) {
+  const isAimed = (id: string | null, sender: string) =>
+    deletes.some(({ senderId, targetId }) => targetId === id && senderId === sender);
+  return ({ id, senderId, kind, targetId }: LocalMessage) =>
+    isAimed(id, senderId) || (kind === "edit" && isAimed(targetId, senderId));
+}
+
 /** Pesan seperti yang dilihat pengguna: isinya hasil edit terakhir, atau kosong kalau dihapus. */
 export function withChanges(messages: LocalMessage[], changes: LocalMessage[]): LocalMessage[] {
   // Yang belum terkirim ditulis paling akhir.
   const inOrder = changes
-    .filter(({ kind, status }) => isChangeKind(kind) && status !== "failed")
+    .filter((change) => isChangeKind(change.kind) && change.status !== "failed" && isOpened(change))
     // Isinya dikosongkan server kalau pesan aslinya tidak boleh dilihat.
     .filter((change) => change.kind === "delete" || !isDeleted(change))
     .sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || (a.id < b.id ? -1 : 1));
-  const latest = new Map<string | null, LocalMessage>();
+  // Server tidak dipercaya soal ini, jadi pengirimnya dicocokkan lagi di sini.
+  const nameOf = (id: string | null, { senderId }: LocalMessage) => `${id}:${senderId}`;
+  const latest = new Map<string, LocalMessage>();
   for (const change of inOrder) {
-    if (latest.get(change.targetId)?.kind !== "delete") latest.set(change.targetId, change);
+    const target = nameOf(change.targetId, change);
+    if (latest.get(target)?.kind !== "delete") latest.set(target, change);
   }
   return messages.map((message) => {
-    const change = latest.get(message.id);
+    const change = latest.get(nameOf(message.id, message));
     if (!change || isDeleted(message)) return message;
     return {
       ...message,
+      enc: change.enc,
       payload: change.payload,
       isEdited: change.kind === "edit",
       isChanging: change.status !== "sent",

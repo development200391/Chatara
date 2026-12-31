@@ -67,7 +67,8 @@ function group() {
   const sender = device();
   const receiver = device();
   const made = sender.crypto("newGroup", {});
-  const opened = receiver.crypto("openGroup", { key: made.key });
+  const { key } = sender.crypto("exportGroup", { inbound: made.inbound });
+  const opened = receiver.crypto("importGroup", { key });
   return { sender, receiver, made, opened };
 }
 
@@ -198,13 +199,38 @@ describe("grup", () => {
   test("kunci yang dibagikan belakangan tidak membuka pesan sebelumnya", () => {
     const { sender, receiver, made } = group();
     const one = sender.crypto("encryptGroup", { group: made.group, text: "satu" });
-    const { key } = sender.crypto("shareGroup", { group: one.group });
+    const { key } = sender.crypto("exportGroup", { inbound: made.inbound, from: 1 });
     const two = sender.crypto("encryptGroup", { group: one.group, text: "dua" });
-    const { inbound, id } = receiver.crypto("openGroup", { key });
+    const { inbound, id, firstIndex } = receiver.crypto("importGroup", { key });
     expect(id).toBe(made.id);
+    expect(firstIndex).toBe(1);
     const open = (body: string) => receiver.crypto("decryptGroup", { inbound, body });
     expect(open(two.body)).toEqual({ text: "dua", index: 1 });
     rejects("undecryptable", () => open(one.body), key);
+  });
+
+  test("newGroup: pembuatnya bisa membuka semuanya, mulai dari 0", () => {
+    const { crypto } = device();
+    const made = crypto("newGroup", {});
+    expect(made.firstIndex).toBe(0);
+    expect(made).not.toHaveProperty("key");
+    const { body } = crypto("encryptGroup", { group: made.group, text: "sendiri" });
+    expect(crypto("decryptGroup", { inbound: made.inbound, body }).text).toBe("sendiri");
+  });
+
+  test("from lebih kecil dari yang dimiliki: dipakai yang dimiliki", () => {
+    const { sender, receiver, made } = group();
+    const { key } = sender.crypto("exportGroup", { inbound: made.inbound, from: 3 });
+    const late = receiver.crypto("importGroup", { key });
+    for (const from of [undefined, 0, 2]) {
+      const again = receiver.crypto("exportGroup", {
+        inbound: late.inbound,
+        ...(from !== undefined && { from }),
+      });
+      expect(receiver.crypto("importGroup", { key: again.key }).firstIndex).toBe(3);
+    }
+    const further = receiver.crypto("exportGroup", { inbound: late.inbound, from: 7 });
+    expect(receiver.crypto("importGroup", { key: further.key }).firstIndex).toBe(7);
   });
 
   test("id sama dan index naik", () => {
@@ -307,7 +333,7 @@ describe("ditolak", () => {
       "undecryptable",
       () => receiver.crypto("decryptGroup", { inbound: opened.inbound, body: altered(body) }),
       "rahasia",
-      made.key,
+      sender.crypto("exportGroup", { inbound: made.inbound }).key,
     );
   });
 
@@ -354,7 +380,7 @@ describe("ditolak", () => {
     rejects("invalid_message", () =>
       receiver.crypto("decryptGroup", { inbound: opened.inbound, body: "!!" }),
     );
-    rejects("invalid_key", () => receiver.crypto("openGroup", { key: "!!kunci!!" }), "!!kunci!!");
+    rejects("invalid_key", () => receiver.crypto("importGroup", { key: "!!kunci!!" }), "!!kunci!!");
   });
 
   test.each([
@@ -610,9 +636,10 @@ describe("segel", () => {
     expect(account).not.toBe(own.account);
     expect(Buffer.from(account, "base64").includes(code)).toBe(false);
 
-    const { key } = crypto("newGroup", {});
-    const first = crypto("openGroup", { key }).inbound;
-    const second = crypto("openGroup", { key }).inbound;
+    const { inbound } = crypto("newGroup", {});
+    const { key } = crypto("exportGroup", { inbound });
+    const first = crypto("importGroup", { key }).inbound;
+    const second = crypto("importGroup", { key }).inbound;
     expect(first).not.toBe(second);
 
     const ratchet = Buffer.from(key, "base64").subarray(5, 37);
@@ -631,6 +658,10 @@ const CHUNK = 65_536;
 const SEALED_CHUNK = CHUNK + 16;
 const MIB = 1024 * 1024;
 
+const newFileKey = () => randomBytes(32).toString("base64").replace(/=+$/, "");
+async function seal(file: Blob, key = newFileKey()) {
+  return { key, ...(await library.sealFile(file, key)) };
+}
 const fileOf = (size: number) => new Blob([randomBytes(size)], { type: "image/png" });
 const bytesOf = async (blob: Blob) => Buffer.from(await blob.arrayBuffer());
 const sha256 = (bytes: Buffer) =>
@@ -641,7 +672,7 @@ describe("file", () => {
     "%i byte utuh bolak-balik",
     async (size) => {
       const file = fileOf(size);
-      const { sealed, key, digest } = await library.sealFile(file);
+      const { sealed, key, digest } = await seal(file);
       expect(sealed.size).toBe(size + 16 * Math.ceil(size / CHUNK));
       expect(digest).toBe(sha256(await bytesOf(sealed)));
       const opened = await library.openFile(sealed, { key, digest });
@@ -652,16 +683,33 @@ describe("file", () => {
 
   // Android (`files::convert`) selalu menulis satu potongan, juga untuk file kosong.
   test("file kosong tetap terkunci sebagai satu potongan", async () => {
-    const { sealed, key, digest } = await library.sealFile(new Blob([]));
+    const { sealed, key, digest } = await seal(new Blob([]));
     expect((await library.openFile(sealed, { key, digest })).size).toBe(0);
     expect(sealed.size).toBe(16);
   });
 
-  test("dua kali dikunci hasilnya berbeda", async () => {
+  test("kunci dan isi sama: hasilnya sama persis", async () => {
+    const file = fileOf(MIB + 1);
+    const first = await seal(file);
+    const second = await seal(file, first.key);
+    expect(second.digest).toBe(first.digest);
+    expect((await bytesOf(first.sealed)).equals(await bytesOf(second.sealed))).toBe(true);
+    expect(await library.sealFile(file, first.key)).not.toHaveProperty("key");
+  });
+
+  test.each(["!!", "", "A".repeat(42), "A".repeat(47)])(
+    "kunci %j ditolak saat mengunci",
+    async (key) => {
+      await expect(library.sealFile(new Blob(["abc"]), key)).rejects.toMatchObject({
+        code: "invalid_key",
+      });
+    },
+  );
+
+  test("kunci lain hasilnya berbeda", async () => {
     const file = fileOf(100);
-    const first = await library.sealFile(file);
-    const second = await library.sealFile(file);
-    expect(second.key).not.toBe(first.key);
+    const first = await seal(file);
+    const second = await seal(file);
     expect(second.digest).not.toBe(first.digest);
     expect((await bytesOf(first.sealed)).equals(await bytesOf(second.sealed))).toBe(false);
   });
@@ -694,7 +742,7 @@ describe("file", () => {
     ],
     ["potongan tambahan", (bytes) => Buffer.concat([bytes, chunk(bytes, 0)])],
   ])("%s", async (_, change) => {
-    const { sealed, key, digest } = await library.sealFile(fileOf(MIB + 1));
+    const { sealed, key, digest } = await seal(fileOf(MIB + 1));
     const changed = change(await bytesOf(sealed));
     await refused(new Blob([new Uint8Array(changed)]), { key, digest });
     // Pengirim bisa menghitung sidik jari baru, jadi potongannya sendiri harus ketahuan.
@@ -702,8 +750,8 @@ describe("file", () => {
   });
 
   test("kunci atau sidik jari lain", async () => {
-    const { sealed, key, digest } = await library.sealFile(fileOf(1000));
-    const other = await library.sealFile(fileOf(1000));
+    const { sealed, key, digest } = await seal(fileOf(1000));
+    const other = await seal(fileOf(1000));
     await refused(sealed, { key: other.key, digest });
     await refused(sealed, { key, digest: other.digest });
   });
@@ -756,7 +804,7 @@ describe("loadCrypto", () => {
     const own = await loaded();
     const file = fileOf(MIB);
     const seal = async (times: number) => {
-      for (let i = 0; i < times; i++) await own.library.sealFile(file);
+      for (let i = 0; i < times; i++) await own.library.sealFile(file, newFileKey());
     };
     await seal(3);
     const size = own.memory.buffer.byteLength;
@@ -779,7 +827,7 @@ describe("loadCrypto", () => {
 });
 
 test.each(["!!", "", "A".repeat(42), "A".repeat(47)])("kunci file %j ditolak", async (key) => {
-  const { sealed, digest } = await library.sealFile(new Blob(["abc"]));
+  const { sealed, digest } = await seal(new Blob(["abc"]));
   await expect(library.openFile(sealed, { key, digest })).rejects.toMatchObject({
     code: "invalid_key",
   });

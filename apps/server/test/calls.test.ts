@@ -24,6 +24,7 @@ import {
   hasServices,
   login,
   messagesIn,
+  newMessage,
   openChat,
   redis,
   secret,
@@ -545,19 +546,12 @@ describe.skipIf(!hasServices)("panggilan", () => {
     const [record] = await messagesIn(id);
     const send = async (extra: object) =>
       sendReplySchema.parse(
-        await caller.timeout(3000).emitWithAck("message:send", {
-          id: uuidv7(),
-          conversationId: id,
-          kind: "text",
-          enc: 0,
-          payload: "halo",
-          ...extra,
-        }),
+        await caller.timeout(3000).emitWithAck("message:send", await newMessage(id, extra)),
       );
     for (const extra of [
       { targetId: record?.id },
       { targetId: record?.id, kind: "edit" },
-      { targetId: record?.id, kind: "delete", payload: "" },
+      { targetId: record?.id, kind: "delete" },
       { kind: "call", payload: '{"kind":"voice","outcome":"missed","seconds":0}' },
     ]) {
       expect(await send(extra)).toMatchObject(failed("invalid_request"));

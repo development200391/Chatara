@@ -1,6 +1,6 @@
 import type { Conversation, MemberReceipt, Message, MessagePage, User } from "@chatara/shared";
 
-/** Pesan di perangkat ini, termasuk yang belum terkirim. */
+/** Pesan di perangkat ini, termasuk yang belum terkirim. Isinya sudah dibuka kalau `enc` 0. */
 export interface LocalMessage extends Omit<Message, "seq"> {
   /** Kosong selama server belum menerimanya. */
   seq?: number;
@@ -59,10 +59,15 @@ export interface ChatStore {
   saveOlder(conversationId: string, page: MessagePage): Promise<void>;
 
   /**
-   * Mengosongkan isi pesan yang dihapus, juga semua editannya. Hasilnya ID filenya, untuk dihapus
-   * dari perangkat.
+   * Mengosongkan isi pesan yang dituju `deletes`, juga semua editannya, kalau memang milik orang
+   * yang sama. Hasilnya ID filenya, untuk dihapus dari perangkat.
    */
-  erase(ids: string[]): Promise<string[]>;
+  erase(deletes: Omit<Message, "seq">[]): Promise<string[]>;
+
+  /** Yang kuncinya belum didapat. */
+  listLocked(): Promise<LocalMessage[]>;
+  /** Menyimpan isi yang sudah terbuka. Yang sementara itu sudah dihapus dibiarkan. */
+  unlock(messages: LocalMessage[]): Promise<void>;
 
   addPending(message: LocalMessage): Promise<void>;
   /** Yang masih menunggu diunggah atau dikirim, urut dari yang paling dulu ditulis. */

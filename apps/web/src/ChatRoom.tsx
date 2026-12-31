@@ -7,6 +7,7 @@ import {
   callRecordOf,
   currentMembers,
   describeEvent,
+  describeMissing,
   formatDay,
   formatTime,
   isDeleted,
@@ -358,7 +359,7 @@ function MessageBubble({
 }: MessageBubbleProps) {
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
-  const deleted = isDeleted(message);
+  const missing = describeMissing(message);
 
   // Di sisi yang menghadap ke tengah, supaya jamnya tetap rata dengan pinggir pesan.
   const options = actions.length > 0 && (
@@ -390,7 +391,7 @@ function MessageBubble({
   return (
     <article className={progress ? "message is-own" : "message"} id={message.id}>
       {sender && <strong>{sender}</strong>}
-      {quote && !deleted && (
+      {quote && !missing && (
         <button
           type="button"
           className="quote-button"
@@ -403,8 +404,8 @@ function MessageBubble({
       )}
       {file ? (
         <FileContent file={file} />
-      ) : deleted ? (
-        <p className="bubble is-deleted">Pesan ini dihapus</p>
+      ) : missing ? (
+        <p className="bubble is-missing">{missing}</p>
       ) : (
         <p className="bubble">
           {text ?? <em>Pesan ini belum didukung. Muat ulang halamannya.</em>}
@@ -414,7 +415,7 @@ function MessageBubble({
         {progress && options}
         <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
         {message.isEdited && " · Diedit"}
-        {progress && !deleted && <Ticks progress={progress} />}
+        {progress && !missing && <Ticks progress={progress} />}
         {progress === "pending" && " · Menunggu"}
         {!progress && options}
         {message.status === "uploading" && file && (

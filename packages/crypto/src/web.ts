@@ -12,7 +12,8 @@ type Exports = {
 
 export interface WebCrypto {
   run: RunCrypto;
-  sealFile(file: Blob): Promise<{ sealed: Blob } & FileSecret>;
+  /** `key` 32 byte acak, dan hanya untuk satu file. */
+  sealFile(file: Blob, key: string): Promise<{ sealed: Blob; digest: string }>;
   /** Gagal kalau isinya bukan yang dikirim. */
   openFile(sealed: Blob, secret: FileSecret): Promise<Blob>;
 }
@@ -99,10 +100,9 @@ export async function loadCrypto(wasm: BufferSource): Promise<WebCrypto> {
       bytes.fill(0);
       return new TextDecoder().decode(answer);
     },
-    async sealFile(file) {
-      const key = crypto.getRandomValues(new Uint8Array(32));
-      const { blob, digest } = await convert(file, key, true);
-      return { sealed: blob, key: toBase64(key), digest };
+    async sealFile(file, key) {
+      const { blob, digest } = await convert(file, readKey(key), true);
+      return { sealed: blob, digest };
     },
     async openFile(sealed, { key, digest }) {
       const { blob, digest: found } = await convert(sealed, readKey(key), false);

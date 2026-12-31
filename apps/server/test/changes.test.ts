@@ -22,6 +22,7 @@ import {
   hasServices,
   login,
   messagesIn,
+  newMessage,
   openChat,
   useLogin,
   uuidv7,
@@ -81,27 +82,22 @@ describe.skipIf(!hasServices)("balas, edit, dan hapus", () => {
   };
   const got = (socket: Socket) => inboxes.get(socket) as Message[];
 
-  const draft = (conversationId: string, extra: object = {}) => ({
-    id: uuidv7(),
-    conversationId,
-    kind: "text",
-    enc: 0,
-    payload: "halo",
-    ...extra,
-  });
   const send = async (socket: Socket, input: object) =>
     sendReplySchema.parse(await socket.timeout(5000).emitWithAck("message:send", input));
   /** Kirim yang harus berhasil. Hasilnya ID dan seq pesannya. */
   const sent = async (socket: Socket, conversationId: string, extra: object = {}) => {
-    const input = draft(conversationId, extra);
+    const input = await newMessage(conversationId, extra);
     const reply = await send(socket, input);
     if (!reply.ok) throw new Error(`gagal: ${reply.message}`);
     return { ...input, seq: reply.seq };
   };
   const refused = async (socket: Socket, conversationId: string, extra: object, error: string) =>
-    expect(await send(socket, draft(conversationId, extra))).toMatchObject({ ok: false, error });
+    expect(await send(socket, await newMessage(conversationId, extra))).toMatchObject({
+      ok: false,
+      error,
+    });
   const edit = (targetId: string, payload = "diubah") => ({ kind: "edit", targetId, payload });
-  const remove = (targetId: string) => ({ kind: "delete", targetId, payload: "" });
+  const remove = (targetId: string) => ({ kind: "delete", targetId, payload: "hapus" });
 
   const chat = async () => {
     const a = await login("web");
@@ -189,7 +185,7 @@ describe.skipIf(!hasServices)("balas, edit, dan hapus", () => {
     await sent(sa, id, remove(text.id));
     await refused(sa, id, edit(text.id), "invalid_request");
     await refused(sa, id, remove(text.id), "invalid_request");
-    expect(await payloads(id)).toEqual(["", "foto", "", "", ""]);
+    expect(await payloads(id)).toEqual(["", "foto", "", "", "hapus"]);
   });
 
   test("yang sudah keluar dari grup: not_found", async () => {
@@ -207,7 +203,7 @@ describe.skipIf(!hasServices)("balas, edit, dan hapus", () => {
     const { id, sa, sb } = await chat();
     const text = await sent(sa, id);
     for (const change of [edit(text.id), remove(text.id)]) {
-      const input = draft(id, change);
+      const input = await newMessage(id, change);
       const first = await send(sa, input);
       expect(await send(sa, input)).toEqual(first);
     }
@@ -221,8 +217,13 @@ describe.skipIf(!hasServices)("balas, edit, dan hapus", () => {
     await sent(sa, id, edit(text.id, "rahasia"));
     await sent(sb, id, { targetId: text.id, payload: "balasan" });
     await sent(sa, id, remove(text.id));
-    expect(await payloads(id)).toEqual(["", "", "balasan", ""]);
-    expect((await history(b, id)).map((each) => each.payload)).toEqual(["", "", "balasan", ""]);
+    expect(await payloads(id)).toEqual(["", "", "balasan", "hapus"]);
+    expect((await history(b, id)).map((each) => each.payload)).toEqual([
+      "",
+      "",
+      "balasan",
+      "hapus",
+    ]);
     expect((await history(b, id)).map((each) => each.targetId)).toEqual([
       null,
       text.id,

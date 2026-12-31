@@ -58,6 +58,26 @@ test("database versi 3 naik ke versi 4 tanpa kehilangan chat", async () => {
   expect(await next.keys.read("account")).toBe("a");
 });
 
+test("database versi 4 naik ke versi 5: pesan terkunci ditemukan", async () => {
+  const old = new Dexie("chatara-lama");
+  old.version(1).stores({ conversations: "id", messages: "id, [conversationId+seq], status" });
+  old.version(2).stores({ files: "id" });
+  old.version(3).stores({ messages: "id, [conversationId+seq], status, targetId" });
+  old.version(4).stores({ keys: "name" });
+  const known = { ...conversation(A, 2), syncedSeq: 2, firstSeq: 1, hasOlder: false };
+  const first = { ...message(1), status: "sent" as const };
+  const sealed = { ...message(2), enc: 1, status: "sent" as const };
+  await old.table("conversations").put(known);
+  await old.table("messages").bulkPut([first, sealed]);
+  await old.table("keys").put({ name: "account", value: "a" });
+  old.close();
+
+  const next = open("lama");
+  expect(await next.listMessages(A, 10)).toEqual([first, sealed]);
+  expect(await next.listLocked()).toEqual([sealed]);
+  expect(await next.keys.read("account")).toBe("a");
+});
+
 const bounds = () => boundsOf(store);
 
 test("database versi 2 yang pesannya tanpa targetId tetap terbaca", async () => {

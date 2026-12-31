@@ -19,6 +19,7 @@ import {
 } from "../src/db/schema.ts";
 import { createLocalStorage } from "../src/files/localStorage.ts";
 import type { FileStorage } from "../src/files/storage.ts";
+import { findRoster } from "../src/keys/keys.ts";
 import { createRedis } from "../src/redis.ts";
 
 const { DATABASE_URL, REDIS_URL } = process.env;
@@ -201,3 +202,24 @@ export const lastSeqOf = async (id: string) => {
   const [row] = await database.db.select().from(conversations).where(eq(conversations.id, id));
   return row?.lastSeq;
 };
+/** `version` daftar perangkat yang berlaku. Kosong kalau percakapannya tidak ada. */
+export const rosterVersion = async (conversationId: string) => {
+  const member = (
+    await database.db
+      .select()
+      .from(conversationMembers)
+      .where(eq(conversationMembers.conversationId, conversationId))
+  ).find((each) => each.leftSeq === null);
+  if (!member) return "";
+  return (await findRoster(database.db, member.userId, conversationId)).version;
+};
+/** Pesan seperti buatan aplikasi, memakai daftar perangkat yang berlaku saat ini. */
+export const newMessage = async (conversationId: string, extra: object = {}) => ({
+  id: uuidv7(),
+  conversationId,
+  kind: "text",
+  enc: 1,
+  payload: "halo",
+  roster: await rosterVersion(conversationId),
+  ...extra,
+});

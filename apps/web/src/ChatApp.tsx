@@ -2,6 +2,7 @@ import {
   type ChatClient,
   callRecordOf,
   createChatClient,
+  createCipher,
   createKeyring,
   type Keyring,
   titleOf,
@@ -165,13 +166,15 @@ function useChat(userId: string, crypto: DeviceCrypto, onProfileChange: (user: U
 
   useEffect(() => {
     const store = openStore(userId);
-    const keyring = createKeyring({ userId, api: api.keys, store: store.keys, crypto });
+    const own = { userId, store: store.keys, crypto };
+    const keyring = createKeyring({ ...own, api: api.keys });
     const client = createChatClient({
       url: desktop?.serverUrl,
       userId,
       api: api.chat,
       store,
       keyring,
+      cipher: createCipher({ ...own, api: api.cipher, keyring }),
       files: createTransport(store.files),
       onOnlineChange: setOnline,
       onProfileChange,

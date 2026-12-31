@@ -3,10 +3,13 @@ import {
   type ClaimedPrekeys,
   claimPrekeysSchema,
   clearInboxSchema,
+  findBackupsSchema,
   type InboxItem,
+  type KeyBackup,
   type KeyStatus,
   type Roster,
   registerKeysSchema,
+  saveBackupsSchema,
   sendEnvelopesSchema,
 } from "@chatara/shared";
 import type { FastifyInstance } from "fastify";
@@ -19,10 +22,12 @@ import {
   addPrekeys,
   claimPrekeys,
   clearInbox,
+  findBackups,
   findInbox,
   findKeyStatus,
   findRoster,
   registerKeys,
+  saveBackups,
   saveEnvelopes,
 } from "./keys.ts";
 
@@ -61,6 +66,22 @@ export async function keyRoutes(
     const { ids } = parseInput(clearInboxSchema, request.body);
     await clearInbox(db, request.session.deviceId, ids);
     return reply.code(204).send();
+  });
+
+  app.post("/keys/backups", async (request, reply) => {
+    const { backups } = parseInput(saveBackupsSchema, request.body);
+    const { userId } = request.session;
+    await enforceLimits(redis, "menyimpan cadangan kunci", [
+      { key: `backups:${userId}`, max: 50_000, windowSeconds: DAY, cost: backups.length },
+    ]);
+    await saveBackups(db, userId, backups);
+    return reply.code(204).send();
+  });
+
+  // POST, karena daftarnya bisa terlalu panjang untuk alamat.
+  app.post("/keys/backups/find", (request): Promise<KeyBackup[]> => {
+    const { groups } = parseInput(findBackupsSchema, request.body);
+    return findBackups(db, request.session.userId, groups);
   });
 
   app.get("/conversations/:id/devices", (request): Promise<Roster> => {

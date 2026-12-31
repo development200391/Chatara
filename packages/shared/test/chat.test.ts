@@ -91,9 +91,9 @@ describe("receiptSchema", () => {
 });
 
 describe("newMessageSchema: balas, edit, dan hapus", () => {
-  const text = { id, conversationId: id, kind: "text", enc: 0, payload: "halo" };
+  const text = { id, conversationId: id, kind: "text", enc: 1, payload: "halo", roster: "v1" };
   const edit = { ...text, kind: "edit", targetId: id };
-  const remove = { ...edit, kind: "delete", payload: "" };
+  const remove = { ...edit, kind: "delete" };
   const file = { ...text, kind: "file", fileId: id };
   const valid = (value: object) => newMessageSchema.safeParse(value).success;
 
@@ -107,10 +107,13 @@ describe("newMessageSchema: balas, edit, dan hapus", () => {
     { ...edit, targetId: undefined },
     { ...remove, targetId: undefined },
     { ...edit, targetId: "abc" },
-    { ...remove, payload: "isi" },
+    { ...remove, payload: "" },
     { ...edit, payload: "" },
     { ...text, payload: "" },
     { ...file, payload: "" },
+    { ...text, enc: 0 },
+    { ...text, roster: undefined },
+    { ...text, roster: "x".repeat(65) },
     { ...edit, fileId: id },
     { ...remove, fileId: id },
     { ...text, fileId: id },

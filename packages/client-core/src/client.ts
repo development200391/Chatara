@@ -9,6 +9,7 @@ import {
   type MessagesQuery,
   type NewMessage,
   type Receipt,
+  type SendReply,
   type ServerEvents,
   type User,
 } from "@chatara/shared";
@@ -16,11 +17,12 @@ import { io, type Socket } from "socket.io-client";
 import { createActivity } from "./activity.ts";
 import { ApiFailure } from "./api.ts";
 import { type CallMedia, createCalls } from "./calls.ts";
+import type { Cipher } from "./cipher.ts";
 import { type Attachment, keepsOrder, packFile, unpackFile } from "./file.ts";
 import { createId } from "./id.ts";
 import type { Keyring } from "./keyring.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
-import { countsAsUnread } from "./rules.ts";
+import { countsAsUnread, isOpened } from "./rules.ts";
 import type { ChatStore, LocalMessage, UnsentStatus } from "./store.ts";
 import { packText } from "./text.ts";
 import { createTransfers, type FileApi, type FileTransport } from "./transfers.ts";
@@ -32,11 +34,19 @@ const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
 const REPORT_DELAY_MS = 250;
 const RECEIPT_DELAY_MS = 100;
+/** Percobaan mengirim lagi, kalau daftar perangkatnya berubah tepat saat pesannya dikunci. */
+const SEAL_ATTEMPTS = 3;
 
 /** Kegagalan yang tidak akan berhasil walau dikirim ulang. */
 const permanentErrors: ErrorCode[] = ["invalid_request", "not_found", "forbidden"];
 /** Batas harian file baru pulih besok, jadi pengguna yang menentukan kapan diulang. */
 const permanentUploadErrors: ApiFailure["code"][] = [...permanentErrors, "rate_limited"];
+
+/** Kegagalan dari API sebelum pesannya terkirim, dalam bentuk jawaban yang sama. */
+function toReply(error: unknown): SendReply {
+  if (!(error instanceof ApiFailure) || error.code === "offline") throw error;
+  return { ok: false, error: error.code, message: error.message };
+}
 
 /** Edit dan hapus tidak menambah apa pun di layar. */
 const hasOnlyChanges = ({ messages }: MessagePage) =>
@@ -57,6 +67,7 @@ interface ChatClientOptions {
   api: ChatApi;
   store: ChatStore;
   keyring: Keyring;
+  cipher: Cipher;
   files: FileTransport;
   onOnlineChange?: (online: boolean) => void;
   /** Profil sendiri diubah, bisa juga dari perangkat lain. */
@@ -82,6 +93,7 @@ export function createChatClient({
   api,
   store,
   keyring,
+  cipher,
   files,
   onOnlineChange,
   onProfileChange,
@@ -135,11 +147,18 @@ export function createChatClient({
    * Isi pesan yang dihapus juga hilang dari perangkat ini. Dipanggil sebelum pesan `delete`-nya
    * disimpan, supaya diulang kalau aplikasinya mati di tengah jalan.
    */
-  async function eraseTargets(received: Message[]) {
-    const ids = received.flatMap(({ kind, targetId }) =>
-      kind === "delete" && targetId ? [targetId] : [],
-    );
-    if (ids.length > 0) await removeFiles(await store.erase(ids));
+  async function eraseTargets(received: Omit<Message, "seq">[]) {
+    const deletes = received.filter((message) => message.kind === "delete" && isOpened(message));
+    if (deletes.length > 0) await removeFiles(await store.erase(deletes));
+  }
+
+  /** Tersambung, dan kunci akunnya sudah ada di perangkat ini. */
+  const isReady = () => socket.connected && keyring.state() === "ready";
+
+  /** Mengambil satu halaman pesan, dengan isi yang sudah dibuka. */
+  async function fetchPage(conversationId: string, query: MessagesQuery): Promise<MessagePage> {
+    const page = await api.listMessages(conversationId, query);
+    return { ...page, messages: await cipher.open(page.messages) };
   }
 
   /** Mengambil pesan yang lebih lama, sampai ada yang bisa ditampilkan. */
@@ -148,7 +167,7 @@ export function createChatClient({
     while (hasMore) {
       const conversation = await store.getConversation(conversationId);
       if (!conversation?.hasOlder || conversation.firstSeq === undefined) return;
-      const page = await api.listMessages(conversationId, { before: conversation.firstSeq });
+      const page = await fetchPage(conversationId, { before: conversation.firstSeq });
       await store.saveOlder(conversationId, page);
       hasMore = page.hasMore && hasOnlyChanges(page);
     }
@@ -159,7 +178,7 @@ export function createChatClient({
     let hasMore = true;
     while (hasMore) {
       const after = (await store.getConversation(conversationId))?.syncedSeq;
-      const page = await api.listMessages(conversationId, after === undefined ? {} : { after });
+      const page = await fetchPage(conversationId, after === undefined ? {} : { after });
       await eraseTargets(page.messages);
       await store.saveNewer(conversationId, page);
       // Halaman pertama berisi pesan terbaru, dan sisanya adalah pesan lama.
@@ -192,18 +211,23 @@ export function createChatClient({
     }
   }
 
+  /** Menyimpan pesan yang isinya sudah dibuka. */
+  async function accept(message: Message) {
+    const { conversationId, seq, senderId } = message;
+    await eraseTargets([message]);
+    const isNext = await store.receive(message);
+    if (isNext || (await store.getConversation(conversationId))) {
+      if (!isNext) await catchUp(conversationId);
+      if (senderId !== userId) report({ conversationId, type: "delivered", seq });
+    } else {
+      // Chat baru dari orang lain: ambil dulu daftar percakapannya.
+      sync.run();
+    }
+  }
+
   const receive = (message: Message) =>
     inOrder(message.conversationId, async () => {
-      const { conversationId, seq, senderId } = message;
-      await eraseTargets([message]);
-      const isNext = await store.receive(message);
-      if (isNext || (await store.getConversation(conversationId))) {
-        if (!isNext) await catchUp(conversationId);
-        if (senderId !== userId) report({ conversationId, type: "delivered", seq });
-      } else {
-        // Chat baru dari orang lain: ambil dulu daftar percakapannya.
-        sync.run();
-      }
+      for (const opened of await cipher.open([message])) await accept(opened);
     });
 
   const syncConversation = (conversation: Conversation) =>
@@ -250,7 +274,28 @@ export function createChatClient({
 
   const keys = createWorker(keyring.sync);
 
+  const backup = createWorker(async () => {
+    if (isReady()) await cipher.saveBackups();
+  });
+
+  /** Mengambil kunci yang baru sampai, lalu membuka pesan yang tadinya belum bisa dibuka. */
+  const unlocker = createWorker(async () => {
+    if (!isReady()) return;
+    await cipher.receiveKeys();
+    const locked = await store.listLocked();
+    for (const id of new Set(locked.map(({ conversationId }) => conversationId))) {
+      await inOrder(id, async () => {
+        const messages = locked.filter(({ conversationId }) => conversationId === id);
+        const opened = (await cipher.open(messages)).filter(isOpened);
+        await eraseTargets(opened);
+        await store.unlock(opened);
+      });
+    }
+    backup.run();
+  });
+
   const sync = createWorker(async () => {
+    if (!isReady()) return;
     const conversations = await listConversations();
     await saveConversations(conversations);
     for (const message of unannounced) {
@@ -267,7 +312,7 @@ export function createChatClient({
     if (failure) throw new Error("Sebagian percakapan gagal disinkronkan", { cause: failure });
   });
 
-  async function deliver(message: NewMessage) {
+  async function emitMessage(message: NewMessage): Promise<SendReply> {
     try {
       return await socket.timeout(REPLY_TIMEOUT_MS).emitWithAck("message:send", message);
     } catch (error) {
@@ -275,6 +320,27 @@ export function createChatClient({
       // menyambung ulang, karena Socket.IO sendiri baru sadar setelah puluhan detik.
       socket.io.engine?.close();
       throw error;
+    }
+  }
+
+  /** Mengunci dan mengirim satu pesan. */
+  async function deliver(message: Omit<Message, "seq">): Promise<SendReply> {
+    const { id, conversationId, kind, targetId } = message;
+    const file = unpackFile(message);
+    const conversation = await store.getConversation(conversationId);
+    const members = conversation?.members.filter(({ role }) => role !== "left") ?? [];
+    const memberIds = members.map((member) => member.id);
+    for (let attempt = 1; ; attempt++) {
+      const reply = await emitMessage({
+        ...(await cipher.seal(message, memberIds)),
+        id,
+        conversationId,
+        kind: kind as NewMessage["kind"],
+        ...(targetId && { targetId }),
+        ...(file && { fileId: file.id }),
+      });
+      if (reply.ok || reply.error !== "conflict" || attempt === SEAL_ATTEMPTS) return reply;
+      cipher.forgetRoster(conversationId);
     }
   }
 
@@ -318,40 +384,21 @@ export function createChatClient({
   const outbox = createWorker(async () => {
     /** Percakapan yang masih punya foto atau pesan suara untuk diunggah. */
     const uploading = new Set<string>();
-    for (const message of await store.listOutbox()) {
-      if (!socket.connected) return;
-      const { id, conversationId, kind, targetId, enc, payload } = message;
+    for (const { seq: _, status, ...message } of await store.listOutbox()) {
+      if (!isReady()) return;
+      const { id, conversationId, kind } = message;
       const file = unpackFile(message);
-      if (message.status === "uploading") {
+      if (status === "uploading") {
         if (file && keepsOrder(file)) uploading.add(conversationId);
         continue;
       }
       // Foto yang dipilih bersama tetap berurutan. Teks tidak perlu menunggu foto.
       if (file && uploading.has(conversationId)) continue;
-      const reply = await deliver({
-        id,
-        conversationId,
-        kind: kind as NewMessage["kind"],
-        enc: 0,
-        payload,
-        ...(targetId && { targetId }),
-        ...(file && { fileId: file.id }),
-      });
+      const reply = await deliver(message).catch(toReply);
 
       if (reply.ok) {
-        const { senderId } = message;
         const { seq, createdAt } = reply;
-        await receive({
-          id,
-          conversationId,
-          seq,
-          senderId,
-          kind,
-          targetId,
-          enc,
-          payload,
-          createdAt,
-        });
+        await inOrder(conversationId, () => accept({ ...message, seq, createdAt }));
       } else if (permanentErrors.includes(reply.error)) {
         await store.setStatus(id, "failed");
         // Edit atau hapus yang ditolak dibatalkan, jadi pesannya kembali seperti semula.
@@ -360,6 +407,8 @@ export function createChatClient({
         throw new Error(reply.message);
       }
     }
+    // Pesannya bisa memakai kunci percakapan yang baru dibuat.
+    backup.run();
   });
 
   // Socket.IO menyambung lagi sendiri kalau jaringan putus, tetapi tidak kalau server menolak
@@ -377,13 +426,22 @@ export function createChatClient({
     retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
   }
 
+  function startWork() {
+    if (!isReady()) return;
+    cipher.searchAgain();
+    unlocker.runNow();
+    sync.runNow();
+    outbox.runNow();
+    uploader.runNow();
+  }
+  // Perangkat baru menunggu sampai kunci akunnya didapat.
+  const stopWaiting = keyring.subscribe(startWork);
+
   socket.on("connect", () => {
     retryDelay = FIRST_RETRY_MS;
     onOnlineChange?.(true);
     keys.runNow();
-    sync.runNow();
-    outbox.runNow();
-    uploader.runNow();
+    startWork();
   });
   socket.on("disconnect", () => {
     onOnlineChange?.(false);
@@ -394,6 +452,7 @@ export function createChatClient({
   socket.on("message:new", (message, reply) => {
     const visible = isVisible();
     reply({ visible });
+    if (!isReady()) return;
     activity.noteMessage(message);
     receive(message)
       .catch(() => sync.run())
@@ -402,10 +461,14 @@ export function createChatClient({
       });
   });
 
+  socket.on("envelopes:new", unlocker.run);
+
   socket.on("conversation:updated", ({ conversation, messages }) => {
+    if (!isReady()) return;
     inOrder(conversation.id, async () => {
       await saveConversations([conversation]);
-      for (const message of messages) {
+      for (const message of await cipher.open(messages)) {
+        await eraseTargets([message]);
         if (!(await store.receive(message))) return catchUp(conversation.id);
       }
     }).catch(() => sync.run());
@@ -477,7 +540,10 @@ export function createChatClient({
       clearTimeout(retryTimer);
       clearTimeout(receiptTimer);
       clearTimeout(reportTimer);
+      stopWaiting();
       keys.stop();
+      backup.stop();
+      unlocker.stop();
       sync.stop();
       outbox.stop();
       uploader.stop();

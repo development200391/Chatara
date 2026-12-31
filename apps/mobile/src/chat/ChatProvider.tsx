@@ -2,6 +2,7 @@ import "./crypto.ts";
 import {
   type ChatClient,
   createChatClient,
+  createCipher,
   createKeyring,
   type KeyState,
 } from "@chatara/client-core";
@@ -50,13 +51,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!userId || !crypto) return;
     const store = openStore(userId);
     const files = openFiles(userId);
-    const keyring = createKeyring({ userId, api: api.keys, store: store.keys, crypto });
+    const own = { userId, store: store.keys, crypto };
+    const keyring = createKeyring({ ...own, api: api.keys });
     const client = createChatClient({
       url: API_URL,
       userId,
       api: api.chat,
       store,
       keyring,
+      cipher: createCipher({ ...own, api: api.cipher, keyring }),
       files,
       onOnlineChange: setOnline,
       onProfileChange: setUser,

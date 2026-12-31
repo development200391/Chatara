@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { packFile } from "../src/file.ts";
-import { actionsFor, previewOf, quoteOf } from "../src/labels.ts";
+import { actionsFor, describeMissing, previewOf, quoteOf } from "../src/labels.ts";
 import { progressOf } from "../src/receipts.ts";
-import { countsAsUnread, withChanges } from "../src/rules.ts";
+import { countsAsUnread, erasedBy, isLocked, isOpened, withChanges } from "../src/rules.ts";
 import type { LocalConversation, LocalMessage } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, message, USER } from "./storeContract.ts";
@@ -139,4 +139,51 @@ test("previewOf: pesan terhapus, juga yang tadinya foto", () => {
   const preview = (last: LocalMessage) => previewOf({ conversation: chat, last, unread: 0 }, USER);
   expect(preview({ ...target, payload: "" })).toBe("Pesan ini dihapus");
   expect(preview({ ...own, kind: "image", payload: "" })).toBe("Kamu: Pesan ini dihapus");
+});
+
+describe("pesan terkunci", () => {
+  const locked = sent(1, { enc: 1, payload: "kunci" });
+
+  test("isOpened dan isLocked: yang sudah dihapus tidak dianggap terkunci", () => {
+    expect([isOpened(target), isLocked(target)]).toEqual([true, false]);
+    expect([isOpened(locked), isLocked(locked)]).toEqual([false, true]);
+    expect(isLocked({ enc: 1, payload: "" })).toBe(false);
+  });
+
+  test("withChanges: perubahan yang terkunci atau dari orang lain diabaikan", () => {
+    const sealedEdit = edit(2, "kunci", { enc: 1 });
+    const sealedRemove = remove(3, { enc: 1, payload: "kunci" });
+    expect(applied(sealedEdit, sealedRemove)).toBe(target);
+    expect(applied(edit(2, "x", { senderId: USER }), remove(3, { senderId: USER }))).toBe(target);
+    // Hapus dari orang lain tidak mengalahkan edit pemiliknya.
+    expect(applied(remove(2, { senderId: USER }), edit(3, "sah"))).toMatchObject({
+      payload: "sah",
+    });
+  });
+
+  test("withChanges: edit yang terbuka membuat pesan terkunci bisa dibaca", () => {
+    const [result] = withChanges([locked], [edit(2, "baru")]);
+    expect(result).toMatchObject({ enc: 0, payload: "baru" });
+  });
+
+  test("erasedBy: hanya pesan dan editan milik pengirim perintahnya", () => {
+    const isErased = erasedBy([remove(9)]);
+    expect(isErased(target)).toBe(true);
+    expect(isErased(edit(2, "x"))).toBe(true);
+    expect(isErased(sent(2, { targetId: target.id }))).toBe(false);
+    expect(isErased({ ...target, senderId: USER })).toBe(false);
+    expect(isErased(edit(2, "x", { senderId: USER }))).toBe(false);
+    expect(erasedBy([])(target)).toBe(false);
+  });
+
+  test("describeMissing, tindakan, dan ringkasan", () => {
+    expect(describeMissing(target)).toBeUndefined();
+    expect(describeMissing(locked)).toBe("Pesan ini belum bisa dibuka");
+    expect(describeMissing({ ...locked, payload: "" })).toBe("Pesan ini dihapus");
+    expect(actionsFor(locked, "budi")).toEqual([]);
+    expect(actionsFor(locked, USER)).toEqual([]);
+    const chat = { conversation: { ...conversation(), hasOlder: false }, unread: 0 };
+    expect(previewOf({ ...chat, last: locked }, USER)).toBe("Pesan ini belum bisa dibuka");
+    expect(quoteOf(locked, chat.conversation, USER).text).toBe("Pesan ini belum bisa dibuka");
+  });
 });

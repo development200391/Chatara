@@ -15,6 +15,7 @@ import {
   expectError,
   hasServices,
   login,
+  newMessage,
   newPhone,
   openChat,
   post,
@@ -22,7 +23,6 @@ import {
   secret,
   storage,
   useLogin,
-  uuidv7,
 } from "./login.ts";
 
 type Login = Awaited<ReturnType<typeof login>>;
@@ -214,7 +214,7 @@ describe.skipIf(!hasServices)("notifikasi", () => {
       const control = await subscribe(b2);
       const sender = await connect(a, hidden);
       const say = async (payload = "isi rahasia") => {
-        const input = { id: uuidv7(), conversationId: id, kind: "text", enc: 0, payload };
+        const input = await newMessage(id, { payload });
         const reply = await sender.timeout(3000).emitWithAck("message:send", input);
         expect(reply.ok).toBe(true);
       };
@@ -296,7 +296,7 @@ describe.skipIf(!hasServices)("notifikasi", () => {
       const received = vi.fn();
       receiver.on("message:new", received);
       const sender = await connect(a, hidden);
-      const input = { id: uuidv7(), conversationId: id, kind: "text", enc: 0, payload: "halo" };
+      const input = await newMessage(id);
       const first = await sender.timeout(3000).emitWithAck("message:send", input);
       const again = await sender.timeout(3000).emitWithAck("message:send", input);
       expect(first).toMatchObject({ ok: true, seq: 1 });

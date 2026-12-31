@@ -6,6 +6,7 @@ import {
   keyStatusSchema,
   PREKEY_MAX,
   rosterSchema,
+  sendReplySchema,
 } from "@chatara/shared";
 import { eq } from "drizzle-orm";
 import { io, type Socket } from "socket.io-client";
@@ -18,7 +19,10 @@ import {
   database,
   expectError,
   hasServices,
+  lastSeqOf,
   login,
+  messagesIn,
+  newMessage,
   newPhone,
   openChat,
   redis,
@@ -324,6 +328,52 @@ describe.skipIf(!hasServices)("kunci enkripsi", () => {
     expect(joined.statusCode, joined.body).toBe(200);
     expect(await deviceIds(a, id)).toEqual(ids(a, b, d));
     expect((await roster(a, id)).version).not.toBe(smaller.version);
+  });
+
+  test("pesan dengan daftar perangkat lama ditolak conflict, tanpa nomor yang loncat", async () => {
+    const [a, b, c] = [await signIn(), await signIn(), await signIn()];
+    await register(a);
+    const keysB = await register(b);
+    await register(c);
+    const id = uuidv7();
+    const created = await call("POST", "/v1/conversations", a.accessToken, {
+      type: "group",
+      id,
+      title: "Arisan",
+      memberIds: [b.user.id],
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const { socket } = await connect(a);
+    const say = async (input: object) =>
+      sendReplySchema.parse(await socket.timeout(5000).emitWithAck("message:send", input));
+    const first = await newMessage(id);
+    const firstReply = await say(first);
+    expect(firstReply).toMatchObject({ ok: true });
+
+    const second = await signIn(b.phone);
+    const members = `/v1/conversations/${id}/members`;
+    const changes: [string, () => Promise<unknown>][] = [
+      ["perangkat mendaftar", () => register(second, newKeys(keysB.accountKey))],
+      ["perangkat dikeluarkan", () => logout(second)],
+      ["anggota ditambah", () => call("POST", members, a.accessToken, { userIds: [c.user.id] })],
+      ["anggota dikeluarkan", () => call("DELETE", `${members}/${c.user.id}`, a.accessToken)],
+      ["kunci akun diganti", () => register(b, { ...newKeys(), isReset: true } as typeof keysB)],
+    ];
+    for (const [what, change] of changes) {
+      const stale = await newMessage(id);
+      await change();
+      const lastSeq = (await lastSeqOf(id)) as number;
+      const stored = (await messagesIn(id)).length;
+      expect(await say(stale), what).toMatchObject({ ok: false, error: "conflict" });
+      expect(await messagesIn(id), what).toHaveLength(stored);
+      expect(await lastSeqOf(id), what).toBe(lastSeq);
+      // Versi dari alamat daftar perangkat diterima.
+      const fresh = { ...stale, roster: (await roster(a, id)).version };
+      expect(await say(fresh), what).toMatchObject({ ok: true, seq: lastSeq + 1 });
+    }
+    // Kiriman ulang yang sudah tersimpan tidak diperiksa lagi daftarnya.
+    expect(first.roster).not.toBe((await roster(a, id)).version);
+    expect(await say(first)).toEqual(firstReply);
   });
 
   test("ambil prekey: tiap kunci sekali, lalu fallback berulang", async () => {

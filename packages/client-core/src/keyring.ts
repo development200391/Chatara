@@ -39,7 +39,7 @@ interface AccountKeys {
   accountKey: string;
 }
 
-interface DeviceKeys {
+export interface DeviceKeys {
   device: SealedDevice;
   identityKey: string;
   signingKey: string;
@@ -156,6 +156,10 @@ export function createKeyring({ userId, api, store, crypto }: KeyringOptions) {
   }
 
   return {
+    /** Keduanya dipakai `createCipher`, dari dalam `store.exclusive`. */
+    ownAccount,
+    openDevice,
+
     state: () => state,
 
     subscribe(listener: () => void) {

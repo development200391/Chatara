@@ -2,6 +2,7 @@ export * from "./activity.ts";
 export * from "./api.ts";
 export * from "./callRecord.ts";
 export * from "./calls.ts";
+export * from "./cipher.ts";
 export * from "./client.ts";
 export * from "./contacts.ts";
 export * from "./dates.ts";

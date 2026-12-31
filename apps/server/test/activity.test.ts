@@ -15,6 +15,7 @@ import {
   expectError,
   hasServices,
   login,
+  newMessage,
   openChat,
   redis,
   useLogin,
@@ -72,7 +73,7 @@ describe.skipIf(!hasServices)("online dan sedang mengetik", () => {
     for (const socket of sockets) expect(got(socket)).toEqual({ presence: [], typing: [] });
   };
   const send = async (socket: Socket, conversationId: string) => {
-    const input = { id: uuidv7(), conversationId, kind: "text", enc: 0, payload: "halo" };
+    const input = await newMessage(conversationId);
     const reply = await socket.timeout(5000).emitWithAck("message:send", input);
     expect(sendReplySchema.parse(reply).ok).toBe(true);
   };

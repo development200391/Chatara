@@ -4,6 +4,7 @@ import {
   addReceipt,
   type Change,
   createLock,
+  erasedBy,
   type KeyStore,
   type LocalConversation,
   type LocalMessage,
@@ -59,10 +60,13 @@ const migrations = [
   `ALTER TABLE messages ADD COLUMN targetId TEXT;
    CREATE INDEX messages_by_target ON messages (targetId) WHERE targetId IS NOT NULL;`,
   "CREATE TABLE keys (name TEXT PRIMARY KEY, value TEXT NOT NULL);",
+  "CREATE INDEX messages_locked ON messages (id) WHERE enc <> 0 AND payload <> '';",
 ];
 
 /** Pesan yang tampil sendiri. Edit dan hapus hanya mengubah pesan lain. */
 const isShown = "kind NOT IN ('edit', 'delete')";
+/** Aturannya sama dengan `isLocked`. */
+const isLocked = "enc <> 0 AND payload <> ''";
 const marksFor = (values: unknown[]) => values.map(() => "?").join(", ");
 
 function migrate(db: Database) {
@@ -205,17 +209,31 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
       if (change) save(change);
     },
 
-    async erase(ids) {
+    async erase(deletes) {
+      const ids = deletes.map(({ targetId }) => targetId);
       const marks = marksFor(ids);
-      const erased = listMessages(`id IN (${marks})`, ids);
+      const found = listMessages(`id IN (${marks}) OR targetId IN (${marks})`, [...ids, ...ids]);
+      const erased = found.filter(erasedBy(deletes));
       write(() => {
-        db.runSync(
-          `UPDATE messages SET payload = ''
-           WHERE id IN (${marks}) OR (kind = 'edit' AND targetId IN (${marks}))`,
-          [...ids, ...ids],
-        );
+        for (const { id } of erased) {
+          db.runSync("UPDATE messages SET payload = '' WHERE id = ?", [id]);
+        }
       });
       return erased.flatMap((message) => unpackFile(message)?.id ?? []);
+    },
+
+    async listLocked() {
+      return listMessages(isLocked, []);
+    },
+
+    async unlock(opened) {
+      if (opened.length === 0) return;
+      write(() => {
+        for (const { id, enc, payload } of opened) {
+          const sql = `UPDATE messages SET enc = ?, payload = ? WHERE id = ? AND ${isLocked}`;
+          db.runSync(sql, [enc, payload, id]);
+        }
+      });
     },
 
     async addPending(message) {

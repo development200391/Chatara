@@ -12,6 +12,7 @@ import type { Database, Transaction } from "../db/client.ts";
 import { conversationMembers, conversations, messages } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
 import { attachFile, detachFile } from "../files/files.ts";
+import { findRoster } from "../keys/keys.ts";
 import { hasBlock } from "./blocks.ts";
 import { conversationNotFound } from "./conversations.ts";
 
@@ -93,7 +94,7 @@ const eraseMessage = (tx: Transaction, id: string) =>
 export function saveMessage(
   db: Database,
   { userId, deviceId }: Session,
-  { fileId, ...input }: NewMessage,
+  { fileId, roster, ...input }: NewMessage,
 ) {
   return db.transaction(async (tx): Promise<SavedMessage> => {
     // Baris percakapan dikunci sampai selesai, jadi pesan lain menunggu giliran
@@ -131,6 +132,11 @@ export function saveMessage(
     const partnerId = memberIds.find((id) => id !== userId);
     if (conversation.type === "direct" && partnerId && (await hasBlock(tx, userId, partnerId))) {
       throw new ApiError(403, "forbidden", "Pesan tidak bisa dikirim ke orang ini.");
+    }
+
+    // Yang baru masuk harus ikut bisa membukanya, dan yang sudah keluar tidak boleh.
+    if ((await findRoster(tx, userId, input.conversationId)).version !== roster) {
+      throw new ApiError(409, "conflict", "Daftar perangkatnya baru saja berubah. Coba lagi.");
     }
 
     const { kind, targetId } = input;

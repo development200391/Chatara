@@ -1,6 +1,7 @@
 import {
   CONTACTS_MAX,
   claimedLinkSchema,
+  claimedPrekeysSchema,
   conversationListSchema,
   conversationSchema,
   type Device,
@@ -8,6 +9,8 @@ import {
   downloadSchema,
   type ErrorCode,
   errorSchema,
+  inboxSchema,
+  keyBackupsSchema,
   keyStatusSchema,
   type Link,
   type LinkDevice,
@@ -26,6 +29,7 @@ import {
   privacySchema,
   pushConfigSchema,
   type Role,
+  rosterSchema,
   type SharedAccount,
   tokensSchema,
   type UpdateGroup,
@@ -34,6 +38,7 @@ import {
   uploadSchema,
   userSchema,
 } from "@chatara/shared";
+import type { CipherApi } from "./cipher.ts";
 import type { ChatApi } from "./client.ts";
 import type { KeyApi } from "./keyring.ts";
 
@@ -218,9 +223,37 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     },
   };
 
+  const cipher: CipherApi = {
+    async getRoster(conversationId) {
+      return rosterSchema.parse(
+        await sendAsUser("GET", `/conversations/${conversationId}/devices`),
+      );
+    },
+    async claimPrekeys(conversationId, deviceIds) {
+      const path = `/conversations/${conversationId}/prekeys`;
+      return claimedPrekeysSchema.parse(await sendAsUser("POST", path, { deviceIds }));
+    },
+    async sendEnvelopes(conversationId, envelopes) {
+      await sendAsUser("POST", `/conversations/${conversationId}/envelopes`, { envelopes });
+    },
+    async getInbox() {
+      return inboxSchema.parse(await sendAsUser("GET", "/keys/inbox"));
+    },
+    async clearInbox(ids) {
+      await sendAsUser("POST", "/keys/inbox/clear", { ids });
+    },
+    async saveBackups(backups) {
+      await sendAsUser("POST", "/keys/backups", { backups });
+    },
+    async findBackups(groups) {
+      return keyBackupsSchema.parse(await sendAsUser("POST", "/keys/backups/find", { groups }));
+    },
+  };
+
   return {
     chat,
     keys,
+    cipher,
 
     /** Dipanggil saat sesi berakhir di tengah jalan, contohnya dikeluarkan dari perangkat lain. */
     onSessionEnd(callback: () => void) {

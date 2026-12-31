@@ -24,6 +24,7 @@ import {
   hasServices,
   login,
   messagesIn,
+  newMessage,
   openChat,
   redis,
   storage,
@@ -89,19 +90,13 @@ describe.skipIf(!hasServices)("file", () => {
     socket.on("message:new", (_message, reply) => reply({ visible: true }));
     return socket;
   };
-  const photo = (conversationId: string, fileId: string, id = uuidv7()) => ({
-    id,
-    conversationId,
-    kind: "image",
-    fileId,
-    enc: 0,
-    payload: "foto",
-  });
+  const photo = (conversationId: string, fileId: string) =>
+    newMessage(conversationId, { kind: "image", fileId, payload: "foto" });
   const send = async (socket: Socket, input: object) =>
     sendReplySchema.parse(await socket.timeout(5000).emitWithAck("message:send", input));
   const sendPhoto = async (socket: Socket, by: Login, conversationId: string) => {
     const fileId = await uploaded(by);
-    expect(await send(socket, photo(conversationId, fileId))).toMatchObject({ ok: true });
+    expect(await send(socket, await photo(conversationId, fileId))).toMatchObject({ ok: true });
     return fileId;
   };
   const chat = async () => {
@@ -254,23 +249,23 @@ describe.skipIf(!hasServices)("file", () => {
     const refused = { ok: false, error: "invalid_request" };
 
     const missing = uuidv7();
-    expect(await send(sa, photo(id, missing))).toMatchObject(refused);
+    expect(await send(sa, await photo(id, missing))).toMatchObject(refused);
     await urlFrom(a, missing);
-    expect(await send(sa, photo(id, missing))).toMatchObject(refused);
+    expect(await send(sa, await photo(id, missing))).toMatchObject(refused);
 
     const fileId = await uploaded(a);
-    expect(await send(sb, photo(id, fileId))).toMatchObject(refused);
+    expect(await send(sb, await photo(id, fileId))).toMatchObject(refused);
     expect(await messagesIn(id)).toHaveLength(0);
 
-    const first = photo(id, fileId);
+    const first = await photo(id, fileId);
     expect(await send(sa, first)).toMatchObject({ ok: true, seq: 1 });
-    expect(await send(sa, photo(id, fileId))).toMatchObject(refused);
+    expect(await send(sa, await photo(id, fileId))).toMatchObject(refused);
     expect(await messagesIn(id)).toHaveLength(1);
     expect((await fileRow(fileId))?.messageId).toBe(first.id);
     // Kirim ulang pesan yang sama tetap berhasil.
     expect(await send(sa, first)).toMatchObject({ ok: true, seq: 1 });
     // Yang ditolak tidak memakan nomor urut.
-    const next = photo(id, await uploaded(a));
+    const next = await photo(id, await uploaded(a));
     expect(await send(sa, next)).toMatchObject({ ok: true, seq: 2 });
     const page = await call("GET", `/v1/conversations/${id}/messages`, b.accessToken);
     expect(messagePageSchema.parse(page.json()).messages.map((m) => m.kind)).toEqual([
@@ -287,7 +282,7 @@ describe.skipIf(!hasServices)("file", () => {
       const arrived = new Promise<unknown>((resolve) => sb.once("message:new", resolve));
       const sa = await connect(a);
       const fileId = await uploaded(a);
-      const input = { ...photo(id, fileId), kind };
+      const input = { ...(await photo(id, fileId)), kind };
       expect(await send(sa, input)).toMatchObject({ ok: true, seq: 1 });
       expect(await arrived).toMatchObject({ id: input.id, kind, payload: input.payload });
       expect(await messagesIn(id)).toMatchObject([{ id: input.id, kind }]);

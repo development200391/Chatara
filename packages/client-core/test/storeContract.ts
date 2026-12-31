@@ -50,6 +50,16 @@ export const page = (seqs: number[], hasMore = false, conversationId = A) => ({
   hasMore,
 });
 
+/** Perintah hapus yang dipakai `erase`. */
+export const remove = (targetId: string, senderId = "budi"): Message => ({
+  ...message(99),
+  id: `hapus-${targetId}`,
+  senderId,
+  kind: "delete",
+  targetId,
+  payload: "",
+});
+
 export const boundsOf = async (store: LocalStore) => {
   const known = await store.getConversation(A);
   return [known?.firstSeq, known?.syncedSeq, known?.lastSeq, known?.hasOlder];
@@ -365,7 +375,7 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
     });
 
     test("perubahan yang belum terkirim langsung terlihat dan tidak tampil sendiri", async () => {
-      await fill(message(1));
+      await fill({ ...message(1), senderId: USER });
       const edit = { ...pending("p1"), kind: "edit", targetId: message(1).id, payload: "baru" };
       await store.addPending(edit);
       const list = await store.listMessages(A, 10);
@@ -426,7 +436,8 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       const document = { ...message(1), kind: "file", payload: packFile(file) };
       await fill(document, message(2), change(3, "edit", 2), reply(4, 2), reply(5, 1));
 
-      expect(await store.erase([document.id, message(2).id, "tidak-ada"])).toEqual([file.id]);
+      const deletes = [remove(document.id), remove(message(2).id), remove("tidak-ada")];
+      expect(await store.erase(deletes)).toEqual([file.id]);
       expect(await shown()).toEqual([
         [1, ""],
         [2, ""],
@@ -434,7 +445,74 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
         [5, "pesan 5"],
       ]);
       // Diulang tidak mengembalikan file yang sama.
-      expect(await store.erase([document.id])).toEqual([]);
+      expect(await store.erase([remove(document.id)])).toEqual([]);
+      expect(await store.erase([])).toEqual([]);
+    });
+
+    test("erase: perintah hapus orang lain tidak berlaku", async () => {
+      await fill(message(1), change(2, "edit", 1));
+      expect(await store.erase([remove(message(1).id, USER)])).toEqual([]);
+      expect(await shown()).toEqual([[1, "edit 2"]]);
+    });
+
+    test("edit orang lain tidak diterapkan", async () => {
+      await fill(message(1), { ...change(2, "edit", 1), senderId: USER });
+      expect(await shown()).toEqual([[1, "pesan 1"]]);
+    });
+  });
+
+  describe("pesan terkunci", () => {
+    const sealed = (seq: number, extra: Partial<Message> = {}): Message => ({
+      ...message(seq),
+      enc: 1,
+      payload: `kunci ${seq}`,
+      ...extra,
+    });
+    const fill = async (...all: Message[]) => {
+      await store.saveConversations([conversation()]);
+      for (const each of all) await store.receive(each);
+    };
+    const locked = async () => (await store.listLocked()).map((each) => each.seq).toSorted();
+    const contents = async () =>
+      (await store.listMessages(A, 10)).map((each) => [each.enc, each.payload]);
+    const opened = (seq: number, extra: Partial<LocalMessage> = {}): LocalMessage => ({
+      ...message(seq),
+      status: "sent",
+      ...extra,
+    });
+
+    test("listLocked: hanya yang terkunci dan masih berisi, termasuk edit dan delete", async () => {
+      const target = message(1).id;
+      await fill(
+        message(1),
+        sealed(2),
+        sealed(3, { payload: "" }),
+        sealed(4, { kind: "edit", targetId: target }),
+        sealed(5, { kind: "delete", targetId: target }),
+      );
+      expect(await locked()).toEqual([2, 4, 5]);
+      // Edit dan delete yang terkunci belum diterapkan.
+      expect((await contents())[0]).toEqual([0, "pesan 1"]);
+    });
+
+    test("unlock: isinya tersimpan, dan edit yang terbuka langsung diterapkan", async () => {
+      const edit = { kind: "edit", targetId: message(1).id };
+      await fill(message(1), sealed(2), sealed(3, edit));
+      await store.unlock([opened(2), opened(3, { ...edit, payload: "baru" })]);
+      expect(await locked()).toEqual([]);
+      expect(await contents()).toEqual([
+        [0, "baru"],
+        [0, "pesan 2"],
+      ]);
+    });
+
+    test("unlock tidak menimpa yang sudah dihapus atau terbuka, dan tidak menambah", async () => {
+      await fill(sealed(1), message(2));
+      await store.erase([remove(message(1).id)]);
+      await store.unlock([opened(1), opened(2, { payload: "lain" }), opened(9)]);
+      await store.unlock([]);
+      expect((await contents()).map(([, payload]) => payload)).toEqual(["", "pesan 2"]);
+      expect(await seqs()).toEqual([1, 2]);
     });
   });
 

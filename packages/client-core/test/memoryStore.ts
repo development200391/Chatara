@@ -6,6 +6,8 @@ import {
   addReceipt,
   type Change,
   countsAsUnread,
+  erasedBy,
+  isLocked,
   latestOf,
   mergeConversation,
   newestFirst,
@@ -87,13 +89,19 @@ export function memoryStore(ownId = "") {
     async saveOlder(conversationId, page) {
       save(addOlderPage(conversations.get(conversationId), page));
     },
-    async erase(ids) {
-      const erased = list(({ id }) => ids.includes(id));
-      const edits = list(({ kind, targetId }) => kind === "edit" && ids.includes(targetId ?? ""));
-      for (const message of [...erased, ...edits]) {
-        messages.set(message.id, { ...message, payload: "" });
-      }
+    async erase(deletes) {
+      const erased = list(erasedBy(deletes));
+      for (const message of erased) messages.set(message.id, { ...message, payload: "" });
       return erased.flatMap((message) => unpackFile(message)?.id ?? []);
+    },
+    async listLocked() {
+      return list(isLocked);
+    },
+    async unlock(opened) {
+      for (const { id, enc, payload } of opened) {
+        const known = messages.get(id);
+        if (known && isLocked(known)) messages.set(id, { ...known, enc, payload });
+      }
     },
     async addPending(message) {
       if (messages.has(message.id)) throw new Error("ID sudah ada");

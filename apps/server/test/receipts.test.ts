@@ -9,7 +9,17 @@ import { eq } from "drizzle-orm";
 import { io, type Socket } from "socket.io-client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { conversationMembers } from "../src/db/schema.ts";
-import { app, call, database, hasServices, login, openChat, useLogin, uuidv7 } from "./login.ts";
+import {
+  app,
+  call,
+  database,
+  hasServices,
+  login,
+  newMessage,
+  openChat,
+  useLogin,
+  uuidv7,
+} from "./login.ts";
 
 type Login = Awaited<ReturnType<typeof login>>;
 
@@ -57,7 +67,7 @@ describe.skipIf(!hasServices)("centang", () => {
   };
   const send = async (socket: Socket, conversationId: string, count = 1) => {
     for (let i = 0; i < count; i++) {
-      const input = { id: uuidv7(), conversationId, kind: "text", enc: 0, payload: "halo" };
+      const input = await newMessage(conversationId);
       const reply = await socket.timeout(5000).emitWithAck("message:send", input);
       expect(sendReplySchema.parse(reply).ok).toBe(true);
     }

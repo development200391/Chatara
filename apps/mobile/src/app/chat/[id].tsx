@@ -5,6 +5,7 @@ import {
   type ChatClient,
   currentMembers,
   describeEvent,
+  describeMissing,
   formatDay,
   formatTime,
   isDeleted,
@@ -381,13 +382,13 @@ function MessageItem({
   const own = progress !== undefined;
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
-  const deleted = isDeleted(message);
+  const missing = describeMissing(message);
   const time = formatTime(message.createdAt);
   const isWaiting = progress === "pending" || progress === "failed";
   const infoLabel = [
     time,
     message.isEdited && "Diedit",
-    progress && (isWaiting || !deleted) && progressLabels[progress],
+    progress && (isWaiting || !missing) && progressLabels[progress],
   ]
     .filter(Boolean)
     .join(", ");
@@ -399,7 +400,7 @@ function MessageItem({
           {sender}
         </Hint>
       )}
-      {quote && !deleted && (
+      {quote && !missing && (
         <Pressable
           onPress={onQuotePress}
           disabled={!quote.sender}
@@ -412,9 +413,9 @@ function MessageItem({
       )}
       {file ? (
         <FileContent file={file} own={own} onLongPress={onToggle} />
-      ) : deleted ? (
-        <View style={[styles.bubble, styles.deleted, { borderColor: theme.line }]}>
-          <Hint style={styles.deletedText}>Pesan ini dihapus</Hint>
+      ) : missing ? (
+        <View style={[styles.bubble, styles.missing, { borderColor: theme.line }]}>
+          <Hint style={styles.missingText}>{missing}</Hint>
         </View>
       ) : (
         <Pressable
@@ -441,7 +442,7 @@ function MessageItem({
             isWaiting && ` · ${progressLabels[progress]}`
           )}
         </Hint>
-        {progress && !deleted && <Ticks progress={progress} />}
+        {progress && !missing && <Ticks progress={progress} />}
       </View>
       {isOpen && (
         <View style={styles.actions}>
@@ -516,8 +517,8 @@ const styles = StyleSheet.create({
   bubble: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 22 },
   ownText: { color: "#FFFFFF" },
   quote: { maxWidth: "100%", marginBottom: 4 },
-  deleted: { borderWidth: 1 },
-  deletedText: { fontStyle: "italic" },
+  missing: { borderWidth: 1 },
+  missingText: { fontStyle: "italic" },
   info: { flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 4 },
   time: { fontSize: 12, lineHeight: 18, fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },

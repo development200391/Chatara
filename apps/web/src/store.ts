@@ -4,6 +4,8 @@ import {
   addReceipt,
   type Change,
   countsAsUnread,
+  erasedBy,
+  isLocked,
   type KeyStore,
   type LocalConversation,
   type LocalMessage,
@@ -49,6 +51,7 @@ export function openStore(userId: string): WebStore {
   db.version(2).stores({ files: "id" });
   db.version(3).stores({ messages: "id, [conversationId+seq], status, targetId" });
   db.version(4).stores({ keys: "name" });
+  db.version(5).stores({ messages: "id, [conversationId+seq], status, targetId, enc" });
   const conversations: Table<LocalConversation, string> = db.table("conversations");
   const messages: Table<LocalMessage, string> = db.table("messages");
   const files: Table<{ id: string; blob: Blob }, string> = db.table("files");
@@ -152,16 +155,24 @@ export function openStore(userId: string): WebStore {
       await update(conversationId, (known) => addOlderPage(known, page));
     },
 
-    erase: (ids) =>
+    erase: (deletes) =>
       transaction(async () => {
-        const erased = await messages.where("id").anyOf(ids).toArray();
-        const edits = await messages
-          .where("targetId")
-          .anyOf(ids)
-          .filter((message) => message.kind === "edit")
-          .toArray();
-        await messages.bulkPut([...erased, ...edits].map((one) => ({ ...one, payload: "" })));
+        const ids = deletes.flatMap(({ targetId }) => targetId ?? []);
+        const targets = await messages.where("id").anyOf(ids).toArray();
+        const changes = await messages.where("targetId").anyOf(ids).toArray();
+        const erased = [...targets, ...changes].filter(erasedBy(deletes));
+        await messages.bulkPut(erased.map((message) => ({ ...message, payload: "" })));
         return erased.flatMap((message) => unpackFile(message)?.id ?? []);
+      }),
+
+    listLocked: () => messages.where("enc").above(0).filter(isLocked).toArray(),
+
+    unlock: (opened) =>
+      transaction(async () => {
+        for (const { id, enc, payload } of opened) {
+          const known = await messages.get(id);
+          if (known && isLocked(known)) await messages.update(id, { enc, payload });
+        }
       }),
 
     addPending: async (message) => {

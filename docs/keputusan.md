@@ -2,6 +2,16 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Pesan terkunci
+
+- **Satu cara untuk chat berdua dan grup.** Pesan dikunci sekali dengan kunci percakapan, dan kuncinya yang dibagikan ke setiap perangkat. Mengunci ulang untuk setiap perangkat lebih aman sedikit di chat berdua, tetapi berarti dua cara yang harus sama-sama benar.
+- **Server menolak pesan yang daftar perangkatnya sudah lama**, bukan pengirim yang menebak kapan harus mengambil daftar baru. Perangkat yang baru masuk jadi tidak pernah terlewat, dan daftarnya cukup diambil sekali.
+- **Isi pesan disimpan terbuka di perangkat.** Mencari, membalas, dan menampilkan daftar chat jadi tidak perlu membuka kunci berulang kali. Yang menjaganya kunci layar dan sistem operasi, sama seperti sebelumnya.
+- **Pesan yang belum bisa dibuka tetap ditampilkan**, bukan disembunyikan. Kalau disembunyikan, yang membaca mengira tidak ada yang terlewat.
+- **Cadangan jalan terus di belakang, bukan dinyalakan pengguna.** Yang dititipkan hanya kunci percakapan, karena pesannya memang sudah ada di server. Tanpa ini, perangkat baru selalu mulai dari kosong.
+- **Server tidak menyimpan catatan yang bisa membuktikan isi pesan.** Akibatnya laporan pelanggaran harus membawa sendiri pesan yang dipilih pelapor.
+- **Pesan sebelum tahap ini tidak ikut dikunci.** Belum ada pengguna sungguhan, jadi tidak dibuatkan jalan pindah. Di perangkat baru, pesan lama itu tampil sebagai belum bisa dibuka.
+
 ## 31 Desember 2026: Kunci per perangkat
 
 - **Satu kunci akun di semua perangkat, bukan persetujuan antar perangkat.** Perangkat yang memegangnya bisa mendaftarkan dirinya sendiri, jadi perangkat baru tidak perlu menunggu yang lama sedang menyala. Server tidak bisa menambah perangkat, karena tidak punya kuncinya.

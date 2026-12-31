@@ -14,6 +14,7 @@ import {
   lastSeqOf,
   login,
   messagesIn,
+  newMessage,
   newPhone,
   openChat,
   post,
@@ -80,13 +81,8 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
   const once2 = (socket: Socket, event: string) =>
     new Promise<unknown>((resolve) => socket.once(event, resolve));
 
-  const draft = (conversationId: string, payload = "halo", id = uuidv7()) => ({
-    id,
-    conversationId,
-    kind: "text",
-    enc: 0,
-    payload,
-  });
+  const draft = (conversationId: string, payload = "halo", id = uuidv7()) =>
+    newMessage(conversationId, { id, payload });
   const send = async (socket: Socket, input: unknown) =>
     sendReplySchema.parse(await socket.timeout(5000).emitWithAck("message:send", input));
   const sent = async (socket: Socket, input: unknown) => {
@@ -146,23 +142,25 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
       await connect(c),
       await connect(d),
     ];
-    const input = draft(id);
+    const input = await draft(id);
     const reply = await sent(sa, input);
     expect(reply.seq).toBe(1);
     for (const socket of [sa2, sb, sb2]) {
       expect(await next(socket)).toEqual({
         ...input,
+        // Hanya untuk diperiksa server, tidak ikut disiarkan.
+        roster: undefined,
         seq: 1,
         targetId: null,
         senderId: a.user.id,
         createdAt: reply.createdAt,
       });
     }
-    const marker = draft(id, "penanda");
+    const marker = await draft(id, "penanda");
     expect((await sent(sb, marker)).seq).toBe(2);
     // Yang pertama diterima pengirim harus penanda, bukan pesannya sendiri.
     expect((await next(sa)).id).toBe(marker.id);
-    const own = draft(other.id, "penanda lain");
+    const own = await draft(other.id, "penanda lain");
     await sent(sd, own);
     expect((await next(sc)).id).toBe(own.id);
   });
@@ -171,19 +169,19 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
     const { a, b, id } = await chat();
     const sa = await connect(a);
     const sb = await connect(b);
-    const first = draft(id);
+    const first = await draft(id);
     expect((await sent(sa, first)).seq).toBe((await sent(sa, first)).seq);
-    const second = draft(id);
+    const second = await draft(id);
     const replies = await Promise.all(Array.from({ length: 10 }, () => sent(sa, second)));
     expect(new Set(replies.map((r) => r.seq))).toEqual(new Set([2]));
-    expect((await sent(sb, draft(id))).seq).toBe(3);
+    expect((await sent(sb, await draft(id))).seq).toBe(3);
     expect(await messagesIn(id)).toHaveLength(3);
   });
 
   test("kirim ulang dengan conversationId huruf besar: seq sama", async () => {
     const { a, id } = await chat();
     const sa = await connect(a);
-    const input = draft(id);
+    const input = await draft(id);
     await sent(sa, input);
     const again = await send(sa, { ...input, conversationId: id.toUpperCase() });
     expect(again).toMatchObject({ ok: true, seq: 1 });
@@ -193,7 +191,9 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
     const { a, b, id } = await chat();
     const sockets = [await connect(a), await connect(b)];
     const replies = await Promise.all(
-      sockets.flatMap((socket) => Array.from({ length: 20 }, () => sent(socket, draft(id)))),
+      sockets.flatMap((socket) =>
+        Array.from({ length: 20 }, async () => sent(socket, await draft(id))),
+      ),
     );
     const all = Array.from({ length: 40 }, (_, i) => i + 1);
     expect(replies.map((r) => r.seq).sort((x, y) => x - y)).toEqual(all);
@@ -214,7 +214,7 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
     const other = await openChat(a.accessToken, c.user.id);
     const sa = await connect(a);
     const sb = await connect(b);
-    const input = draft(id, "rahasia-sekali");
+    const input = await draft(id, "rahasia-sekali");
     await sent(sa, input);
     for (const reply of [
       await failed(sa, { ...input, conversationId: other.id }),
@@ -235,10 +235,10 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
     const s2 = await connect(two.a);
     for (let i = 0; i < 10; i++) {
       const messageId = uuidv7();
-      const replies = await Promise.all([
-        send(s1, draft(one.id, "x", messageId)),
-        send(s2, draft(two.id, "x", messageId)),
-      ]);
+      // Dibuat dulu, supaya keduanya tetap terkirim serentak.
+      const first = await draft(one.id, "x", messageId);
+      const second = await draft(two.id, "x", messageId);
+      const replies = await Promise.all([send(s1, first), send(s2, second)]);
       expect(replies.map((r) => (r.ok ? "ok" : r.error)).sort()).toEqual(["invalid_request", "ok"]);
     }
   });
@@ -247,17 +247,17 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
     const { a, id } = await chat();
     const c = await login();
     const sc = await connect(c);
-    expect((await failed(sc, draft(id))).error).toBe("not_found");
-    expect((await failed(sc, draft(uuidv7()))).error).toBe("not_found");
+    expect((await failed(sc, await draft(id))).error).toBe("not_found");
+    expect((await failed(sc, await draft(uuidv7()))).error).toBe("not_found");
     expect(await messagesIn(id)).toHaveLength(0);
     expect(await lastSeqOf(id)).toBe(0);
-    expect((await sent(await connect(a), draft(id))).seq).toBe(1);
+    expect((await sent(await connect(a), await draft(id))).seq).toBe(1);
   });
 
   test("data rusak: invalid_request dan server tetap hidup", async () => {
     const { a, id } = await chat();
     const sa = await connect(a);
-    const good = draft(id);
+    const good = await draft(id);
     const bad: unknown[] = [
       { ...good, id: crypto.randomUUID() },
       { ...good, id: "abc" },
@@ -266,7 +266,9 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
       { ...good, payload: "x".repeat(32_769) },
       { ...good, payload: "a\0b" },
       { ...good, payload: 5 },
-      { ...good, enc: 1 },
+      { ...good, enc: 0 },
+      { ...good, roster: undefined },
+      { ...good, roster: "x".repeat(65) },
       { ...good, kind: "image" },
       {},
       null,
@@ -291,7 +293,7 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
     const sa = await connect(a);
     sa.emit("message:send");
     sa.emit("message:send", () => {});
-    expect((await sent(sa, draft(id))).seq).toBe(1);
+    expect((await sent(sa, await draft(id))).seq).toBe(1);
   });
 
   test("payload disimpan dan dikirim persis sama", async () => {
@@ -299,7 +301,7 @@ describe.skipIf(!hasServices)("Socket.IO chat", () => {
     const sa = await connect(a);
     const sb = await connect(b);
     const payload = ` 😀👨‍👩‍👧 "kutip" 'satu' \\ \n\r\n\t مرحبا بالعالم é é {"a":1} `;
-    const input = draft(id, payload);
+    const input = await draft(id, payload);
     await sent(sa, input);
     expect((await next(sb)).payload).toBe(payload);
     const [row] = await database.db.select().from(messages).where(eq(messages.id, input.id));

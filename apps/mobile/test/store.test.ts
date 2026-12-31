@@ -117,13 +117,13 @@ describe("berkas database", () => {
 
     const second = open(path);
     const store = createSqliteStore(second, USER);
-    expect(version(second)).toBe(3);
+    expect(version(second)).toBe(4);
     expect(await store.listMessages(A, 10)).toEqual([{ ...message(1), status: "sent" }]);
     await store.receive({ ...message(2), kind: "edit", targetId: id, payload: "baru" });
     expect((await store.listMessages(A, 10)).map((each) => each.payload)).toEqual(["baru"]);
   });
 
-  test("versi 2 naik ke versi 3: chat tetap ada dan kunci bisa disimpan", async () => {
+  test("versi 2 naik ke versi terbaru: chat tetap ada dan kunci bisa disimpan", async () => {
     const path = tempFile();
     const first = open(path);
     const before = createSqliteStore(first, USER);
@@ -131,14 +131,35 @@ describe("berkas database", () => {
     await before.receive(message(1));
     const list = await before.listMessages(A, 10);
     // Dikembalikan ke bentuk versi 2, sebelum ada tabel kunci.
-    first.execSync("DROP TABLE keys; PRAGMA user_version = 2;");
+    first.execSync("DROP INDEX messages_locked; DROP TABLE keys; PRAGMA user_version = 2;");
     close(first);
 
     const second = open(path);
     const after = createSqliteStore(second, USER);
-    expect(version(second)).toBe(3);
+    expect(version(second)).toBe(4);
     expect(await after.listMessages(A, 10)).toEqual(list);
     await after.keys.write({ account: "a" });
+    expect(await after.keys.read("account")).toBe("a");
+  });
+
+  test("versi 3 naik ke versi 4: pesan terkunci ditemukan", async () => {
+    const path = tempFile();
+    const first = open(path);
+    const before = createSqliteStore(first, USER);
+    await before.saveConversations([conversation()]);
+    await before.receive(message(1));
+    await before.receive({ ...message(2), enc: 1 });
+    await before.keys.write({ account: "a" });
+    const list = await before.listMessages(A, 10);
+    // Dikembalikan ke bentuk versi 3, sebelum ada indeks pesan terkunci.
+    first.execSync("DROP INDEX messages_locked; PRAGMA user_version = 3;");
+    close(first);
+
+    const second = open(path);
+    const after = createSqliteStore(second, USER);
+    expect(version(second)).toBe(4);
+    expect(await after.listMessages(A, 10)).toEqual(list);
+    expect((await after.listLocked()).map((each) => each.seq)).toEqual([2]);
     expect(await after.keys.read("account")).toBe("a");
   });
 
@@ -146,14 +167,14 @@ describe("berkas database", () => {
     const path = tempFile();
     const first = open(path);
     createSqliteStore(first, USER);
-    expect(version(first)).toBe(3);
+    expect(version(first)).toBe(4);
     close(first);
 
     const second = open(path);
     const exec = vi.spyOn(second, "execSync");
     createSqliteStore(second, USER);
     expect(exec.mock.calls).toEqual([["PRAGMA journal_mode = WAL"]]);
-    expect(version(second)).toBe(3);
+    expect(version(second)).toBe(4);
   });
 
   test("migrasi yang gagal tidak menyisakan tabel", () => {

@@ -28,7 +28,8 @@ export type DeviceClaim = {
 };
 
 type AccountAnswer = { account: SealedAccount; accountKey: string };
-type InboundAnswer = { inbound: SealedInbound; id: string };
+/** Pesan sebelum nomor `firstIndex` tidak bisa dibuka. */
+type InboundAnswer = { inbound: SealedInbound; id: string; firstIndex: number };
 type Commands = {
   newAccount: [object, AccountAnswer];
   recoveryCode: [{ account: SealedAccount }, { code: string }];
@@ -75,17 +76,15 @@ type Commands = {
     { session: SealedSession; text: string },
   ];
 
-  newGroup: [object, { group: SealedGroup; id: string; key: string }];
-  /** Kunci untuk membuka pesan berikutnya dan seterusnya, bukan yang sudah lewat. */
-  shareGroup: [{ group: SealedGroup }, { key: string }];
+  newGroup: [object, InboundAnswer & { group: SealedGroup }];
   encryptGroup: [{ group: SealedGroup; text: string }, { group: SealedGroup; body: string }];
-  openGroup: [{ key: string }, InboundAnswer];
-  exportGroup: [{ inbound: SealedInbound }, { key: string }];
+  /** Untuk membuka pesan nomor `from` dan seterusnya. Tanpa itu, semua yang bisa dibuka. */
+  exportGroup: [{ inbound: SealedInbound; from?: number }, { key: string }];
   importGroup: [{ key: string }, InboundAnswer];
   decryptGroup: [{ inbound: SealedInbound; body: string }, { text: string; index: number }];
 
   /** Hanya di Android, dengan alamat berkas di HP. Web memakai `FileCrypto`. */
-  sealFile: [{ source: string; target: string }, FileSecret];
+  sealFile: [{ source: string; target: string; key: string }, { digest: string }];
   openFile: [{ source: string; target: string } & FileSecret, object];
 };
 

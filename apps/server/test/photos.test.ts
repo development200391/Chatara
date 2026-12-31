@@ -26,6 +26,7 @@ import {
   lastSeqOf,
   login,
   messagesIn,
+  newMessage,
   openChat,
   redis,
   storage,
@@ -127,7 +128,7 @@ describe.skipIf(!hasServices)("foto profil dan foto grup", () => {
     return { socket, profiles };
   };
   const say = async (socket: Socket, conversationId: string) => {
-    const input = { id: uuidv7(), conversationId, kind: "text", enc: 0, payload: "halo" };
+    const input = await newMessage(conversationId);
     const reply = await socket.timeout(5000).emitWithAck("message:send", input);
     expect(sendReplySchema.parse(reply).ok).toBe(true);
   };

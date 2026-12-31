@@ -90,16 +90,17 @@ export const newMessageSchema = z
     targetId: idSchema.optional(),
     /** File yang sudah diunggah. Server perlu tahu, untuk mengatur siapa yang boleh mengunduhnya. */
     fileId: clientIdSchema.optional(),
-    /** Versi enkripsi. 0 berarti belum terenkripsi end-to-end. */
-    enc: z.literal(0),
-    /** Tidak dibaca server. Hanya kosong untuk `delete`. */
-    payload: withoutNull(z.string().max(PAYLOAD_MAX)),
+    /** Versi enkripsi. */
+    enc: z.literal(1),
+    /** Terkunci, jadi tidak bisa dibaca server. */
+    payload: withoutNull(z.string().min(1).max(PAYLOAD_MAX)),
+    /** Versi daftar perangkat saat pesan ini dikunci. Yang sudah lama ditolak. */
+    roster: z.string().max(64),
   })
   .refine(({ kind, fileId }) => isFileKind(kind) === (fileId !== undefined), { path: ["fileId"] })
   .refine(({ kind, targetId }) => !isChangeKind(kind) || targetId !== undefined, {
     path: ["targetId"],
-  })
-  .refine(({ kind, payload }) => (kind === "delete") === (payload === ""), { path: ["payload"] });
+  });
 
 export const messageSchema = z.object({
   id: z.uuid(),
@@ -110,6 +111,7 @@ export const messageSchema = z.object({
   kind: z.string(),
   /** Pesan yang dibalas, diedit, atau dihapus. */
   targetId: z.uuid().nullable(),
+  /** 0 berarti tidak terkunci: catatan dari server, atau pesan yang sudah dibuka di perangkat. */
   enc: z.number().int(),
   /** Kosong kalau pesannya sudah dihapus. */
   payload: z.string(),

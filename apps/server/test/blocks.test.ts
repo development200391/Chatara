@@ -21,6 +21,7 @@ import {
   hasServices,
   login,
   messagesIn,
+  newMessage,
   openChat,
   useLogin,
   uuidv7,
@@ -79,24 +80,16 @@ describe.skipIf(!hasServices)("blokir dan laporkan", () => {
     return got(socket)[kind].splice(0) as Inbox[Kind];
   };
 
-  const draft = (conversationId: string, extra: object = {}) => ({
-    id: uuidv7(),
-    conversationId,
-    kind: "text",
-    enc: 0,
-    payload: "halo",
-    ...extra,
-  });
   const send = async (socket: Socket, input: object) =>
     sendReplySchema.parse(await socket.timeout(5000).emitWithAck("message:send", input));
   const sent = async (socket: Socket, conversationId: string, extra: object = {}) => {
-    const input = draft(conversationId, extra);
+    const input = await newMessage(conversationId, extra);
     const reply = await send(socket, input);
     expect(reply).toMatchObject({ ok: true });
     return input;
   };
   const forbidden = async (socket: Socket, conversationId: string, extra: object = {}) =>
-    expect(await send(socket, draft(conversationId, extra))).toMatchObject({
+    expect(await send(socket, await newMessage(conversationId, extra))).toMatchObject({
       ok: false,
       error: "forbidden",
     });
@@ -187,8 +180,10 @@ describe.skipIf(!hasServices)("blokir dan laporkan", () => {
         [sb, fromB],
       ] as const) {
         await forbidden(socket, id);
+        // Blokir diperiksa sebelum daftar perangkat, jadi bukan conflict.
+        await forbidden(socket, id, { roster: "lama" });
         await forbidden(socket, id, { kind: "edit", targetId: own.id });
-        await forbidden(socket, id, { kind: "delete", targetId: own.id, payload: "" });
+        await forbidden(socket, id, { kind: "delete", targetId: own.id });
         // Yang sudah tersimpan sebelum diblokir tetap dijawab berhasil.
         expect(await send(socket, own)).toMatchObject({ ok: true });
         await sent(socket, group.id);

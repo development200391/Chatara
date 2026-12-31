@@ -24,6 +24,7 @@ import {
   hasServices,
   login,
   messagesIn,
+  newMessage,
   newPhone,
   openChat,
   useLogin,
@@ -134,7 +135,7 @@ describe.skipIf(!hasServices)("grup", () => {
     return { socket, updates, received };
   };
   const send = async (socket: Socket, conversationId: string) => {
-    const input = { id: uuidv7(), conversationId, kind: "text", enc: 0, payload: "halo" };
+    const input = await newMessage(conversationId);
     return sendReplySchema.parse(await socket.timeout(5000).emitWithAck("message:send", input));
   };
 

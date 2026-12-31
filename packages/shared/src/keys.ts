@@ -81,6 +81,23 @@ export const inboxSchema = z.array(
 );
 export const clearInboxSchema = z.object({ ids: z.array(idSchema).min(1).max(KEYS_AT_ONCE) });
 
+/** Menunjuk satu kunci percakapan: siapa pengirimnya, dan ID kuncinya. */
+export const groupKeySchema = z.object({ senderId: idSchema, groupId: publicKeySchema });
+
+/** Kunci percakapan yang dititipkan, terkunci dengan kunci akun pemiliknya. */
+export const keyBackupSchema = groupKeySchema.extend({
+  /** Pesan sebelum nomor ini tidak bisa dibuka dengannya. */
+  firstIndex: z.number().int().min(0).max(2_147_483_647),
+  body: z.string().min(1).max(1024),
+});
+export const saveBackupsSchema = z.object({
+  backups: z.array(keyBackupSchema).min(1).max(KEYS_AT_ONCE),
+});
+export const findBackupsSchema = z.object({
+  groups: z.array(groupKeySchema).min(1).max(KEYS_AT_ONCE),
+});
+export const keyBackupsSchema = z.array(keyBackupSchema);
+
 /** Kunci akun untuk perangkat baru, terkunci untuk perangkat itu saja. */
 export const sharedAccountSchema = z.object({
   /** Kunci identitas perangkat yang mengirimnya. */
@@ -92,10 +109,13 @@ export type Prekey = z.infer<typeof prekeySchema>;
 export type RegisterKeys = z.input<typeof registerKeysSchema>;
 export type AddPrekeys = z.infer<typeof addPrekeysSchema>;
 export type KeyStatus = z.infer<typeof keyStatusSchema>;
+export type KeyOwner = z.infer<typeof keyOwnerSchema>;
 export type DeviceIdentity = z.infer<typeof deviceIdentitySchema>;
 export type Roster = z.infer<typeof rosterSchema>;
 export type ClaimedPrekeys = z.infer<typeof claimedPrekeysSchema>;
 export type Envelope = z.infer<typeof envelopeSchema>;
 export type SendEnvelopes = z.infer<typeof sendEnvelopesSchema>;
 export type InboxItem = z.infer<typeof inboxSchema>[number];
+export type GroupKey = z.infer<typeof groupKeySchema>;
+export type KeyBackup = z.infer<typeof keyBackupSchema>;
 export type SharedAccount = z.infer<typeof sharedAccountSchema>;

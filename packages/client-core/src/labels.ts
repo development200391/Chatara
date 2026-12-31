@@ -2,7 +2,7 @@ import type { ReportReason } from "@chatara/shared";
 import { callRecordOf } from "./callRecord.ts";
 import { type Attachment, unpackFile } from "./file.ts";
 import { describeEvent, nameOf, senderNameOf } from "./group.ts";
-import { isDeleted } from "./rules.ts";
+import { isDeleted, isLocked } from "./rules.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 import { unpackText } from "./text.ts";
 
@@ -30,8 +30,15 @@ function describeFile(file: Attachment): string {
   return { image: "Foto", video: "Video", voice: "Pesan suara" }[file.kind];
 }
 
-function describeContent(message: LocalMessage): string {
+/** Ditampilkan sebagai ganti isi pesannya. `undefined` kalau isinya memang bisa dibaca. */
+export function describeMissing(message: LocalMessage): string | undefined {
   if (isDeleted(message)) return "Pesan ini dihapus";
+  return isLocked(message) ? "Pesan ini belum bisa dibuka" : undefined;
+}
+
+function describeContent(message: LocalMessage): string {
+  const missing = describeMissing(message);
+  if (missing) return missing;
   const file = unpackFile(message);
   return file ? describeFile(file) : (unpackText(message.payload) ?? "Pesan");
 }
@@ -77,7 +84,7 @@ export const reportLabels: Record<ReportReason, string> = {
 
 /** Yang bisa dilakukan pada pesan ini. Yang belum terkirim punya tombolnya sendiri. */
 export function actionsFor(message: LocalMessage, ownId: string): MessageAction[] {
-  if (message.status !== "sent" || message.kind === "call" || isDeleted(message)) return [];
+  if (message.status !== "sent" || message.kind === "call" || describeMissing(message)) return [];
   if (message.senderId !== ownId) return ["reply"];
   return message.kind === "text" ? ["reply", "edit", "delete"] : ["reply", "delete"];
 }

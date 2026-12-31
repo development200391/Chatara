@@ -3,14 +3,16 @@ import type {
   AddPrekeys,
   ClaimedPrekeys,
   Envelope,
+  GroupKey,
   InboxItem,
+  KeyBackup,
   KeyStatus,
   Prekey,
   RegisterKeys,
   Roster,
 } from "@chatara/shared";
 import { KEYS_AT_ONCE, PREKEY_MAX } from "@chatara/shared";
-import { and, asc, count, eq, inArray, isNull, ne, not, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 import { unauthorized } from "../auth/guard.ts";
 import { isUsable, revokedColumns } from "../auth/sessions.ts";
 import type { Session } from "../auth/tokens.ts";
@@ -21,6 +23,7 @@ import {
   deviceKeys,
   devices,
   envelopes,
+  keyBackups,
   prekeys,
   users,
 } from "../db/schema.ts";
@@ -83,6 +86,8 @@ export function registerKeys(
         .set(revokedColumns)
         .where(and(eq(devices.userId, userId), ne(devices.id, deviceId), isNull(devices.revokedAt)))
         .returning({ id: devices.id });
+      // Terkunci dengan kunci akun yang lama, jadi tidak bisa dibuka lagi.
+      await tx.delete(keyBackups).where(eq(keyBackups.userId, userId));
     }
     await tx.update(users).set({ accountKey }).where(eq(users.id, userId));
 
@@ -261,6 +266,45 @@ export const findInbox = (db: Database, deviceId: string): Promise<InboxItem[]> 
 
 export const clearInbox = (db: Database, deviceId: string, ids: string[]) =>
   db.delete(envelopes).where(and(eq(envelopes.deviceId, deviceId), inArray(envelopes.id, ids)));
+
+export async function saveBackups(db: Database, userId: string, backups: KeyBackup[]) {
+  // Satu perintah tidak boleh menyentuh baris yang sama dua kali. Yang tersisa nomor terkecil.
+  const sorted = backups.toSorted((a, b) => b.firstIndex - a.firstIndex);
+  const unique = new Map(sorted.map((each) => [`${each.senderId}:${each.groupId}`, each]));
+  await db
+    .insert(keyBackups)
+    .values([...unique.values()].map((each) => ({ ...each, userId })))
+    .onConflictDoUpdate({
+      target: [keyBackups.userId, keyBackups.senderId, keyBackups.groupId],
+      set: { firstIndex: sql`excluded.first_index`, body: sql`excluded.body` },
+      // Yang bisa membuka lebih banyak pesan tidak boleh tergantikan.
+      setWhere: sql`excluded.first_index < ${keyBackups.firstIndex}`,
+    });
+}
+
+export const findBackups = (
+  db: Database,
+  userId: string,
+  groups: GroupKey[],
+): Promise<KeyBackup[]> =>
+  db
+    .select({
+      senderId: keyBackups.senderId,
+      groupId: keyBackups.groupId,
+      firstIndex: keyBackups.firstIndex,
+      body: keyBackups.body,
+    })
+    .from(keyBackups)
+    .where(
+      and(
+        eq(keyBackups.userId, userId),
+        or(
+          ...groups.map(({ senderId, groupId }) =>
+            and(eq(keyBackups.senderId, senderId), eq(keyBackups.groupId, groupId)),
+          ),
+        ),
+      ),
+    );
 
 /** Kiriman dan kunci sekali pakai milik perangkat yang sudah keluar tidak akan pernah diambil. */
 export async function removeUnusedKeys(db: Database) {
