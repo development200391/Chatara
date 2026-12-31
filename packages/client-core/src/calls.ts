@@ -12,6 +12,7 @@ import type { Socket } from "socket.io-client";
 import { z } from "zod";
 import { ShownError } from "./api.ts";
 import { createId } from "./id.ts";
+import type { Signals } from "./signals.ts";
 
 const REPLY_TIMEOUT_MS = 10_000;
 /** Batas untuk tersambung, juga untuk tersambung lagi setelah terputus. */
@@ -86,15 +87,6 @@ const signalSchema = z.discriminatedUnion("type", [
 ]);
 type Signal = z.infer<typeof signalSchema>;
 
-function parseSignal(data: string): Signal | undefined {
-  try {
-    return signalSchema.parse(JSON.parse(data));
-  } catch {
-    // Dari aplikasi versi baru. Yang tidak dikenali dilewati.
-    return undefined;
-  }
-}
-
 const endings: Record<CallOutcome, string> = {
   answered: "Panggilan berakhir",
   missed: "Tidak dijawab",
@@ -123,6 +115,11 @@ interface Session {
   isPictureOn: boolean;
   /** Sinyal dikerjakan satu per satu, sesuai urutan datangnya. */
   work: Promise<unknown>;
+  /** Yang dikirim juga dikunci satu per satu. */
+  outgoing: Promise<unknown>;
+  /** Nomor sinyal terakhir yang dikirim dan diterima. */
+  sent: number;
+  received: number;
   limit?: ReturnType<typeof setTimeout>;
   recovery?: ReturnType<typeof setTimeout>;
 }
@@ -130,7 +127,11 @@ interface Session {
 /** Telepon dan video call 1-on-1. Hanya satu panggilan dalam satu waktu. */
 export function createCalls(
   socket: Socket<ServerEvents, ClientEvents>,
-  { media, isVisible }: { media: CallMedia | undefined; isVisible: () => boolean },
+  {
+    media,
+    isVisible,
+    signals,
+  }: { media: CallMedia | undefined; isVisible: () => boolean; signals: Signals },
 ) {
   const listeners = new Set<() => void>();
   let call: Call | undefined;
@@ -157,6 +158,9 @@ export function createCalls(
       candidates: [],
       isPictureOn: false,
       work: Promise.resolve(),
+      outgoing: Promise.resolve(),
+      sent: 0,
+      received: 0,
     };
     show({ ...next, isReady: false, isMuted: false });
     return session;
@@ -212,11 +216,21 @@ export function createCalls(
     current.isKnown = true;
   }
 
-  const send = (signal: Signal) => {
-    if (call && socket.connected) {
-      socket.emit("call:signal", { callId: call.id, data: JSON.stringify(signal) });
-    }
-  };
+  /** Yang gagal dikirim tidak diulang satu per satu, tetapi lewat `recoverIn`. */
+  function send(signal: Signal) {
+    const current = session;
+    if (!call || !current || !socket.connected) return;
+    const { id, conversationId } = call;
+    current.sent += 1;
+    const number = current.sent;
+    current.outgoing = current.outgoing
+      .then(async () => {
+        if (current !== session) return;
+        const data = await signals.seal({ id, conversationId }, number, signal);
+        if (current === session) socket.emit("call:signal", { callId: id, data });
+      })
+      .catch(() => {});
+  }
   const reportCamera = () => send({ type: "camera", isOn: call?.camera !== undefined });
 
   /** Hasilnya `false` kalau panggilannya sudah berakhir selama izinnya diminta. */
@@ -391,12 +405,20 @@ export function createCalls(
   });
 
   socket.on("call:signal", ({ callId, data }) => {
-    const signal = parseSignal(data);
-    if (!signal || !session || call?.id !== callId) return;
-    // Kabar diangkatnya terlewat, contohnya karena jaringannya sedang berganti.
-    if (call.phase === "ringing") connect(session);
+    if (!session || call?.id !== callId) return;
+    const { conversationId } = call;
     const current = session;
-    enqueue(current, () => handleSignal(current, signal));
+    enqueue(current, async () => {
+      const opened = await signals.open({ id: callId, conversationId }, data);
+      // Yang nomornya mundur adalah sinyal lama yang diputar ulang.
+      if (!opened || opened.number <= current.received || current !== session) return;
+      current.received = opened.number;
+      // Kabar diangkatnya terlewat, contohnya karena jaringannya sedang berganti.
+      if (call?.phase === "ringing") connect(current);
+      // Yang tidak dikenali datang dari aplikasi versi baru, jadi dilewati.
+      const signal = signalSchema.safeParse(opened.content).data;
+      if (signal) await handleSignal(current, signal);
+    });
   });
 
   socket.on("call:ended", ({ callId, outcome }) => {

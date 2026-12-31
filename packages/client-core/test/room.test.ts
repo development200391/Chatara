@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { readRoom } from "../src/room.ts";
+import { rememberPerson } from "../src/trust.ts";
 import { memoryStore } from "./memoryStore.ts";
 import { A, conversation, message, page, pending } from "./storeContract.ts";
 
@@ -41,10 +42,34 @@ describe("readRoom", () => {
     expect(room.targets.get(message(1).id)?.seq).toBe(1);
   });
 
+  test("changedIds: hanya anggota yang masih di dalam", async () => {
+    const member = (id: string, role: "member" | "left") => ({
+      id,
+      phone: "+62812",
+      name: id,
+      about: null,
+      avatarKey: null,
+      deliveredSeq: 0,
+      readSeq: 0,
+      role,
+    });
+    const members = [member("budi", "member"), member("cici", "left"), member("dodi", "member")];
+    await store.saveConversations([{ ...conversation(A, 3), members }]);
+    for (const userId of ["budi", "cici", "dodi"]) {
+      await rememberPerson(store.keys, { userId, accountKey: "lama" });
+    }
+    expect((await read(3)).changedIds).toEqual([]);
+    for (const userId of ["budi", "cici"]) {
+      await rememberPerson(store.keys, { userId, accountKey: "baru" });
+    }
+    expect((await read(3)).changedIds).toEqual(["budi"]);
+  });
+
   test("percakapan tidak dikenal", async () => {
     expect(await readRoom(store, "lain", 10)).toEqual({
       limit: 10,
       conversation: undefined,
+      changedIds: [],
       messages: [],
       targets: new Map(),
       hasMoreHere: false,

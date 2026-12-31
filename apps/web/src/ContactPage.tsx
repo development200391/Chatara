@@ -1,12 +1,14 @@
 import {
   blockWarning,
   type ChatClient,
+  formatSecurityCode,
   type LocalStore,
   nameOf,
   partnerOf,
   reportLabels,
+  securityCodeHint,
 } from "@chatara/client-core";
-import { useBlock, useReport } from "@chatara/client-core/react";
+import { useBlock, useReport, useSecurityCode } from "@chatara/client-core/react";
 import { formatPhone, reportReasonSchema, type User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Avatar } from "./Avatar.tsx";
@@ -27,6 +29,7 @@ export function ContactPage({ id, client, store, user }: ContactPageProps) {
   const conversation = useLiveQuery(() => store.getConversation(id), [store, id]);
   const { busy, error, setBlocked } = useBlock(api, client);
   const partner = conversation && partnerOf(conversation, user.id);
+  const code = useSecurityCode(client, id, partner?.id);
   if (!partner) return <MissingChat />;
 
   const { isBlocked } = conversation;
@@ -50,6 +53,13 @@ export function ContactPage({ id, client, store, user }: ContactPageProps) {
           {partner.about && <span className="help">{partner.about}</span>}
         </p>
       </div>
+      {code && (
+        <>
+          <h2>Kode keamanan</h2>
+          <p className="secret-code">{formatSecurityCode(code)}</p>
+          <p className="hint">{securityCodeHint(name)}</p>
+        </>
+      )}
       <button
         type="button"
         className="button button-quiet"

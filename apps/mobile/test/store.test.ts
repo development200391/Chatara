@@ -317,3 +317,14 @@ describe("indeks", () => {
     },
   );
 });
+
+test("catatan person: memberi tahu tampilan, kunci lain tidak", async () => {
+  const store = createSqliteStore(open(), USER);
+  const listener = vi.fn();
+  store.subscribe(listener);
+  await store.keys.write({ device: "d", "session:x": "s" });
+  expect(listener).not.toHaveBeenCalled();
+  await store.keys.write({ "person:budi": "{}" });
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(await store.keys.read("person:budi")).toBe("{}");
+});

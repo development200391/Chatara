@@ -1,11 +1,13 @@
 import {
   type Attachment,
+  acceptChangedPeople,
   actionLabels,
   actionsFor,
   type ChatClient,
   callNames,
   callRecordOf,
   currentMembers,
+  describeChangedKeys,
   describeEvent,
   describeMissing,
   formatDay,
@@ -104,7 +106,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
   });
 
   if (!room) return null;
-  const { conversation, messages, targets } = room;
+  const { conversation, messages, targets, changedIds } = room;
   if (!conversation) return <MissingChat />;
 
   const isGroup = conversation.type === "group";
@@ -208,6 +210,23 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
         </div>
       </div>
 
+      {changedIds.length > 0 && (
+        <section className="banner" aria-label="Kode keamanan">
+          <p>{describeChangedKeys(conversation, changedIds)}</p>
+          {partner && (
+            <a className="link" href={paths.contact(id)}>
+              Lihat kode
+            </a>
+          )}
+          <button
+            type="button"
+            className="link"
+            onClick={() => acceptChangedPeople(store.keys, changedIds)}
+          >
+            Mengerti
+          </button>
+        </section>
+      )}
       {hasLeft ? (
         <p className="composer is-closed">Kamu sudah bukan anggota grup ini.</p>
       ) : partner && conversation.isBlocked ? (

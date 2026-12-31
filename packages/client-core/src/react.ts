@@ -94,6 +94,29 @@ export function useProgress({ subscribe, progressOf }: Transfers, fileId: string
   return useSyncExternalStore(subscribe, () => progressOf(fileId));
 }
 
+/** Kode untuk dicocokkan dengan lawan bicara. `undefined` selama dihitung, atau belum ada. */
+export function useSecurityCode(
+  client: ChatClient | undefined,
+  conversationId: string,
+  partnerId: string | undefined,
+) {
+  const [code, setCode] = useState<string>();
+  useEffect(() => {
+    if (!client || !partnerId) return;
+    let isCurrent = true;
+    client.securityCode(conversationId, partnerId).then(
+      (found) => {
+        if (isCurrent) setCode(found);
+      },
+      () => {},
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, conversationId, partnerId]);
+  return code;
+}
+
 /** Mengunduh satu file ke perangkat ini, dengan persentase dan kabar gagalnya. */
 export function useDownload(transfers: Transfers, { id, size, secret }: TransferFile) {
   const { key, digest } = secret ?? {};

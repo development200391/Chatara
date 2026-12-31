@@ -47,6 +47,9 @@ export function fakeCipher(roster: () => string) {
       state.received++;
     },
     async saveBackups() {},
+    async securityCode() {
+      return undefined;
+    },
     searchAgain() {},
   };
   return { cipher, state };

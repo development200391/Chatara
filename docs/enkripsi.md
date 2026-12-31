@@ -86,9 +86,9 @@ Harganya: siapa pun yang memegang kunci akun **dan** bisa membaca isi server, bi
 
 ## Kode keamanan
 
-Kunci akun seseorang dicatat saat pertama kali berbicara dengannya. Kalau berubah, chatnya menampilkan pemberitahuan.
+Kunci akun seseorang dicatat saat pertama kali berbicara dengannya. Kalau berubah, semua chat dengannya, termasuk grup, menampilkan pemberitahuan sampai pengguna menekan "Mengerti". Pesan tetap bisa dikirim selama itu.
 
-Untuk memastikan server tidak berbohong sejak awal, kedua orang bisa mencocokkan 60 angka, atau memindai QR di HP satu sama lain. Angkanya dihitung dari kunci akun keduanya, jadi menambah perangkat tidak mengubahnya.
+Untuk memastikan server tidak berbohong sejak awal, kedua orang bisa mencocokkan 60 angka yang ada di halaman info kontak. Angkanya dihitung dari kunci akun keduanya, jadi menambah perangkat tidak mengubahnya.
 
 ## File
 
@@ -100,4 +100,8 @@ Yang masih diketahui server hanya ukurannya. Foto profil dan foto grup tidak dik
 
 ## Telepon
 
-Suara dan gambar sudah dienkripsi WebRTC antara kedua perangkat. Yang perlu dijaga adalah perkenalannya: sinyal untuk menyambung dikirim lewat sesi Olm, supaya server tidak bisa menyelipkan diri di tengah.
+Suara dan gambar sudah dienkripsi WebRTC antara kedua perangkat. Yang perlu dijaga adalah perkenalannya. Sinyal untuk menyambung berisi sidik jari kunci suara dan gambarnya. Kalau server bisa menggantinya, server bisa menyelipkan diri di tengah.
+
+Karena itu setiap sinyal dikunci dengan kunci percakapan, sama seperti pesan. ID percakapan, ID panggilan, dan nomor urutnya ikut dikunci. Penerima hanya menerima nomor yang terus naik, jadi sinyal lama tidak bisa diputar ulang, dan sinyal dari panggilan lain tidak berlaku. Panggilan baru dianggap tersambung setelah ada sinyal yang benar-benar bisa dibuka.
+
+Server tetap tahu siapa menelepon siapa, kapan, berapa lama, dan apakah itu panggilan video. Riwayat panggilan memang ditulis oleh server, jadi tidak dikunci.

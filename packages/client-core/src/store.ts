@@ -1,4 +1,5 @@
 import type { Conversation, MemberReceipt, Message, MessagePage, User } from "@chatara/shared";
+import type { KeyStore } from "./keyring.ts";
 
 /** Pesan di perangkat ini, termasuk yang belum terkirim. Isinya sudah dibuka kalau `enc` 0. */
 export interface LocalMessage extends Omit<Message, "seq"> {
@@ -91,6 +92,7 @@ export interface Chat {
  * karena sudah diterapkan ke pesan yang ditujunya.
  */
 export interface LocalStore extends ChatStore {
+  keys: KeyStore;
   /** Semua percakapan, yang terbaru di atas. */
   listChats(): Promise<Chat[]>;
   /** Pesan terbaru sebanyak `limit`, lalu yang belum terkirim. Urut dari yang paling lama. */

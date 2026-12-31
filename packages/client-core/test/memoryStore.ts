@@ -1,5 +1,6 @@
 import { isChangeKind, type Message } from "@chatara/shared";
 import { unpackFile } from "../src/file.ts";
+import { createLock } from "../src/keyring.ts";
 import {
   addNewerPage,
   addOlderPage,
@@ -23,6 +24,7 @@ import type { LocalConversation, LocalMessage, LocalStore } from "../src/store.t
 export function memoryStore(ownId = "") {
   const conversations = new Map<string, LocalConversation>();
   const messages = new Map<string, LocalMessage>();
+  const secrets = new Map<string, string>();
 
   const byId = (a: LocalMessage, b: LocalMessage) => a.id.localeCompare(b.id);
   const bySeq = (a: LocalMessage, b: LocalMessage) => (a.seq ?? 0) - (b.seq ?? 0);
@@ -54,6 +56,13 @@ export function memoryStore(ownId = "") {
   }
 
   const store: LocalStore = {
+    keys: {
+      exclusive: createLock(),
+      read: async (name) => secrets.get(name),
+      async write(entries) {
+        for (const [name, value] of Object.entries(entries)) secrets.set(name, value);
+      },
+    },
     async saveConversations(all) {
       return all.flatMap((conversation) => {
         const known = conversations.get(conversation.id);

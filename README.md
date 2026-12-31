@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 5 selesai.** Login, chat 1-on-1, grup, foto profil, telepon dan video call, serta kirim foto, video, file, dan pesan suara sudah jalan di web, Android, dan desktop, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Berikutnya enkripsi end-to-end, lihat [Tahap 6](#tahap-6-enkripsi-end-to-end). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone. Desktop dicoba lengkap di Windows, sedangkan di macOS dan Linux baru sampai terpasang dan terbuka.
+> **Status: Tahap 6 selesai, menunggu tinjauan kriptografi.** Login, chat 1-on-1, grup, foto profil, telepon dan video call, serta kirim foto, video, file, dan pesan suara sudah jalan di web, Android, dan desktop, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Pesan, file, dan sinyal telepon dikunci di perangkat, lihat [batasnya](#tentang-enkripsi-end-to-end). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone. Desktop dicoba lengkap di Windows, sedangkan di macOS dan Linux baru sampai terpasang dan terbuka.
 
 ## Daftar isi
 
@@ -328,7 +328,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `call:incoming` | Server ke aplikasi | Berdering, ke semua perangkat yang ditelepon. Dibalas seperti `message:new` |
 | `call:answer` | Aplikasi ke server | Mengangkat. Hanya perangkat pertama yang berhasil |
 | `call:answered` | Server ke aplikasi | Sudah diangkat, ke penelepon |
-| `call:signal` | Dua arah | Data untuk menyambungkan dua perangkat. Server hanya meneruskannya |
+| `call:signal` | Dua arah | Data untuk menyambungkan dua perangkat, terkunci. Server hanya meneruskannya |
 | `call:resume` | Aplikasi ke server | Kembali ke panggilannya setelah sambungan ke server terputus |
 | `call:end` | Aplikasi ke server | Menutup, membatalkan, atau menolak |
 | `call:ended` | Server ke aplikasi | Selesai, atau sudah diangkat di perangkat lain |
@@ -348,7 +348,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Foto profil:** tidak dikunci. Bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
 - **Hapus pesan:** isi, semua versi editnya, dan filenya hilang dari server saat itu juga, dan dari perangkat lain begitu tersambung. Yang bisa mengedit dan menghapus hanya pengirimnya.
 - **Blokir:** server menolak semua pesan di chat 1-on-1 itu dari kedua sisi, termasuk edit dan hapus. Keduanya juga tidak bisa saling melihat status online atau memasukkan ke grup.
-- **Telepon:** suara dan gambar dienkripsi langsung antara dua perangkat oleh WebRTC, juga saat lewat server TURN. Selama berbicara, keduanya bisa mengetahui alamat IP satu sama lain. Sebelum diangkat, tidak ada alamat yang dikirim.
+- **Telepon:** suara dan gambar dienkripsi langsung antara dua perangkat oleh WebRTC, juga saat lewat server TURN. Data untuk menyambungkannya dikunci seperti pesan, jadi server tidak bisa menyelipkan diri di tengah. Selama berbicara, keduanya bisa mengetahui alamat IP satu sama lain. Sebelum diangkat, tidak ada alamat yang dikirim.
 - **HP terkunci:** panggilan masuk bisa diangkat tanpa membuka kunci, tetapi yang terlihat hanya layar panggilannya. Chat di baliknya baru bisa dibuka setelah kuncinya dibuka.
 - **Status online:** hanya terlihat oleh orang yang pernah dibalas di chat 1-on-1, dan bisa disembunyikan. Yang menyembunyikannya juga tidak melihat status orang lain.
 - **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
@@ -360,7 +360,9 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 
 ### Tentang enkripsi end-to-end
 
-Isi pesan dan file sudah terkunci, di chat 1-on-1 dan grup. **Sinyal telepon belum**: masih terlindungi selama perjalanan saja (TLS), jadi pengelola server secara teknis masih bisa menyelipkan diri di antara dua orang yang menelepon. Jangan mengiklankan Chatara sebagai "terenkripsi end-to-end" sebelum Tahap 6 selesai dan ditinjau orang yang paham kriptografi.
+Isi pesan, file, dan sinyal telepon sudah terkunci, di chat 1-on-1 dan grup. Tetapi **belum ditinjau orang yang paham kriptografi**. Sampai itu dilakukan, jangan mengiklankan Chatara sebagai "terenkripsi end-to-end", dan jangan mengandalkannya untuk hal yang berisiko.
+
+Untuk memastikan server tidak menyelipkan diri, cocokkan 60 angka **Kode keamanan** di halaman info kontak dengan yang tampil di HP lawan bicara. Kalau kodenya berubah, chatnya menampilkan pemberitahuan.
 
 Karena server tidak bisa membaca pesan, pencariannya nanti dilakukan di perangkat, bukan di server.
 
@@ -539,7 +541,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | 3 | Grup, media, dan status pesan | Selesai |
 | 4 | Aplikasi desktop | Selesai di Windows. Di macOS dan Linux baru dicoba dipasang dan dibuka |
 | 5 | Telepon dan video call | Selesai di web, desktop, dan emulator. Belum dicoba antara WiFi dan data seluler |
-| 6 | Enkripsi end-to-end | Belum |
+| 6 | Enkripsi end-to-end | Selesai, tetapi belum ditinjau orang yang paham kriptografi |
 | 7 | Rilis tanpa toko aplikasi | Belum |
 
 ### Tahap 0: Persiapan
@@ -646,8 +648,8 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Kunci per perangkat, disimpan aman di perangkat
 - [x] Enkripsi chat 1-on-1, lalu grup
 - [x] Enkripsi file sebelum diunggah
-- [ ] Enkripsi sinyal telepon
-- [ ] Layar verifikasi kode keamanan antara dua pengguna
+- [x] Enkripsi sinyal telepon
+- [x] Layar verifikasi kode keamanan antara dua pengguna
 - [x] Cadangan riwayat yang juga terenkripsi
 - [ ] Minta tinjauan dari orang yang paham kriptografi
 

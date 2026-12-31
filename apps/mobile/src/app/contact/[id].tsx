@@ -1,5 +1,12 @@
-import { blockWarning, nameOf, partnerOf, reportLabels } from "@chatara/client-core";
-import { useBlock, useReport } from "@chatara/client-core/react";
+import {
+  blockWarning,
+  formatSecurityCode,
+  nameOf,
+  partnerOf,
+  reportLabels,
+  securityCodeHint,
+} from "@chatara/client-core";
+import { useBlock, useReport, useSecurityCode } from "@chatara/client-core/react";
 import { formatPhone, reportReasonSchema } from "@chatara/shared";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
@@ -14,6 +21,7 @@ import { Avatar } from "../../ui/Avatar.tsx";
 import { Bubble } from "../../ui/Bubble.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { Screen } from "../../ui/Screen.tsx";
+import { SecretCode } from "../../ui/SecretCode.tsx";
 import { Hint, Text, Title } from "../../ui/Text.tsx";
 
 /** Info lawan bicara, tempat memblokir dan melaporkannya. `id` adalah ID chat 1-on-1-nya. */
@@ -25,6 +33,7 @@ export default function ContactScreen() {
   const conversation = useStored(chat?.store, read);
   const { busy, error, setBlocked } = useBlock(api, chat?.client);
   const partner = user && conversation && partnerOf(conversation, user.id);
+  const code = useSecurityCode(chat?.client, id, partner?.id);
   if (!partner) return <MissingChat />;
 
   const { isBlocked } = conversation;
@@ -43,6 +52,15 @@ export default function ContactScreen() {
         <Bubble from="ask">{formatPhone(partner.phone)}</Bubble>
         {partner.about && <Bubble from="ask">{partner.about}</Bubble>}
       </View>
+      {code && (
+        <>
+          <Text style={styles.heading} accessibilityRole="header">
+            Kode keamanan
+          </Text>
+          <SecretCode>{formatSecurityCode(code)}</SecretCode>
+          <Hint style={styles.hint}>{securityCodeHint(name)}</Hint>
+        </>
+      )}
       <Button
         kind="quiet"
         title={isBlocked ? "Buka blokir" : "Blokir"}
@@ -89,6 +107,8 @@ function Report({ userId, name }: { userId: string; name: string }) {
 const styles = StyleSheet.create({
   name: { marginTop: 12 },
   row: { gap: 10, marginTop: 24, marginBottom: 20 },
+  heading: { fontWeight: "700" },
+  hint: { marginBottom: 20 },
   question: { marginTop: 24, fontWeight: "700" },
   sent: { marginTop: 16 },
 });

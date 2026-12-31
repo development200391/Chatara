@@ -2,6 +2,7 @@ import { type CallKind, type CallOutcome, type CallReply, RING_SECONDS } from "@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ShownError } from "../src/api.ts";
 import { type Call, type CallMedia, createCalls, describeCall } from "../src/calls.ts";
+import type { Signals } from "../src/signals.ts";
 
 class Track {
   enabled = true;
@@ -115,6 +116,33 @@ class FakeSocket {
   }
 }
 
+/** Penguncian tiruan: isinya hanya dibungkus bersama nomornya. */
+function fakeSignals() {
+  const state = {
+    /** Ditunggu sebelum sinyal nomor itu selesai dikunci atau dibuka. */
+    sealing: async (_number: number) => {},
+    opening: async () => {},
+    /** Nomor terakhir yang "dikirim" lawan. */
+    received: 0,
+  };
+  const api: Signals = {
+    async seal(_call, number, content) {
+      await state.sealing(number);
+      return JSON.stringify({ number, content });
+    },
+    async open(_call, data) {
+      await state.opening();
+      try {
+        return JSON.parse(data) as { number: number; content: unknown };
+      } catch {
+        return undefined;
+      }
+    },
+  };
+  return { state, api };
+}
+
+let sealer: ReturnType<typeof fakeSignals>;
 let socket: FakeSocket;
 let peers: Peer[];
 let tracks: Track[];
@@ -143,12 +171,17 @@ const create = (withMedia = true, isVisible = () => true) => {
       return peer as unknown as RTCPeerConnection;
     },
   } satisfies CallMedia;
-  return createCalls(socket as never, { media: withMedia ? platform : undefined, isVisible });
+  return createCalls(socket as never, {
+    media: withMedia ? platform : undefined,
+    isVisible,
+    signals: sealer.api,
+  });
 };
 
 beforeEach(() => {
   vi.useFakeTimers();
   socket = new FakeSocket();
+  sealer = fakeSignals();
   peers = [];
   tracks = [];
   media = { open: openTracks, openCamera: async () => asTrack(newTrack("video")) };
@@ -164,13 +197,12 @@ const peer = () => peers.at(-1) as Peer;
 const allStopped = () => tracks.every((track) => track.readyState === "ended");
 const emitted = (event: string) => socket.sent.filter(([name]) => name === event);
 const signals = () =>
-  emitted("call:signal").map((each) => JSON.parse((each[1] as { data: string }).data));
+  emitted("call:signal").map((each) => JSON.parse((each[1] as { data: string }).data).content);
 const ofType = (type: string) => signals().filter((each) => each.type === type);
-const signal = async (data: unknown, callId = now().id) => {
-  socket.receive("call:signal", {
-    callId,
-    data: typeof data === "string" ? data : JSON.stringify(data),
-  });
+/** `data` berupa teks dikirim apa adanya, yaitu yang tidak bisa dibuka. */
+const signal = async (data: unknown, callId = now().id, number?: number) => {
+  const sealed = () => JSON.stringify({ number: number ?? ++sealer.state.received, content: data });
+  socket.receive("call:signal", { callId, data: typeof data === "string" ? data : sealed() });
   await settle();
 };
 const ended = async (outcome: CallOutcome, callId = now().id) => {
@@ -772,20 +804,97 @@ describe("sinyal", () => {
     expect(peer().candidates).toEqual([{ candidate: "a" }]);
   });
 
-  test("rusak, jenis tak dikenal, atau ID lain diabaikan", async () => {
+  test("gagal dibuka atau ID lain: tetap berdering", async () => {
     await calls.start("c1", "voice");
     await signal("bukan JSON");
-    await signal({ type: "hologram" });
-    await signal({ type: "offer", round: "satu" });
     await signal({ type: "camera", isOn: true }, "lain");
     expect(phase()).toBe("ringing");
     expect(peers).toEqual([]);
+  });
+
+  test("asli tetapi jenisnya tak dikenal: menyambung, isinya dilewati", async () => {
+    await dial();
+    await signal({ type: "hologram" });
+    await signal({ type: "offer", round: "satu" });
+    expect(peer().remoteDescription).toBeNull();
+    expect(phase()).toBe("connecting");
+  });
+
+  test("belum dianggap diangkat selama sinyalnya masih dibuka", async () => {
+    await calls.start("c1", "voice");
+    let release = () => {};
+    sealer.state.opening = () => new Promise((resolve) => (release = resolve));
+    await signal({ type: "camera", isOn: false });
+    expect(phase()).toBe("ringing");
+    release();
+    await settle();
+    expect(phase()).toBe("connecting");
+  });
+
+  test("diputar ulang atau bernomor mundur: diabaikan", async () => {
+    await pickUp();
+    await signal({ type: "offer", round: 1, sdp: "tawaran" }, now().id, 2);
+    await signal(candidate("a"), now().id, 5);
+    await signal(candidate("a"), now().id, 5);
+    await signal(candidate("b"), now().id, 4);
+    await signal({ type: "offer", round: 9, sdp: "lama" }, now().id, 2);
+    await signal(candidate("c"), now().id, 6);
+    expect(peer().candidates).toEqual([{ candidate: "a" }, { candidate: "c" }]);
+    expect(ofType("answer")).toHaveLength(1);
+  });
+
+  const fireCandidates = (...names: string[]) => {
+    for (const name of names) {
+      peer().fire("icecandidate", { candidate: { toJSON: () => ({ candidate: name }) } });
+    }
+  };
+
+  test("dikirim sesuai urutan walau penguncian pertama lambat", async () => {
+    await dial();
+    socket.sent = [];
+    let delay = 100;
+    sealer.state.sealing = () => {
+      const current = delay;
+      delay = 0;
+      return new Promise((resolve) => setTimeout(resolve, current));
+    };
+    fireCandidates("a", "b", "c");
+    await vi.advanceTimersByTimeAsync(99);
+    expect(signals()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(signals()).toEqual(["a", "b", "c"].map(candidate));
+  });
+
+  test("gagal mengunci satu sinyal tidak menghentikan yang berikutnya", async () => {
+    await dial();
+    socket.sent = [];
+    let isFirst = true;
+    sealer.state.sealing = async () => {
+      const fails = isFirst;
+      isFirst = false;
+      if (fails) throw new Error("gagal");
+    };
+    fireCandidates("a", "b");
+    await settle();
+    expect(signals()).toEqual([candidate("b")]);
+  });
+
+  test("tidak dikirim setelah panggilan ditutup", async () => {
+    let release = () => {};
+    sealer.state.sealing = () => new Promise((resolve) => (release = resolve));
+    await dial();
+    fireCandidates("a");
+    calls.hangUp();
+    release();
+    await settle();
+    expect(emitted("call:signal")).toEqual([]);
   });
 
   test("kandidat sendiri diteruskan", async () => {
     await dial();
     peer().fire("icecandidate", { candidate: { toJSON: () => ({ candidate: "x" }) } });
     peer().fire("icecandidate", { candidate: null });
+    await settle();
     expect(ofType("candidate")).toEqual([candidate("x")]);
   });
 
@@ -860,9 +969,11 @@ describe("tombol", () => {
     const camera = tracks.at(-1) as Track;
     expect(now().camera).toBe(camera);
     expect(sender.track).toBe(camera);
+    await settle();
     expect(ofType("camera").at(-1)).toEqual({ type: "camera", isOn: true });
 
     await calls.toggleCamera();
+    await settle();
     expect(camera.readyState).toBe("ended");
     expect(now().camera).toBeUndefined();
     expect(sender.track).toBeNull();
@@ -896,6 +1007,7 @@ describe("tombol", () => {
       return Promise.reject(new ShownError("Kameranya tidak bisa dipakai."));
     };
     await calls.switchCamera();
+    await settle();
     expect(now()).toMatchObject({ phase: "ongoing", error: "Kameranya tidak bisa dipakai." });
     expect(now().camera).toBeUndefined();
     expect(ofType("camera").at(-1)).toEqual({ type: "camera", isOn: false });

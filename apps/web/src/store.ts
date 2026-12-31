@@ -6,7 +6,6 @@ import {
   countsAsUnread,
   erasedBy,
   isLocked,
-  type KeyStore,
   type LocalConversation,
   type LocalMessage,
   type LocalStore,
@@ -36,7 +35,6 @@ export interface StoredFiles {
 
 export interface WebStore extends LocalStore {
   files: StoredFiles;
-  keys: KeyStore;
 }
 
 /** Penyimpanan chat di IndexedDB. Perubahan dari tab lain ikut terlihat. */

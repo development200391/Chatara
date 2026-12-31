@@ -1,4 +1,4 @@
-import type { Keyring } from "@chatara/client-core";
+import { formatRecoveryCode, type Keyring } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import { useEffect, useState } from "react";
 import { focusOnMount } from "./Field.tsx";
@@ -27,7 +27,7 @@ export function RecoveryPage({ keyring, onBack }: RecoveryPageProps) {
         Dengan kode ini, chat lamamu bisa dibuka di perangkat baru walau semua perangkatmu hilang.
         Simpan di tempat aman, contohnya di aplikasi kata sandi atau di kertas.
       </p>
-      {code && <p className="recovery-code">{code}</p>}
+      {code && <p className="secret-code">{formatRecoveryCode(code)}</p>}
       <p className={error ? "hint is-error" : "hint"} role={error && "alert"}>
         {error ?? "Jangan berikan ke siapa pun. Chatara tidak pernah menanyakannya lewat chat."}
       </p>

@@ -36,6 +36,22 @@ export function describeMissing(message: LocalMessage): string | undefined {
   return isLocked(message) ? "Pesan ini belum bisa dibuka" : undefined;
 }
 
+/** Kode pemulihan dalam dua baris. */
+export const formatRecoveryCode = (code: string) => code.replace(/.{20}/, "$&\n");
+
+/** Kode keamanan dalam tiga baris, supaya gampang dibacakan. */
+export const formatSecurityCode = (code: string) =>
+  (code.match(/.{20}/g) ?? []).map((line) => line.replace(/.{5}(?=.)/g, "$& ")).join("\n");
+
+export const securityCodeHint = (name: string) =>
+  `Cocokkan dengan kode di HP ${name}, sebaiknya saat bertemu. Kalau sama, hanya kalian berdua yang bisa membaca chat ini.`;
+
+/** Pemberitahuan di layar chat, untuk orang-orang di `changedIds`. */
+export function describeChangedKeys(conversation: LocalConversation, changedIds: string[]) {
+  const names = changedIds.map((id) => senderNameOf(conversation, id)).join(", ");
+  return `Kode keamanan ${names} berubah. Biasanya karena ganti HP tanpa kode pemulihan.`;
+}
+
 function describeContent(message: LocalMessage): string {
   const missing = describeMissing(message);
   if (missing) return missing;

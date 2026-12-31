@@ -2,7 +2,17 @@ import { formatPhone, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
 import { type Attachment, packFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
-import { actionsFor, formatCount, initialOf, photoOf, previewOf, titleOf } from "../src/labels.ts";
+import {
+  actionsFor,
+  describeChangedKeys,
+  formatCount,
+  formatRecoveryCode,
+  formatSecurityCode,
+  initialOf,
+  photoOf,
+  previewOf,
+  titleOf,
+} from "../src/labels.ts";
 import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
@@ -197,5 +207,27 @@ describe("pesan call", () => {
   test("actionsFor: tidak ada tindakan", () => {
     expect(actionsFor(call("budi", missed), USER)).toEqual([]);
     expect(actionsFor(call(USER, missed), USER)).toEqual([]);
+  });
+});
+
+describe("kode", () => {
+  test("formatRecoveryCode: dua baris, isinya tetap", () => {
+    const code = `${"a".repeat(20)}${"b".repeat(20)}`;
+    expect(formatRecoveryCode(code)).toBe(`${"a".repeat(20)}\n${"b".repeat(20)}`);
+  });
+
+  test("formatSecurityCode: tiga baris berisi empat kelompok lima angka", () => {
+    const code = "0123456789".repeat(6);
+    const line = "01234 56789 01234 56789";
+    expect(formatSecurityCode(code)).toBe([line, line, line].join("\n"));
+  });
+
+  test("describeChangedKeys: menyebut nama, juga yang sudah tidak ada", () => {
+    const members = [user("budi", "Budi"), user("cici", "Cici")];
+    const group = { ...conversation(), members, hasOlder: false };
+    expect(describeChangedKeys(group, ["budi", "cici"])).toBe(
+      "Kode keamanan Budi, Cici berubah. Biasanya karena ganti HP tanpa kode pemulihan.",
+    );
+    expect(describeChangedKeys(group, ["dodi"])).toContain("Mantan anggota");
   });
 });

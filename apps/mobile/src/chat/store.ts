@@ -5,7 +5,7 @@ import {
   type Change,
   createLock,
   erasedBy,
-  type KeyStore,
+  isPersonKey,
   type LocalConversation,
   type LocalMessage,
   type LocalStore,
@@ -32,7 +32,6 @@ export interface Database {
 }
 
 export interface SqliteStore extends LocalStore {
-  keys: KeyStore;
   /** Dipanggil setiap ada yang berubah. Hasilnya fungsi untuk berhenti. */
   subscribe(callback: () => void): () => void;
 }
@@ -308,7 +307,6 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
       return resolve(listMessages(`id IN (${marksFor(ids)})`, ids));
     },
 
-    // Tidak ada di layar, jadi tampilannya tidak perlu diberi tahu.
     keys: {
       exclusive: createLock(),
       async read(name) {
@@ -316,11 +314,14 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
         return db.getAllSync<{ value: string }>(sql, [name])[0]?.value;
       },
       async write(entries) {
-        db.withTransactionSync(() => {
+        const save = () => {
           for (const entry of Object.entries(entries)) {
             db.runSync("INSERT OR REPLACE INTO keys (name, value) VALUES (?, ?)", entry);
           }
-        });
+        };
+        // Kunci lainnya tidak ada di layar, jadi tampilannya tidak perlu dibaca ulang.
+        if (Object.keys(entries).some(isPersonKey)) write(save);
+        else db.withTransactionSync(save);
       },
     },
 

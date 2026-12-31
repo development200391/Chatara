@@ -23,6 +23,7 @@ import { createId } from "./id.ts";
 import type { Keyring } from "./keyring.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
 import { countsAsUnread, isOpened } from "./rules.ts";
+import { createSignals } from "./signals.ts";
 import type { ChatStore, LocalMessage, UnsentStatus } from "./store.ts";
 import { packText } from "./text.ts";
 import { createTransfers, type FileApi, type FileTransport } from "./transfers.ts";
@@ -121,7 +122,8 @@ export function createChatClient({
   });
 
   const activity = createActivity(socket, isVisible);
-  const calls = createCalls(socket, { media, isVisible });
+  const signals = createSignals({ userId, store, cipher });
+  const calls = createCalls(socket, { media, isVisible, signals });
 
   // Perubahan pada satu percakapan dikerjakan berurutan, supaya sinkron dan pesan yang
   // baru masuk tidak saling mendahului.
@@ -520,6 +522,7 @@ export function createChatClient({
     activity,
     calls,
     keyring,
+    securityCode: cipher.securityCode,
 
     start() {
       socket.connect();

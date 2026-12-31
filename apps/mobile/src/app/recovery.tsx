@@ -1,16 +1,15 @@
+import { formatRecoveryCode } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import { setStringAsync } from "expo-clipboard";
 import { useEffect, useState } from "react";
-import { StyleSheet } from "react-native";
 import { useChat } from "../chat/ChatProvider.tsx";
-import { useTheme } from "../theme.ts";
 import { Button } from "../ui/Button.tsx";
 import { Screen } from "../ui/Screen.tsx";
+import { SecretCode } from "../ui/SecretCode.tsx";
 import { Hint, Text } from "../ui/Text.tsx";
 
 export default function RecoveryScreen() {
   const keyring = useChat()?.client.keyring;
-  const { pending } = useTheme();
   const [code, setCode] = useState<string>();
   const [isCopied, setIsCopied] = useState(false);
   const { error, submit } = useSubmit();
@@ -26,12 +25,7 @@ export default function RecoveryScreen() {
         Dengan kode ini, chat lamamu bisa dibuka di perangkat baru walau semua perangkatmu hilang.
         Simpan di tempat aman, contohnya di aplikasi kata sandi atau di kertas.
       </Text>
-      {code && (
-        <Text selectable style={[styles.code, { backgroundColor: pending }]}>
-          {/* Empat kelompok huruf per baris. */}
-          {code.replace(/.{20}/, (half) => `${half}\n`)}
-        </Text>
-      )}
+      {code && <SecretCode>{formatRecoveryCode(code)}</SecretCode>}
       <Hint isError={error !== undefined}>
         {error ?? "Jangan berikan ke siapa pun. Chatara tidak pernah menanyakannya lewat chat."}
       </Hint>
@@ -49,15 +43,3 @@ export default function RecoveryScreen() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  code: {
-    marginVertical: 20,
-    padding: 18,
-    borderRadius: 22,
-    fontFamily: "monospace",
-    fontSize: 18,
-    lineHeight: 32,
-    textAlign: "center",
-  },
-});

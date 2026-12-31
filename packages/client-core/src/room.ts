@@ -1,4 +1,6 @@
+import { currentMembers } from "./group.ts";
 import type { LocalStore } from "./store.ts";
+import { listChangedPeople } from "./trust.ts";
 
 /** Isi satu layar chat: `limit` pesan terbaru, ditambah yang belum terkirim. */
 export async function readRoom(store: LocalStore, id: string, limit: number) {
@@ -7,10 +9,14 @@ export async function readRoom(store: LocalStore, id: string, limit: number) {
   const hasMoreHere = found.filter((message) => message.status === "sent").length > limit;
   const messages = hasMoreHere ? found.slice(1) : found;
   const targets = await store.findMessages(messages.flatMap(({ targetId }) => targetId ?? []));
+  const conversation = await store.getConversation(id);
+  const memberIds = conversation ? currentMembers(conversation).map((member) => member.id) : [];
   return {
     limit,
     /** `undefined` kalau percakapannya tidak ada di perangkat ini. */
-    conversation: await store.getConversation(id),
+    conversation,
+    /** Anggota yang kode keamanannya berubah, dan pengguna belum tahu. */
+    changedIds: await listChangedPeople(store.keys, memberIds),
     messages,
     /** Pesan yang dibalas, juga yang lebih lama dari `messages`. */
     targets: new Map(targets.map((target) => [target.id, target])),

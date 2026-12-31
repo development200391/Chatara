@@ -2,6 +2,14 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Sinyal telepon terkunci dan kode keamanan
+
+- **Sinyal memakai kunci percakapan yang sudah ada**, bukan sesi tersendiri antara dua perangkat. Cara membagikan, mengganti, dan memeriksa kuncinya sudah dipakai semua pesan, jadi tidak ada cara kedua yang juga harus benar.
+- **Setiap sinyal bernomor, dan nomornya ikut dikunci.** Server tidak bisa memutar ulang sinyal lama atau memindahkannya ke panggilan lain.
+- **Kode keamanan dihitung dari kunci akun, bukan kunci perangkat.** Menambah HP atau laptop tidak mengubahnya. Kalau berubah setiap kali, orang terbiasa mengabaikannya.
+- **Kode yang berubah hanya diberitahukan, tidak menahan pesan.** Hampir selalu penyebabnya orang yang ganti HP tanpa kode pemulihan. Pemberitahuannya tetap ada sampai ditekan "Mengerti".
+- **Kodenya dicocokkan dengan dibaca, belum dengan QR.** 60 angka sudah cukup untuk memeriksa, dan QR hanya mempercepatnya.
+
 ## 31 Desember 2026: File terkunci
 
 - **Satu kunci acak untuk setiap file, dibawa pesannya.** File tidak perlu dikunci ulang untuk setiap penerima, dan yang bisa membuka pesannya pasti bisa membuka filenya. Kalau pesannya dihapus, kuncinya ikut hilang.

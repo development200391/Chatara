@@ -1,9 +1,11 @@
 import {
   type Attachment,
+  acceptChangedPeople,
   actionLabels,
   actionsFor,
   type ChatClient,
   currentMembers,
+  describeChangedKeys,
   describeEvent,
   describeMissing,
   formatDay,
@@ -70,6 +72,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const chat = useChat();
   const router = useRouter();
   const contentTop = useContentTop();
+  const { pending } = useTheme();
   const insets = useSafeAreaInsets();
   const list = useRef<FlatList<LocalMessage>>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -123,7 +126,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   });
 
   if (!chat || !client || !room || !messages) return null;
-  const { conversation, hasMoreHere, targets } = room;
+  const { conversation, hasMoreHere, targets, changedIds } = room;
   if (!conversation) return <MissingChat />;
 
   const { files } = chat;
@@ -266,6 +269,27 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
           ) : undefined
         }
       />
+      {changedIds.length > 0 && (
+        <View style={[styles.notice, { backgroundColor: pending }]}>
+          <Text accessibilityLiveRegion="polite">
+            {describeChangedKeys(conversation, changedIds)}
+          </Text>
+          <View style={styles.noticeButtons}>
+            {partner && (
+              <Button
+                kind="link"
+                title="Lihat kode"
+                onPress={() => router.push(`/contact/${id}`)}
+              />
+            )}
+            <Button
+              kind="link"
+              title="Mengerti"
+              onPress={() => acceptChangedPeople(chat.store.keys, changedIds)}
+            />
+          </View>
+        </View>
+      )}
       <View style={{ paddingBottom: insets.bottom }}>
         {hasLeft ? (
           <Hint style={styles.closed}>Kamu sudah bukan anggota grup ini.</Hint>
@@ -503,6 +527,14 @@ function UploadProgress({ transfers, fileId }: { transfers: Transfers; fileId: s
 }
 
 const styles = StyleSheet.create({
+  notice: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 14,
+    paddingBottom: 4,
+    borderRadius: 14,
+  },
+  noticeButtons: { flexDirection: "row", gap: 20 },
   fill: { flex: 1 },
   center: { alignItems: "center" },
   title: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },

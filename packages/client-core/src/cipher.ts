@@ -22,6 +22,7 @@ import {
 } from "@chatara/shared";
 import { z } from "zod";
 import type { DeviceKeys, Keyring, KeyStore } from "./keyring.ts";
+import { knownAccountKey, rememberPerson } from "./trust.ts";
 
 /** Kunci percakapan diganti setelah sebanyak ini pesan, atau selama ini. */
 const GROUP_MESSAGES = 100;
@@ -99,14 +100,6 @@ interface Inbound {
 /** Kunci yang belum dititipkan ke server. */
 type UnsavedKey = GroupKey & Pick<Inbound, "firstIndex">;
 
-/** Kunci akun seseorang yang pernah terlihat. */
-interface KnownPerson {
-  accountKey: string;
-  former: string[];
-  /** Kapan terakhir berubah, dalam milidetik. Kosong kalau belum pernah. */
-  changedAt?: number;
-}
-
 type Target = KeyOwner & DeviceIdentity;
 
 /** Daftar perangkat yang sudah diperiksa. */
@@ -153,8 +146,8 @@ function chunksOf<T>(list: T[]): T[][] {
   return chunks;
 }
 
-/** Bisa juga pesan yang belum terkirim, jadi belum punya nomor urut. */
-type AnyMessage = Omit<Message, "seq">;
+/** Bisa juga pesan yang belum terkirim, atau sinyal panggilan. Keduanya tidak punya nomor urut. */
+type AnyMessage = Omit<Message, "seq" | "kind"> & { kind: Message["kind"] | "signal" };
 
 /** Kunci yang dibutuhkan pesan ini. `undefined` kalau pesannya memang tidak terkunci. */
 function groupKeyOf({ enc, senderId, payload }: AnyMessage): GroupKey | undefined {
@@ -236,28 +229,13 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     return certified.has(id);
   }
 
-  /**
-   * Kunci akun milik orang ini. Milik sendiri tidak pernah diambil dari server, dan milik orang
-   * lain diingat, supaya perubahannya ketahuan. Dengan `mayBeFormer`, yang lama tidak dianggap
-   * perubahan: kirimannya bisa saja dibuat sebelum kuncinya diganti.
-   */
+  /** Kunci akun milik orang ini. Milik sendiri tidak pernah diambil dari server. */
   async function recognize(owner: KeyOwner, mayBeFormer = false): Promise<KeyOwner> {
     if (owner.userId === userId) {
       return { userId, accountKey: (await keyring.ownAccount()).accountKey };
     }
-    const { accountKey } = owner;
-    const name = `person:${owner.userId}`;
-    // Tidak tersegel, jadi tetap berlaku walau kunci perangkatnya berganti.
-    const saved = await store.read(name);
-    const known: KnownPerson | undefined = saved && JSON.parse(saved);
-    const isKnown =
-      known?.accountKey === accountKey || (mayBeFormer && known?.former.includes(accountKey));
-    if (!isKnown) {
-      const former = known ? [...known.former, known.accountKey] : [];
-      const person = { accountKey, former, ...(known && { changedAt: Date.now() }) };
-      await store.write({ [name]: JSON.stringify(person satisfies KnownPerson) });
-    }
-    return { userId: owner.userId, accountKey };
+    await rememberPerson(store, owner, mayBeFormer);
+    return { userId: owner.userId, accountKey: owner.accountKey };
   }
 
   /** Daftar perangkat dari server, tanpa yang tanda tangannya tidak cocok. */
@@ -667,6 +645,20 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     receiveKeys,
 
     saveBackups,
+
+    /**
+     * 60 angka yang sama di perangkat keduanya, selama server tidak menukar kuncinya.
+     * `undefined` kalau orangnya belum punya kunci.
+     */
+    async securityCode(conversationId: string, otherId: string) {
+      rosters.delete(conversationId);
+      // Tanpa jaringan, dipakai kunci yang terakhir terlihat.
+      await store.exclusive(() => findRoster(conversationId)).catch(() => {});
+      const accountKey = await knownAccountKey(store, otherId);
+      if (!accountKey) return undefined;
+      const own = { userId, accountKey: (await keyring.ownAccount()).accountKey };
+      return crypto("securityCode", { people: [own, { userId: otherId, accountKey }] }).code;
+    },
 
     /** Dipanggil setiap tersambung, supaya kunci yang dulu tidak ada dicari lagi. */
     searchAgain() {

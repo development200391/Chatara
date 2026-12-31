@@ -22,4 +22,5 @@ export * from "./store.ts";
 export * from "./text.ts";
 export * from "./timeAgo.ts";
 export * from "./transfers.ts";
+export * from "./trust.ts";
 export * from "./worker.ts";
