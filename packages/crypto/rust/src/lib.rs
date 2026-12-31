@@ -4,7 +4,9 @@
 //! JSON. Tidak ada yang diingat di sini. Kunci yang berubah dikembalikan, supaya pemanggilnya bisa
 //! menyimpannya bersama pesannya dalam satu transaksi.
 
+mod account;
 mod commands;
+mod files;
 mod sealed;
 
 #[cfg(target_os = "android")]

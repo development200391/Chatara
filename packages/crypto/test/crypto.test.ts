@@ -1,37 +1,54 @@
 /// <reference types="node" />
-import { randomBytes } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import { CryptoError, createCrypto, type DeviceCrypto, type Envelope } from "../src/index.ts";
-import { loadCrypto } from "../src/web.ts";
+import {
+  CryptoError,
+  createCrypto,
+  type DeviceClaim,
+  type DeviceCrypto,
+  type Envelope,
+  type Prekey,
+  type SealedDevice,
+} from "../src/index.ts";
+import { loadCrypto, type WebCrypto } from "../src/web.ts";
 
 const wasm = readFileSync(new URL("../lib/crypto.wasm", import.meta.url));
 const newKey = () => randomBytes(32).toString("base64").replace(/=+$/, "");
 
-let run: (request: string) => string;
+let library: WebCrypto;
+let run: WebCrypto["run"];
 beforeAll(async () => {
-  run = await loadCrypto(wasm);
+  library = await loadCrypto(wasm);
+  run = library.run;
 });
 
 function device() {
   const deviceKey = newKey();
   const crypto = createCrypto(run, deviceKey);
-  return { deviceKey, crypto, ...crypto("newAccount", {}) };
+  return { deviceKey, crypto, ...crypto("newDevice", {}) };
 }
 
-function published(crypto: DeviceCrypto, account: ReturnType<typeof device>["account"]) {
-  const added = crypto("addPrekeys", { account, count: 3, fallback: true });
-  const marked = crypto("markPrekeysPublished", { account: added.account });
-  return { ...added, account: marked.account, prekey: added.prekeys[0] as string };
+/** Perangkat yang sudah punya kunci akun. */
+function owner() {
+  const own = device();
+  return { ...own, ...own.crypto("newAccount", {}) };
+}
+
+function published(crypto: DeviceCrypto, sealed: SealedDevice) {
+  const added = crypto("addPrekeys", { device: sealed, count: 3, fallback: true });
+  const marked = crypto("markPrekeysPublished", { device: added.device });
+  return { ...added, device: marked.device, prekey: added.prekeys[0] as Prekey };
 }
 
 function pair() {
   const alice = device();
   const bob = device();
-  const keys = published(bob.crypto, bob.account);
+  const keys = published(bob.crypto, bob.device);
   const started = alice.crypto("startSession", {
-    account: alice.account,
+    device: alice.device,
     identityKey: bob.identityKey,
+    signingKey: bob.signingKey,
     prekey: keys.prekey,
   });
   const opening = alice.crypto("encrypt", { session: started.session, text: "halo" });
@@ -40,7 +57,7 @@ function pair() {
 
 function accept({ alice, bob, keys, opening }: ReturnType<typeof pair>) {
   return bob.crypto("acceptSession", {
-    account: keys.account,
+    device: keys.device,
     identityKey: alice.identityKey,
     message: opening,
   });
@@ -123,49 +140,73 @@ describe("dua perangkat", () => {
   test("memulai dengan kunci cadangan", () => {
     const alice = device();
     const bob = device();
-    const keys = published(bob.crypto, bob.account);
-    expect(keys.fallbackKey).toEqual(expect.any(String));
-    expect(keys.prekeys).not.toContain(keys.fallbackKey);
+    const keys = published(bob.crypto, bob.device);
+    const fallback = keys.fallbackKey as Prekey;
+    expect(keys.prekeys.map(({ key }) => key)).not.toContain(fallback.key);
     const started = alice.crypto("startSession", {
-      account: alice.account,
+      device: alice.device,
       identityKey: bob.identityKey,
-      prekey: keys.fallbackKey as string,
+      signingKey: bob.signingKey,
+      prekey: fallback,
     });
     const sent = alice.crypto("encrypt", { session: started.session, text: "cadangan" });
     const accepted = bob.crypto("acceptSession", {
-      account: keys.account,
+      device: keys.device,
       identityKey: alice.identityKey,
       message: sent.message,
     });
     expect(accepted.text).toBe("cadangan");
   });
+
+  test("emoji yang terpotong separuh diganti", () => {
+    const { sender, receiver, made, opened } = group();
+    const { body } = sender.crypto("encryptGroup", { group: made.group, text: "a\ud800b" });
+    const got = receiver.crypto("decryptGroup", { inbound: opened.inbound, body });
+    expect(got.text).toBe("a\ufffdb");
+  });
 });
 
 describe("addPrekeys", () => {
+  const keysOf = (prekeys: Prekey[]) => prekeys.map(({ key }) => key).toSorted();
+
   test("diisi sampai count, yang belum dilaporkan ikut lagi", () => {
-    const { crypto, account } = device();
-    const first = crypto("addPrekeys", { account, count: 5, fallback: false });
-    expect(new Set(first.prekeys).size).toBe(5);
+    const own = device();
+    const add = (sealed: SealedDevice, count: number) =>
+      own.crypto("addPrekeys", { device: sealed, count, fallback: false });
+    const first = add(own.device, 5);
+    expect(new Set(keysOf(first.prekeys)).size).toBe(5);
     expect(first.fallbackKey).toBeNull();
-    const again = crypto("addPrekeys", { account: first.account, count: 5, fallback: false });
-    expect(again.prekeys.toSorted()).toEqual(first.prekeys.toSorted());
-    const more = crypto("addPrekeys", { account: again.account, count: 8, fallback: false });
+    const again = add(first.device, 5);
+    expect(keysOf(again.prekeys)).toEqual(keysOf(first.prekeys));
+    const more = add(again.device, 8);
     expect(more.prekeys).toHaveLength(8);
-    expect(more.prekeys).toEqual(expect.arrayContaining(first.prekeys));
+    expect(keysOf(more.prekeys)).toEqual(expect.arrayContaining(keysOf(first.prekeys)));
   });
 
   test("yang sudah dilaporkan tidak ikut lagi", () => {
-    const { crypto, account } = device();
-    const first = crypto("addPrekeys", { account, count: 5, fallback: true });
-    const marked = crypto("markPrekeysPublished", { account: first.account });
-    const next = crypto("addPrekeys", { account: marked.account, count: 5, fallback: false });
+    const own = device();
+    const first = own.crypto("addPrekeys", { device: own.device, count: 5, fallback: true });
+    const marked = own.crypto("markPrekeysPublished", { device: first.device });
+    const next = own.crypto("addPrekeys", { device: marked.device, count: 5, fallback: false });
     expect(next.prekeys).toHaveLength(5);
     expect(next.fallbackKey).toBeNull();
-    for (const key of first.prekeys) expect(next.prekeys).not.toContain(key);
+    for (const key of keysOf(first.prekeys)) expect(keysOf(next.prekeys)).not.toContain(key);
   });
 });
 
 describe("grup", () => {
+  test("kunci yang dibagikan belakangan tidak membuka pesan sebelumnya", () => {
+    const { sender, receiver, made } = group();
+    const one = sender.crypto("encryptGroup", { group: made.group, text: "satu" });
+    const { key } = sender.crypto("shareGroup", { group: one.group });
+    const two = sender.crypto("encryptGroup", { group: one.group, text: "dua" });
+    const { inbound, id } = receiver.crypto("openGroup", { key });
+    expect(id).toBe(made.id);
+    const open = (body: string) => receiver.crypto("decryptGroup", { inbound, body });
+    expect(open(two.body)).toEqual({ text: "dua", index: 1 });
+    rejects("undecryptable", () => open(one.body), key);
+  });
+
   test("id sama dan index naik", () => {
     const { sender, receiver, made, opened } = group();
     expect(opened.id).toBe(made.id);
@@ -192,15 +233,16 @@ describe("grup", () => {
 
 describe("ditolak", () => {
   test("kunci perangkat lain", () => {
-    const { account, deviceKey } = device();
+    const { device: sealed, deviceKey } = device();
     const other = device();
     rejects(
-      "invalid_account",
-      () => other.crypto("sign", { account, message: "rahasia" }),
+      "invalid_device",
+      () => other.crypto("addPrekeys", { device: sealed, count: 1, fallback: false }),
       deviceKey,
       other.deviceKey,
-      "rahasia",
     );
+    const { account } = owner();
+    rejects("invalid_account", () => other.crypto("recoveryCode", { account }));
     const both = pair();
     rejects("invalid_session", () => other.crypto("encrypt", { session: both.session, text: "x" }));
     const { made, opened } = group();
@@ -219,18 +261,24 @@ describe("ditolak", () => {
       sender.crypto("decryptGroup", { inbound: made.group as never, body: "AAAA" }),
     );
     rejects("invalid_account", () =>
-      sender.crypto("sign", { account: made.group as never, message: "x" }),
+      sender.crypto("recoveryCode", { account: made.group as never }),
+    );
+    rejects("invalid_account", () =>
+      sender.crypto("recoveryCode", { account: sender.device as never }),
+    );
+    rejects("invalid_device", () =>
+      sender.crypto("markPrekeysPublished", { device: made.group as never }),
     );
     rejects("invalid_session", () =>
-      sender.crypto("encrypt", { session: sender.account as never, text: "x" }),
+      sender.crypto("encrypt", { session: sender.device as never, text: "x" }),
     );
   });
 
   test("segel diubah atau terpotong", () => {
-    const { crypto, account } = device();
-    for (const broken of [altered(account), altered(account, 40), account.slice(0, 20), "", "!!"]) {
-      rejects("invalid_account", () =>
-        crypto("sign", { account: broken as typeof account, message: "x" }),
+    const { crypto, device: sealed } = device();
+    for (const broken of [altered(sealed), altered(sealed, 40), sealed.slice(0, 20), "", "!!"]) {
+      rejects("invalid_device", () =>
+        crypto("markPrekeysPublished", { device: broken as SealedDevice }),
       );
     }
   });
@@ -265,14 +313,15 @@ describe("ditolak", () => {
 
   test("pesan pembuka dipakai dua kali", () => {
     const both = pair();
-    const { account } = accept(both);
-    rejects("undecryptable", () => accept({ ...both, keys: { ...both.keys, account } }), "halo");
+    const { device: used } = accept(both);
+    const keys = { ...both.keys, device: used };
+    rejects("undecryptable", () => accept({ ...both, keys }), "halo");
   });
 
   test("pesan untuk orang lain", () => {
     const both = pair();
     const carol = device();
-    const keys = published(carol.crypto, carol.account);
+    const keys = published(carol.crypto, carol.device);
     rejects("undecryptable", () => accept({ ...both, bob: carol, keys }), "halo");
 
     const other = pair();
@@ -296,7 +345,7 @@ describe("ditolak", () => {
     const broken: Envelope[] = [
       { type: 0, body: "!!bukan base64!!" },
       { type: 0, body: "AAAA" },
-      { type: 7, body: both.opening.body },
+      { type: 7 as never, body: both.opening.body },
     ];
     for (const message of broken) {
       rejects("invalid_message", () => accept({ ...both, opening: message }));
@@ -317,7 +366,7 @@ describe("ditolak", () => {
   ])("kunci perangkat %s", (_, deviceKey) => {
     rejects(
       "invalid_device_key",
-      () => createCrypto(run, deviceKey)("newAccount", {}),
+      () => createCrypto(run, deviceKey)("newDevice", {}),
       ...(deviceKey ? [deviceKey] : []),
     );
   });
@@ -337,37 +386,229 @@ describe("ditolak", () => {
   test.each(["", "AAAA", "!!", "A".repeat(43)])("kunci publik %j", (key) => {
     const alice = device();
     const bob = device();
-    const keys = published(bob.crypto, bob.account);
-    const start = (identityKey: string, prekey: string) => () =>
-      alice.crypto("startSession", { account: alice.account, identityKey, prekey });
-    rejects("invalid_key", start(key, keys.prekey), alice.deviceKey);
-    rejects("invalid_key", start(bob.identityKey, key), alice.deviceKey);
+    const keys = published(bob.crypto, bob.device);
+    rejects(
+      "invalid_key",
+      () =>
+        alice.crypto("startSession", {
+          device: alice.device,
+          identityKey: key,
+          signingKey: bob.signingKey,
+          prekey: keys.prekey,
+        }),
+      alice.deviceKey,
+    );
+  });
+
+  test("tanda tangan kunci sekali pakai salah", () => {
+    const alice = device();
+    const bob = device();
+    const carol = device();
+    const keys = published(bob.crypto, bob.device);
+    const [one, two] = keys.prekeys as [Prekey, Prekey];
+    const cases: [string, Prekey][] = [
+      [bob.signingKey, { ...one, signature: altered(one.signature) }],
+      [bob.signingKey, { ...one, signature: "!!" }],
+      [bob.signingKey, { ...one, key: two.key }],
+      [bob.signingKey, { ...one, signature: two.signature }],
+      [bob.signingKey, published(carol.crypto, carol.device).prekey],
+      [carol.signingKey, one],
+    ];
+    for (const [signingKey, prekey] of cases) {
+      rejects("invalid_signature", () =>
+        alice.crypto("startSession", {
+          device: alice.device,
+          identityKey: bob.identityKey,
+          signingKey,
+          prekey,
+        }),
+      );
+    }
   });
 });
 
-describe("tanda tangan", () => {
-  test("hanya benar untuk pesan dan kunci yang sama", () => {
-    const signer = device();
+describe("akun", () => {
+  test("kode pemulihan memulihkan kunci yang sama", () => {
+    const first = owner();
+    const { code } = first.crypto("recoveryCode", { account: first.account });
+    expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/);
+    const second = device();
+    const restored = second.crypto("restoreAccount", { code });
+    expect(restored.accountKey).toBe(first.accountKey);
+    expect(second.crypto("recoveryCode", { account: restored.account }).code).toBe(code);
+  });
+
+  test("huruf kecil, spasi, dan huruf yang mirip diterima", () => {
+    const { crypto } = device();
+    const code = "0101-ABCD-EFGH-JKMN-PQRS-TVWX-YZ23-4567";
+    const { accountKey } = crypto("restoreAccount", { code });
+    for (const typed of [
+      code.toLowerCase(),
+      code.replaceAll("-", " "),
+      code.replaceAll("-", ""),
+      code.replaceAll("0", "O").replaceAll("1", "I"),
+      code.replaceAll("0", "o").replaceAll("1", "l"),
+      code.replaceAll("1", "L"),
+    ]) {
+      expect(crypto("restoreAccount", { code: typed }).accountKey).toBe(accountKey);
+    }
+    for (const at of [0, code.length - 1]) {
+      const other = `${code.slice(0, at)}8${code.slice(at + 1)}`;
+      expect(crypto("restoreAccount", { code: other }).accountKey).not.toBe(accountKey);
+    }
+  });
+
+  test.each([
+    ["kosong", ""],
+    ["terlalu pendek", "0101-ABCD"],
+    ["terlalu panjang", "0".repeat(33)],
+    ["memakai U", `U${"0".repeat(31)}`],
+    ["bukan huruf Latin", `é${"0".repeat(31)}`],
+  ])("kode %s ditolak", (_, code) => {
+    rejects("invalid_code", () => device().crypto("restoreAccount", { code }));
+  });
+
+  function certified() {
+    const own = owner();
+    const claim: DeviceClaim = {
+      userId: 'budi "👋"',
+      deviceId: "hp-1",
+      identityKey: own.identityKey,
+      signingKey: own.signingKey,
+    };
+    const { certificate } = own.crypto("certifyDevice", { ...claim, account: own.account });
+    return { own, signed: { ...claim, accountKey: own.accountKey, certificate } };
+  }
+
+  test("sertifikat perangkat sah, dan tidak sah kalau ada yang diubah", () => {
+    const { own, signed } = certified();
+    const other = owner();
+    const isValid = (claim: typeof signed) => own.crypto("verifyDevice", claim).isValid;
+    expect(isValid(signed)).toBe(true);
+    for (const change of [
+      { userId: "ani" },
+      { deviceId: "hp-2" },
+      { identityKey: other.identityKey },
+      { signingKey: other.signingKey },
+      { accountKey: other.accountKey },
+      { certificate: altered(signed.certificate) },
+      { certificate: "!!" },
+    ]) {
+      expect(isValid({ ...signed, ...change }), Object.keys(change)[0]).toBe(false);
+    }
+  });
+
+  test("sertifikat cocok dengan Ed25519 dari node:crypto", () => {
+    const { userId, deviceId, identityKey, signingKey, accountKey, certificate } =
+      certified().signed;
+    const key = createPublicKey({
+      format: "jwk",
+      key: {
+        kty: "OKP",
+        crv: "Ed25519",
+        x: Buffer.from(accountKey, "base64").toString("base64url"),
+      },
+    });
+    const statement = JSON.stringify([
+      "chatara device v1",
+      userId,
+      deviceId,
+      identityKey,
+      signingKey,
+    ]);
+    const signature = Buffer.from(certificate, "base64");
+    expect(verify(null, Buffer.from(statement), key, signature)).toBe(true);
+  });
+
+  test("kunci akun dikirim ke perangkat baru, sekali saja", () => {
+    const old = owner();
+    const fresh = device();
+    const keys = published(fresh.crypto, fresh.device);
+    const { message } = old.crypto("shareAccount", {
+      account: old.account,
+      device: old.device,
+      identityKey: fresh.identityKey,
+      prekey: keys.prekey.key,
+    });
+    const input = { identityKey: old.identityKey, message };
+    const accepted = fresh.crypto("acceptAccount", { ...input, device: keys.device });
+    expect(accepted.accountKey).toBe(old.accountKey);
+    expect(fresh.crypto("recoveryCode", { account: accepted.account }).code).toBe(
+      old.crypto("recoveryCode", { account: old.account }).code,
+    );
+    rejects("undecryptable", () =>
+      fresh.crypto("acceptAccount", { ...input, device: accepted.device }),
+    );
     const other = device();
-    const message = "halo 👋";
-    const { signature } = signer.crypto("sign", { account: signer.account, message });
-    const verify = (signingKey: string, text: string, signed: string) =>
-      other.crypto("verify", { signingKey, message: text, signature: signed }).isValid;
-    expect(verify(signer.signingKey, message, signature)).toBe(true);
-    expect(verify(signer.signingKey, "halo", signature)).toBe(false);
-    expect(verify(other.signingKey, message, signature)).toBe(false);
-    expect(verify(signer.signingKey, message, altered(signature))).toBe(false);
-    expect(verify(signer.signingKey, message, "!!sampah")).toBe(false);
-    expect(verify("sampah", message, signature)).toBe(false);
+    const otherKeys = published(other.crypto, other.device);
+    rejects("undecryptable", () =>
+      other.crypto("acceptAccount", { ...input, device: otherKeys.device }),
+    );
+  });
+
+  test("cadangan dibuka akun yang dipulihkan, lalu riwayatnya terbaca", () => {
+    const { sender, receiver, made, opened } = group();
+    const { body } = sender.crypto("encryptGroup", { group: made.group, text: "riwayat" });
+    const { account } = receiver.crypto("newAccount", {});
+    const { code } = receiver.crypto("recoveryCode", { account });
+    const { key } = receiver.crypto("exportGroup", { inbound: opened.inbound });
+    const backup = receiver.crypto("sealBackup", { account, id: made.id, text: key });
+    expect(backup.body).not.toContain(key);
+
+    const fresh = device();
+    const restored = fresh.crypto("restoreAccount", { code });
+    const open = (change: object) =>
+      fresh.crypto("openBackup", {
+        account: restored.account,
+        id: made.id,
+        body: backup.body,
+        ...change,
+      });
+    const imported = fresh.crypto("importGroup", { key: open({}).text });
+    expect(imported.id).toBe(made.id);
+    expect(fresh.crypto("decryptGroup", { inbound: imported.inbound, body })).toEqual({
+      text: "riwayat",
+      index: 0,
+    });
+    rejects("undecryptable", () => open({ id: "lain" }), key, code);
+    rejects("undecryptable", () => open({ account: fresh.crypto("newAccount", {}).account }));
+    rejects("undecryptable", () => open({ body: altered(backup.body) }), key);
+    rejects("invalid_key", () => fresh.crypto("importGroup", { key: "!!" }));
+  });
+
+  test("angka keamanan", () => {
+    const { crypto } = device();
+    const person = (userId: string) => ({
+      userId,
+      accountKey: crypto("newAccount", {}).accountKey,
+    });
+    const [ani, budi, cici] = [person("ani"), person("budi"), person("cici")];
+    const codeOf = (a: typeof ani, b: typeof ani) =>
+      crypto("securityCode", { people: [a, b] }).code;
+    const start = performance.now();
+    const code = codeOf(ani, budi);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(code).toMatch(/^\d{60}$/);
+    expect(codeOf(budi, ani)).toBe(code);
+    expect(codeOf(ani, { ...budi, userId: "budi2" })).not.toBe(code);
+    expect(codeOf(ani, { ...budi, accountKey: cici.accountKey })).not.toBe(code);
+    expect(codeOf({ ...ani, accountKey: cici.accountKey }, budi)).not.toBe(code);
+    rejects("invalid_key", () => codeOf(ani, { ...budi, accountKey: "!!" }));
   });
 });
 
 describe("segel", () => {
   test("selalu berbeda dan tidak memuat kunci", () => {
-    const { crypto, account, identityKey } = device();
-    const once = crypto("markPrekeysPublished", { account }).account;
-    const twice = crypto("markPrekeysPublished", { account }).account;
+    const own = owner();
+    const { crypto, identityKey } = own;
+    const once = crypto("markPrekeysPublished", { device: own.device }).device;
+    const twice = crypto("markPrekeysPublished", { device: own.device }).device;
     expect(once).not.toBe(twice);
+
+    const { code } = crypto("recoveryCode", { account: own.account });
+    const account = crypto("restoreAccount", { code }).account;
+    expect(account).not.toBe(own.account);
+    expect(Buffer.from(account, "base64").includes(code)).toBe(false);
 
     const { key } = crypto("newGroup", {});
     const first = crypto("openGroup", { key }).inbound;
@@ -375,7 +616,7 @@ describe("segel", () => {
     expect(first).not.toBe(second);
 
     const ratchet = Buffer.from(key, "base64").subarray(5, 37);
-    for (const sealed of [account, once, twice, first, second]) {
+    for (const sealed of [own.device, once, twice, first, second]) {
       const bytes = Buffer.from(sealed, "base64");
       expect(sealed).not.toContain(identityKey);
       expect(sealed).not.toContain(key);
@@ -383,6 +624,88 @@ describe("segel", () => {
       expect(bytes.includes(Buffer.from(identityKey, "base64"))).toBe(false);
       expect(bytes.includes(ratchet)).toBe(false);
     }
+  });
+});
+
+const CHUNK = 65_536;
+const SEALED_CHUNK = CHUNK + 16;
+const MIB = 1024 * 1024;
+
+const fileOf = (size: number) => new Blob([randomBytes(size)], { type: "image/png" });
+const bytesOf = async (blob: Blob) => Buffer.from(await blob.arrayBuffer());
+const sha256 = (bytes: Buffer) =>
+  createHash("sha256").update(bytes).digest("base64").replace(/=+$/, "");
+
+describe("file", () => {
+  test.each([1, CHUNK - 1, CHUNK, CHUNK + 1, MIB, MIB + 1, 3_000_000])(
+    "%i byte utuh bolak-balik",
+    async (size) => {
+      const file = fileOf(size);
+      const { sealed, key, digest } = await library.sealFile(file);
+      expect(sealed.size).toBe(size + 16 * Math.ceil(size / CHUNK));
+      expect(digest).toBe(sha256(await bytesOf(sealed)));
+      const opened = await library.openFile(sealed, { key, digest });
+      expect(opened.type).toBe("image/png");
+      expect((await bytesOf(opened)).equals(await bytesOf(file))).toBe(true);
+    },
+  );
+
+  // Android (`files::convert`) selalu menulis satu potongan, juga untuk file kosong.
+  test("file kosong tetap terkunci sebagai satu potongan", async () => {
+    const { sealed, key, digest } = await library.sealFile(new Blob([]));
+    expect((await library.openFile(sealed, { key, digest })).size).toBe(0);
+    expect(sealed.size).toBe(16);
+  });
+
+  test("dua kali dikunci hasilnya berbeda", async () => {
+    const file = fileOf(100);
+    const first = await library.sealFile(file);
+    const second = await library.sealFile(file);
+    expect(second.key).not.toBe(first.key);
+    expect(second.digest).not.toBe(first.digest);
+    expect((await bytesOf(first.sealed)).equals(await bytesOf(second.sealed))).toBe(false);
+  });
+
+  async function refused(sealed: Blob, secret: { key: string; digest: string }) {
+    const error = await library.openFile(sealed, secret).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CryptoError);
+    expect((error as CryptoError).code).toBe("undecryptable");
+    expect((error as CryptoError).message).not.toContain(secret.key);
+  }
+
+  const flipped = (bytes: Buffer, at: number) => {
+    const copy = Buffer.from(bytes);
+    copy[at] = (copy[at] as number) ^ 1;
+    return copy;
+  };
+  const chunk = (bytes: Buffer, at: number) =>
+    bytes.subarray(at * SEALED_CHUNK, (at + 1) * SEALED_CHUNK);
+
+  test.each<[string, (bytes: Buffer) => Buffer]>([
+    ["byte potongan pertama dibalik", (bytes) => flipped(bytes, 0)],
+    ["byte potongan terakhir dibalik", (bytes) => flipped(bytes, bytes.length - 1)],
+    ["kurang satu byte", (bytes) => bytes.subarray(0, -1)],
+    ["terpotong di batas potongan", (bytes) => bytes.subarray(0, 2 * SEALED_CHUNK)],
+    ["terpotong di batas sekali muat", (bytes) => bytes.subarray(0, 16 * SEALED_CHUNK)],
+    [
+      "dua potongan tertukar",
+      (bytes) =>
+        Buffer.concat([chunk(bytes, 1), chunk(bytes, 0), bytes.subarray(2 * SEALED_CHUNK)]),
+    ],
+    ["potongan tambahan", (bytes) => Buffer.concat([bytes, chunk(bytes, 0)])],
+  ])("%s", async (_, change) => {
+    const { sealed, key, digest } = await library.sealFile(fileOf(MIB + 1));
+    const changed = change(await bytesOf(sealed));
+    await refused(new Blob([new Uint8Array(changed)]), { key, digest });
+    // Pengirim bisa menghitung sidik jari baru, jadi potongannya sendiri harus ketahuan.
+    await refused(new Blob([new Uint8Array(changed)]), { key, digest: sha256(changed) });
+  });
+
+  test("kunci atau sidik jari lain", async () => {
+    const { sealed, key, digest } = await library.sealFile(fileOf(1000));
+    const other = await library.sealFile(fileOf(1000));
+    await refused(sealed, { key: other.key, digest });
+    await refused(sealed, { key, digest: other.digest });
   });
 });
 
@@ -402,7 +725,7 @@ describe("loadCrypto", () => {
       allocate(length: number): number;
       release(start: number, length: number): void;
     };
-    return { run: own, random: imports.chatara.random, ...exports };
+    return { library: own, random: imports.chatara.random, ...exports };
   }
 
   test("teks 100.000 karakter", () => {
@@ -415,7 +738,7 @@ describe("loadCrypto", () => {
 
   test("memori tidak terus membesar", async () => {
     const own = await loaded();
-    const crypto = createCrypto(own.run, newKey());
+    const crypto = createCrypto(own.library.run, newKey());
     let { group: current } = crypto("newGroup", {});
     const text = "x".repeat(20_000);
     const send = (times: number) => {
@@ -426,6 +749,18 @@ describe("loadCrypto", () => {
     send(20);
     const size = own.memory.buffer.byteLength;
     send(300);
+    expect(own.memory.buffer.byteLength).toBe(size);
+  });
+
+  test("memori tidak terus membesar setelah 50 file", async () => {
+    const own = await loaded();
+    const file = fileOf(MIB);
+    const seal = async (times: number) => {
+      for (let i = 0; i < times; i++) await own.library.sealFile(file);
+    };
+    await seal(3);
+    const size = own.memory.buffer.byteLength;
+    await seal(50);
     expect(own.memory.buffer.byteLength).toBe(size);
   });
 
@@ -443,10 +778,9 @@ describe("loadCrypto", () => {
   });
 });
 
-test("emoji yang terpotong separuh tetap bisa dikirim", () => {
-  const { crypto } = device();
-  const { group, key } = crypto("newGroup", {});
-  const { body } = crypto("encryptGroup", { group, text: `potong ${"👋".slice(0, 1)} utuh 👋` });
-  const { inbound } = crypto("openGroup", { key });
-  expect(crypto("decryptGroup", { inbound, body }).text).toBe("potong \uFFFD utuh 👋");
+test.each(["!!", "", "A".repeat(42), "A".repeat(47)])("kunci file %j ditolak", async (key) => {
+  const { sealed, digest } = await library.sealFile(new Blob(["abc"]));
+  await expect(library.openFile(sealed, { key, digest })).rejects.toMatchObject({
+    code: "invalid_key",
+  });
 });

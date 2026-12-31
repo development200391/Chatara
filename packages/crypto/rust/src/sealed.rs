@@ -10,9 +10,13 @@ use zeroize::Zeroizing;
 
 const NONCE_SIZE: usize = 24;
 
-pub struct DeviceKey(XChaCha20Poly1305);
+pub struct SealingKey(XChaCha20Poly1305);
 
-impl DeviceKey {
+impl SealingKey {
+    pub fn new(key: &[u8; 32]) -> Self {
+        Self(XChaCha20Poly1305::new(key.into()))
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         let bytes = Zeroizing::new(STANDARD_NO_PAD.decode(text).ok()?);
         XChaCha20Poly1305::new_from_slice(&bytes).ok().map(Self)

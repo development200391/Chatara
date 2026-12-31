@@ -12,11 +12,13 @@ crate-type = ["cdylib", "rlib"]
 base64 = "0.23"
 chacha20poly1305 = { version = "0.11", features = ["getrandom", "zeroize"] }
 getrandom = "0.4"
+hkdf = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 # Dikunci ke satu versi pasti. Baca catatan rilisnya sebelum menaikkan.
 vodozemac = { version = "=0.12.0", default-features = false, features = ["precomputed-tables"] }
-zeroize = { version = "1", features = ["serde"] }
+zeroize = { version = "1", features = ["derive", "serde"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.22", default-features = false }

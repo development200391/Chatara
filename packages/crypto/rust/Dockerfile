@@ -1,6 +1,6 @@
 # Membuat pustaka enkripsi untuk web dan Android, dari folder utama: pnpm crypto:build
 # Alat dan versinya dikunci, jadi hasilnya selalu sama persis dan bisa dicek ulang oleh CI.
-FROM rust:1.101.0-slim-trixie AS build
+FROM rust:1.101.0-slim-trixie AS tools
 
 ADD --checksum=sha256:dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f https://dl.google.com/android/repository/android-ndk-r28c-linux.zip /ndk.zip
 RUN apt-get update \
@@ -18,12 +18,15 @@ WORKDIR /crypto
 COPY rust-toolchain.toml .
 RUN rustup show active-toolchain || rustup toolchain install
 
+FROM tools AS build
 COPY . .
 RUN cargo build --release --locked \
   --target wasm32-unknown-unknown \
   --target aarch64-linux-android \
   --target armv7-linux-androideabi \
   --target x86_64-linux-android
+# Disamakan dengan yang tercatat di Git, karena beda izin juga dihitung sebagai perubahan.
+RUN chmod 644 target/*/release/chatara_crypto.wasm target/*/release/libchatara_crypto.so
 
 FROM scratch
 COPY --from=build /crypto/target/wasm32-unknown-unknown/release/chatara_crypto.wasm /packages/crypto/lib/crypto.wasm
