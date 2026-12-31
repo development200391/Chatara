@@ -4,12 +4,12 @@ import { useKeepAwake } from "expo-keep-awake";
 import { type ReactNode, useEffect, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MediaStream, RTCView } from "react-native-webrtc";
+import { RTCView } from "react-native-webrtc";
 import { kunyit, malam } from "../theme.ts";
 import { Avatar } from "../ui/Avatar.tsx";
 import { Icon, type IconName } from "../ui/Icon.tsx";
 import { Text } from "../ui/Text.tsx";
-import { hasOtherCamera } from "./media.ts";
+import { hasOtherCamera, showPicture } from "./media.ts";
 
 const danger = "#C8322A";
 const AVATAR = 128;
@@ -215,9 +215,9 @@ interface PictureProps {
 function Picture({ track, label, isOwn = false, style }: PictureProps) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
-    const stream = new MediaStream([track as never]);
-    setUrl(stream.toURL());
-    return () => stream.release(false);
+    const picture = showPicture(track);
+    setUrl(picture.url);
+    return picture.hide;
   }, [track]);
 
   return (

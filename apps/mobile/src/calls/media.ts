@@ -1,7 +1,7 @@
 import { type CallMedia, ShownError } from "@chatara/client-core";
 // biome-ignore lint/correctness/useReactNativePlatformComponents: aplikasinya baru ada untuk Android
 import { PermissionsAndroid } from "react-native";
-import { mediaDevices, RTCPeerConnection } from "react-native-webrtc";
+import { MediaStream, mediaDevices, RTCPeerConnection } from "react-native-webrtc";
 
 const { PERMISSIONS, RESULTS } = PermissionsAndroid;
 const microphone = PERMISSIONS.RECORD_AUDIO;
@@ -16,13 +16,41 @@ type Track = Awaited<ReturnType<typeof mediaDevices.getUserMedia>>["_tracks"][nu
 const toWeb = (track: Track) => track as unknown as MediaStreamTrack;
 const toNative = (track: MediaStreamTrack) => track as unknown as Track;
 
+/** Wadah dari gambar yang sedang tampil. */
+const shown = new Set<MediaStream>();
+
+function hide(stream: MediaStream) {
+  if (shown.delete(stream)) stream.release(false);
+}
+
+/**
+ * Harus dipanggil sebelum kamera atau sambungannya dilepas. Aplikasinya langsung mati kalau yang
+ * dilepas belakangan adalah wadahnya.
+ */
+function hideAll(isLeaving: (track: Track) => boolean) {
+  for (const stream of [...shown]) {
+    if (stream.getTracks().some(isLeaving)) hide(stream);
+  }
+}
+
+/** Menyiapkan gambar untuk `RTCView`. */
+export function showPicture(track: MediaStreamTrack) {
+  const stream = new MediaStream([toNative(track)]);
+  shown.add(stream);
+  return { url: stream.toURL(), hide: () => hide(stream) };
+}
+
 async function openTracks(constraints: Parameters<typeof mediaDevices.getUserMedia>[0]) {
   const stream = await mediaDevices.getUserMedia(constraints);
-  return stream.getTracks().map((track) => {
+  const tracks = stream.getTracks();
+  // Hanya isinya yang dipakai.
+  stream.release(false);
+  return tracks.map((track) => {
     // Di sini, track yang dihentikan masih memegang mikrofon atau kameranya sampai dilepas.
     const stop = track.stop.bind(track);
     track.stop = () => {
       stop();
+      hideAll((other) => other === track);
       track.release();
     };
     return toWeb(track);
@@ -69,8 +97,15 @@ export const callMedia: CallMedia = {
     }
   },
 
-  connect: (config) =>
-    new RTCPeerConnection(
+  connect(config) {
+    const peer = new RTCPeerConnection(
       config as ConstructorParameters<typeof RTCPeerConnection>[0],
-    ) as unknown as globalThis.RTCPeerConnection,
+    );
+    const close = peer.close.bind(peer);
+    peer.close = () => {
+      hideAll(({ remote }) => remote);
+      close();
+    };
+    return peer as unknown as globalThis.RTCPeerConnection;
+  },
 };
