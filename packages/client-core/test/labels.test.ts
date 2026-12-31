@@ -2,7 +2,7 @@ import { formatPhone, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
 import { type Attachment, packFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
-import { formatCount, initialOf, photoOf, previewOf, titleOf } from "../src/labels.ts";
+import { actionsFor, formatCount, initialOf, photoOf, previewOf, titleOf } from "../src/labels.ts";
 import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
@@ -159,5 +159,41 @@ describe("previewOf", () => {
   test("isi tidak dikenal", () => {
     expect(previewOf(from("budi", "bukan JSON"), USER)).toBe("Pesan");
     expect(previewOf(from(USER, '{"foto":1}'), USER)).toBe("Kamu: Pesan");
+  });
+});
+
+describe("pesan call", () => {
+  const call = (senderId: string, payload: string) => ({
+    ...pending("c1"),
+    senderId,
+    kind: "call" as const,
+    payload,
+    status: "sent" as const,
+  });
+  const missed = JSON.stringify({
+    id: "0190a000-0000-7000-8000-000000000001",
+    kind: "video",
+    outcome: "missed",
+    seconds: 0,
+  });
+  const preview = (senderId: string, payload: string) =>
+    previewOf(
+      {
+        conversation: { ...conversation(undefined, 1), hasOlder: false },
+        last: call(senderId, payload),
+        unread: 0,
+      },
+      USER,
+    );
+
+  test('previewOf: catatan panggilan tanpa "Kamu:"', () => {
+    expect(preview("budi", missed)).toBe("Panggilan video tak terjawab");
+    expect(preview(USER, missed)).toBe("Panggilan video tidak dijawab");
+    expect(preview("budi", "rusak")).toBe("Panggilan");
+  });
+
+  test("actionsFor: tidak ada tindakan", () => {
+    expect(actionsFor(call("budi", missed), USER)).toEqual([]);
+    expect(actionsFor(call(USER, missed), USER)).toEqual([]);
   });
 });

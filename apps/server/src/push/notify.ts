@@ -1,7 +1,8 @@
-import { type Message, pushTargetSchema } from "@chatara/shared";
+import { callRecordSchema, type Message, type PushNotice, pushTargetSchema } from "@chatara/shared";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { isUsable } from "../auth/sessions.ts";
+import type { Call } from "../calls/calls.ts";
 import type { Database } from "../db/client.ts";
 import { conversations, devices, users } from "../db/schema.ts";
 import type { PushSenders } from "./send.ts";
@@ -12,14 +13,23 @@ interface NotifierOptions {
   log: FastifyBaseLogger;
 }
 
-/** Mengirim notifikasi pesan baru ke perangkat anggota lain yang tidak sedang membuka Chatara. */
+/** Perangkat ini tidak perlu dikirimi notifikasi, contohnya karena sedang membuka Chatara. */
+type IsSkipped = (deviceId: string) => Promise<boolean>;
+
+/** `undefined` kalau pesannya tidak perlu notifikasi. */
+function callNoticeOf({ payload }: Message): PushNotice["call"] {
+  const { id, kind, outcome } = callRecordSchema.parse(JSON.parse(payload));
+  if (outcome === "answered") return undefined;
+  return { id, kind, state: outcome === "declined" ? "over" : "missed" };
+}
+
 export function createNotifier({ db, senders, log }: NotifierOptions) {
-  return async function notify(
-    { conversationId, senderId }: Message,
-    memberIds: string[],
-    isWatching: (deviceId: string) => Promise<boolean>,
+  async function send(
+    recipientIds: string[],
+    { conversationId, senderId }: Pick<Message, "conversationId" | "senderId">,
+    call: PushNotice["call"],
+    isSkipped: IsSkipped,
   ) {
-    const recipients = memberIds.filter((id) => id !== senderId);
     const [source] = await db
       .select({ title: conversations.title, name: users.name, phone: users.phone })
       .from(conversations)
@@ -28,15 +38,15 @@ export function createNotifier({ db, senders, log }: NotifierOptions) {
     const targets = await db
       .select({ id: devices.id, pushToken: devices.pushToken })
       .from(devices)
-      .where(and(inArray(devices.userId, recipients), isNotNull(devices.pushToken), isUsable()));
+      .where(and(inArray(devices.userId, recipientIds), isNotNull(devices.pushToken), isUsable()));
 
     // Judul grup, atau nama pengirim di chat 1-on-1.
     const title = source?.title ?? source?.name ?? source?.phone ?? "Chatara";
-    const notice = { conversationId, title };
+    const notice = { conversationId, title, ...(call && { call }) };
     await Promise.all(
       targets.map(async ({ id, pushToken }) => {
         try {
-          if (!pushToken || (await isWatching(id))) return;
+          if (!pushToken || (await isSkipped(id))) return;
           const target = pushTargetSchema.parse(JSON.parse(pushToken));
           const result = await (target.type === "web"
             ? senders.web?.send(target, notice)
@@ -54,7 +64,30 @@ export function createNotifier({ db, senders, log }: NotifierOptions) {
         }
       }),
     );
+  }
+
+  return {
+    /** Pesan baru, ke perangkat anggota lain yang tidak sedang membuka Chatara. */
+    async message(message: Message, memberIds: string[], isSkipped: IsSkipped) {
+      const isCall = message.kind === "call";
+      const call = isCall ? callNoticeOf(message) : undefined;
+      if (isCall && !call) return;
+      const recipientIds = memberIds.filter((id) => id !== message.senderId);
+      // Dering harus berhenti di semua perangkat, juga yang sedang dibuka.
+      const skip = call?.state === "over" ? async () => false : isSkipped;
+      await send(recipientIds, message, call, skip);
+    },
+
+    /** Panggilan masuk mulai berdering, atau berhenti karena diangkat di perangkat lain. */
+    call(
+      { id, conversationId, kind, callerId, calleeId }: Call,
+      state: "ringing" | "over",
+      isSkipped: IsSkipped,
+    ) {
+      const source = { conversationId, senderId: callerId };
+      return send([calleeId], source, { id, kind, state }, isSkipped);
+    },
   };
 }
 
-export type Notify = ReturnType<typeof createNotifier>;
+export type Notifier = ReturnType<typeof createNotifier>;

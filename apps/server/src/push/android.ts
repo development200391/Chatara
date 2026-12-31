@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type CryptoKey, importPKCS8, SignJWT } from "jose";
 import { z } from "zod";
-import { type SendPush, TTL_SECONDS } from "./send.ts";
+import { type SendPush, ttlOf } from "./send.ts";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
@@ -74,19 +74,24 @@ export async function createAndroidPush(file: string): Promise<SendPush<"android
   const accessToken = createTokenSource(credentials.client_email, key);
   const url = `https://fcm.googleapis.com/v1/projects/${credentials.project_id}/messages:send`;
 
-  return async ({ token }, { conversationId, title }) => {
+  return async ({ token }, notice) => {
+    const { conversationId, title, call } = notice;
     const message = {
       token,
       // Hanya data, tanpa `notification`. Yang menampilkannya aplikasi, juga saat sedang ditutup.
-      // `tag` membuat setiap chat punya satu notifikasi.
-      data: {
-        conversationId,
-        title,
-        message: "Pesan baru",
-        tag: conversationId,
-        channelId: "chat",
-      },
-      android: { priority: "HIGH", ttl: `${TTL_SECONDS}s` },
+      data:
+        call && call.state !== "missed"
+          ? { conversationId, title, callId: call.id, callKind: call.kind, callState: call.state }
+          : {
+              conversationId,
+              title,
+              message: call ? "Panggilan tak terjawab" : "Pesan baru",
+              // Setiap chat punya satu notifikasi.
+              tag: conversationId,
+              channelId: "chat",
+              ...(call && { callId: call.id, callState: call.state }),
+            },
+      android: { priority: "HIGH", ttl: `${ttlOf(notice)}s` },
     };
     const response = await fetch(url, {
       method: "POST",

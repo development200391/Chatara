@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Presence, Typing } from "./activity.ts";
+import type { CallOutcome, CallReply, CallSignal, IncomingCall, StartCall } from "./call.ts";
 import { errorSchema } from "./error.ts";
 import { clientIdSchema, idSchema } from "./id.ts";
 import { phoneSchema } from "./phone.ts";
@@ -180,6 +181,13 @@ export interface ClientEvents {
   "presence:watch": (userId: string | null) => void;
   /** Diulang selama masih mengetik di percakapan ini. */
   typing: (conversationId: string) => void;
+  "call:start": (call: StartCall, reply: (result: CallReply) => void) => void;
+  "call:answer": (callId: string, reply: (result: CallReply) => void) => void;
+  /** Melanjutkan panggilan setelah sambungan ke server sempat putus. */
+  "call:resume": (callId: string, reply: (result: CallReply) => void) => void;
+  "call:signal": (signal: CallSignal) => void;
+  /** Menutup, membatalkan, atau menolak panggilan. */
+  "call:end": (callId: string) => void;
 }
 
 /** Event Socket.IO dari server ke aplikasi. */
@@ -195,4 +203,11 @@ export interface ServerEvents {
   typing: (typing: Typing) => void;
   /** Profil sendiri atau orang yang pernah chat denganmu berubah. */
   "user:updated": (user: User) => void;
+  /** Dibalas seperti `message:new`. */
+  "call:incoming": (call: IncomingCall, reply: (status: { visible: boolean }) => void) => void;
+  /** Ke penelepon, begitu diangkat. */
+  "call:answered": (callId: string) => void;
+  "call:signal": (signal: CallSignal) => void;
+  /** Panggilannya selesai, atau sudah diangkat di perangkat lain. */
+  "call:ended": (end: { callId: string; outcome: CallOutcome }) => void;
 }

@@ -3,6 +3,7 @@ import Fastify, { type FastifyServerOptions } from "fastify";
 import packageJson from "../package.json" with { type: "json" };
 import { linkRoutes } from "./auth/linkRoutes.ts";
 import { type AuthOptions, authRoutes } from "./auth/routes.ts";
+import type { TurnOptions } from "./calls/iceServers.ts";
 import { chatRoutes } from "./chat/routes.ts";
 import { deviceRoutes } from "./devices.ts";
 import { handleError } from "./errors.ts";
@@ -26,6 +27,8 @@ interface AppOptions {
   auth?: AuthOptions & { storage: FileStorage };
   /** Tanpa ini, notifikasi mati. */
   push?: PushSenders;
+  /** Tanpa ini, panggilan hanya tersambung di jaringan yang sama. */
+  turn?: TurnOptions | undefined;
   logger?: FastifyServerOptions["logger"];
 }
 
@@ -38,7 +41,7 @@ async function statusOf(check: () => Promise<unknown>): Promise<ServiceStatus> {
   }
 }
 
-export function buildApp({ checks, auth, push = {}, logger = false }: AppOptions) {
+export function buildApp({ checks, auth, push = {}, turn, logger = false }: AppOptions) {
   const app = Fastify({ logger });
   app.setErrorHandler(handleError);
   // Tanpa ini, Android menyimpan jawaban server di HP, dan isinya tertinggal setelah keluar.
@@ -64,7 +67,7 @@ export function buildApp({ checks, auth, push = {}, logger = false }: AppOptions
 
   if (auth) {
     const notify = createNotifier({ db: auth.db, senders: push, log: app.log });
-    const options = { ...auth, realtime: createRealtime(app, { ...auth, notify }) };
+    const options = { ...auth, realtime: createRealtime(app, { ...auth, notify, turn }) };
     app.register(authRoutes, { ...options, prefix: "/v1/auth" });
     app.register(linkRoutes, { ...options, prefix: "/v1/link" });
     app.register(meRoutes, { ...options, prefix: "/v1/me" });

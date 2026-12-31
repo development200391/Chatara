@@ -1,4 +1,4 @@
-# PostgreSQL dan Redis untuk pengembangan di komputer lokal.
+# PostgreSQL, Redis, dan server TURN untuk pengembangan di komputer lokal.
 # Portnya sengaja bukan 5432 dan 6379, supaya tidak bentrok dengan projek lain.
 name: chatara
 
@@ -32,6 +32,21 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+  # Perantara panggilan antara dua jaringan yang berbeda. Hanya menyala lewat `pnpm turn:up`.
+  turn:
+    image: coturn/coturn:4-alpine
+    profiles: ["turn"]
+    restart: unless-stopped
+    command:
+      - --use-auth-secret
+      - --static-auth-secret=hanya-untuk-komputer-lokal-bukan-produksi
+      - --realm=chatara
+      - --no-cli
+      - --no-multicast-peers
+    ports:
+      - "127.0.0.1:3478:3478"
+      - "127.0.0.1:3478:3478/udp"
 
 volumes:
   postgres-data:

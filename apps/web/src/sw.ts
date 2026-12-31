@@ -8,6 +8,8 @@ declare const __VERSION__: string;
 
 const CACHE = `halaman-${__VERSION__}`;
 const SLOW_MS = 3000;
+/** Sama dengan `RING_SECONDS`. File ini berdiri sendiri, jadi tidak bisa mengimpornya. */
+const RING_MS = 45_000;
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -53,19 +55,33 @@ self.addEventListener("push", (event) => {
   if (event.data) event.waitUntil(notify(event.data.json()));
 });
 
-/** Satu notifikasi untuk setiap chat, dengan jumlah pesan barunya. */
-async function notify({ conversationId, title }: PushNotice) {
-  const [previous] = await self.registration.getNotifications({ tag: conversationId });
-  const count = (previous?.data.count ?? 0) + 1;
+function describe({ kind, state }: NonNullable<PushNotice["call"]>) {
+  const name = kind === "video" ? "Panggilan video" : "Panggilan suara";
+  return `${name} ${state === "ringing" ? "masuk" : "tak terjawab"}`;
+}
+
+/** Satu notifikasi untuk setiap chat, dengan jumlah pesan barunya atau kabar panggilannya. */
+async function notify({ conversationId, title, call }: PushNotice) {
+  const { registration } = self;
+  const [previous] = await registration.getNotifications({ tag: conversationId });
+  const count = (previous?.data.count ?? 0) + (call ? 0 : 1);
+  const isRinging = call?.state === "ringing";
   const options = {
-    body: count === 1 ? "Pesan baru" : `${count} pesan baru`,
+    body: call ? describe(call) : count === 1 ? "Pesan baru" : `${count} pesan baru`,
     icon: "/icon-web-192.png",
     tag: conversationId,
     // Belum ada di tipe TypeScript. Tanpa ini, pesan kedua dan seterusnya tidak berbunyi.
     renotify: true,
-    data: { conversationId, count },
+    requireInteraction: isRinging,
+    data: { conversationId, count, isRinging },
   };
-  await self.registration.showNotification(title, options);
+  await registration.showNotification(title, options);
+  if (!isRinging) return;
+
+  // Kalau diangkat di perangkat lain, tidak ada kabar yang menggantikannya.
+  await new Promise((resolve) => setTimeout(resolve, RING_MS));
+  const [current] = await registration.getNotifications({ tag: conversationId });
+  if (current?.data.isRinging) current.close();
 }
 
 self.addEventListener("notificationclick", (event) => {

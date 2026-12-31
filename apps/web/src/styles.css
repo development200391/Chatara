@@ -267,10 +267,17 @@ a.button {
 }
 
 /* Chat: daftar di kiri dan percakapan di kanan. Di layar sempit hanya salah satunya. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
 .chat-app {
   display: grid;
-  grid-template-columns: minmax(17rem, 24rem) 1fr;
-  height: 100dvh;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(17rem, 24rem) 1fr;
+  min-height: 0;
 }
 
 .chat-app > main {
@@ -283,7 +290,7 @@ a.button {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: 100%;
   min-width: 0;
 }
 
@@ -1192,4 +1199,295 @@ h2 {
   font-weight: 600;
   text-align: center;
   opacity: 0.94;
+}
+
+.call-buttons {
+  display: flex;
+  flex: none;
+  margin-right: -0.75rem;
+}
+
+.round:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.document:disabled {
+  cursor: default;
+}
+
+.message .bubble.is-missed {
+  color: var(--error);
+}
+
+/* Panggilan masuk, di atas halaman yang sedang dibuka. */
+.call-card {
+  position: fixed;
+  top: max(1rem, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(30rem, calc(100% - 2rem));
+  padding: 1rem;
+  border-radius: 1.375rem 1.375rem 1.375rem 0.25rem;
+  background: light-dark(var(--malam), #3a2033);
+  box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 35%);
+  color: #ffffff;
+  translate: -50%;
+}
+
+.call-card .summary {
+  flex-basis: 8rem;
+  margin: 0;
+}
+
+.call-card .summary small {
+  color: #c9b3c2;
+  white-space: normal;
+}
+
+.call-card .button {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.button.is-danger,
+.round.is-danger {
+  border-color: #c8322a;
+  background: #c8322a;
+  color: #ffffff;
+}
+
+.button.is-answer {
+  border-color: var(--kunyit);
+  background: var(--kunyit);
+  color: var(--malam);
+}
+
+/* Layar panggilan yang sedang dikecilkan. */
+.call-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 1rem;
+  background: var(--kunyit);
+  color: var(--malam);
+}
+
+.call-bar .summary {
+  overflow: hidden;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.call-bar .summary strong {
+  display: inline;
+}
+
+.call-bar .link {
+  align-self: center;
+  color: inherit;
+  font-weight: 600;
+}
+
+/* Selalu gelap, supaya gambarnya menonjol. */
+.call {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--malam);
+  color: #ffffff;
+}
+
+.call[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.call > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 4rem;
+  padding: 0.5rem 1rem;
+}
+
+.call .link {
+  align-self: center;
+  color: #ffffff;
+}
+
+.who {
+  min-width: 0;
+  max-width: 100%;
+  text-align: center;
+}
+
+.who h1,
+.who p {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.who h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who p {
+  color: #c9b3c2;
+}
+
+.call > header .who {
+  text-align: right;
+}
+
+.call > header h1 {
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2rem;
+  min-height: 0;
+  padding: 0 1rem;
+}
+
+.caller {
+  position: relative;
+}
+
+.caller .avatar {
+  width: 8rem;
+  height: 8rem;
+  margin: 0;
+  border-bottom-left-radius: 0.75rem;
+  background: var(--manggis);
+  font-size: 3rem;
+}
+
+/* Balon yang membesar lalu hilang, selama menunggu diangkat. */
+.caller.is-waiting::before,
+.caller.is-waiting::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--kunyit);
+  border-radius: 50% 50% 50% 0.75rem;
+  opacity: 0;
+  animation: call-out 2.4s ease-out infinite;
+  content: "";
+}
+
+.caller.is-waiting::after {
+  animation-delay: 1.2s;
+}
+
+@keyframes call-out {
+  from {
+    opacity: 0.9;
+  }
+
+  to {
+    opacity: 0;
+    scale: 1.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caller.is-waiting::before {
+    opacity: 0.9;
+    animation: none;
+  }
+
+  .caller.is-waiting::after {
+    content: none;
+  }
+}
+
+.picture-full {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Bentuknya sama dengan balon pesan sendiri. */
+.own-picture {
+  position: absolute;
+  right: 1rem;
+  bottom: 0;
+  width: clamp(6rem, 22vw, 15rem);
+  max-height: 40%;
+  border-radius: 1.375rem 1.375rem 0.25rem;
+  background: var(--manggis);
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 40%);
+  object-fit: cover;
+}
+
+.is-mirrored {
+  border-radius: 1.375rem 1.375rem 1.375rem 0.25rem;
+  transform: scaleX(-1);
+}
+
+.call-error {
+  flex: none;
+  max-width: calc(100% - 2rem);
+  margin: 1rem auto 0;
+  padding: 0.5rem 1rem;
+  border-radius: 0.875rem;
+  background: var(--kunyit);
+  color: var(--malam);
+  font-size: 0.875rem;
+}
+
+.controls {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.25rem 1rem max(1.5rem, env(safe-area-inset-bottom));
+}
+
+.controls .round {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+.controls .round:not(.is-danger) {
+  background: rgb(255 255 255 / 16%);
+}
+
+.controls .round[aria-pressed="true"] {
+  background: #ffffff;
+  color: var(--malam);
+}
+
+.controls .round.is-danger {
+  margin-left: 0.5rem;
 }

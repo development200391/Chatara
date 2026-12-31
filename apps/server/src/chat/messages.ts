@@ -69,7 +69,7 @@ async function requireTarget(
     })
     .from(messages)
     .where(and(eq(messages.id, targetId), eq(messages.conversationId, conversationId)));
-  if (!target || target.kind === "system" || isChangeKind(target.kind)) {
+  if (!target || ["system", "call"].includes(target.kind) || isChangeKind(target.kind)) {
     throw invalid("Pesan yang dituju tidak ditemukan.");
   }
   if (!isChangeKind(kind)) return target.seq;

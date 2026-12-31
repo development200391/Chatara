@@ -1,11 +1,13 @@
-import { type ChatClient, createChatClient, titleOf } from "@chatara/client-core";
+import { type ChatClient, callRecordOf, createChatClient, titleOf } from "@chatara/client-core";
 import type { User } from "@chatara/shared";
 import { useEffect, useMemo, useState } from "react";
 import { AccountPage } from "./AccountPage.tsx";
 import { api } from "./api.ts";
+import { CallLayer } from "./CallLayer.tsx";
 import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
 import { ContactPage } from "./ContactPage.tsx";
+import { callMedia } from "./callMedia.ts";
 import { desktop } from "./desktop.ts";
 import { GroupPage } from "./GroupPage.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
@@ -38,45 +40,54 @@ export function ChatApp({ user, onChange, onLogout }: ChatAppProps) {
 
   return (
     <FileSourceContext value={source}>
-      <div className="chat-app" data-page={route.page}>
-        <ChatList store={store} user={user} selectedId={selectedId} online={online} push={push} />
-        <main>
-          {route.page === "list" && <p className="empty">Pilih chat, atau mulai yang baru.</p>}
-          {route.page === "chat" && (
-            <ChatRoom key={route.id} id={route.id} client={client} store={store} user={user} />
-          )}
-          {route.page === "new" && (
-            <div className="page">
-              <NewChatPage client={client} store={store} user={user} />
-            </div>
-          )}
-          {route.page === "newGroup" && (
-            <div className="page">
-              <NewGroupPage client={client} store={store} user={user} />
-            </div>
-          )}
-          {route.page === "group" && (
-            <div className="page">
-              <GroupPage key={route.id} id={route.id} client={client} store={store} user={user} />
-            </div>
-          )}
-          {route.page === "contact" && (
-            <div className="page">
-              <ContactPage key={route.id} id={route.id} client={client} store={store} user={user} />
-            </div>
-          )}
-          {route.page === "account" && (
-            <div className="page">
-              <AccountPage
-                user={user}
-                client={client}
-                push={push}
-                onChange={onChange}
-                onLogout={onLogout}
-              />
-            </div>
-          )}
-        </main>
+      <div className="app">
+        <CallLayer calls={client.calls} store={store} user={user} />
+        <div className="chat-app" data-page={route.page}>
+          <ChatList store={store} user={user} selectedId={selectedId} online={online} push={push} />
+          <main>
+            {route.page === "list" && <p className="empty">Pilih chat, atau mulai yang baru.</p>}
+            {route.page === "chat" && (
+              <ChatRoom key={route.id} id={route.id} client={client} store={store} user={user} />
+            )}
+            {route.page === "new" && (
+              <div className="page">
+                <NewChatPage client={client} store={store} user={user} />
+              </div>
+            )}
+            {route.page === "newGroup" && (
+              <div className="page">
+                <NewGroupPage client={client} store={store} user={user} />
+              </div>
+            )}
+            {route.page === "group" && (
+              <div className="page">
+                <GroupPage key={route.id} id={route.id} client={client} store={store} user={user} />
+              </div>
+            )}
+            {route.page === "contact" && (
+              <div className="page">
+                <ContactPage
+                  key={route.id}
+                  id={route.id}
+                  client={client}
+                  store={store}
+                  user={user}
+                />
+              </div>
+            )}
+            {route.page === "account" && (
+              <div className="page">
+                <AccountPage
+                  user={user}
+                  client={client}
+                  push={push}
+                  onChange={onChange}
+                  onLogout={onLogout}
+                />
+              </div>
+            )}
+          </main>
+        </div>
       </div>
     </FileSourceContext>
   );
@@ -100,11 +111,14 @@ function useChat(userId: string, onProfileChange: (user: User) => void) {
       isVisible: () => document.visibilityState === "visible",
       onUnseenMessage:
         desktop &&
-        (async ({ conversationId }) => {
+        (async (message) => {
+          const { conversationId, kind } = message;
           const conversation = await store.getConversation(conversationId);
           const title = conversation ? titleOf(conversation, userId) : "Chatara";
-          showNotice({ conversationId, title });
+          const text = kind === "call" ? callRecordOf(message, userId)?.text : undefined;
+          showNotice({ conversationId, title, text });
         }),
+      media: callMedia,
     });
     client.start();
     setChat({ client, store });

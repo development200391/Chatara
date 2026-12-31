@@ -131,6 +131,8 @@ flowchart LR
   M & W & D <-->|unggah dan unduh langsung| F
 ```
 
+Suara dan gambar panggilan mengalir langsung antara dua perangkat, tidak lewat server. Kalau jaringannya tidak mengizinkan, keduanya lewat server TURN.
+
 ### Alur kirim pesan
 
 ```mermaid
@@ -177,7 +179,7 @@ Chatara/
 │   ├── shared/          Tipe data dan skema Zod yang dipakai semua aplikasi
 │   └── client-core/     Login, antrean kirim, sinkronisasi, koneksi socket
 ├── infra/
-│   └── docker-compose.yml   PostgreSQL dan Redis untuk komputer lokal
+│   └── docker-compose.yml   PostgreSQL, Redis, dan TURN untuk komputer lokal
 ├── assets/logo/         Logo dan ikon aplikasi
 ├── docs/keputusan.md    Catatan keputusan teknis dan alasannya
 ├── .github/workflows/   Tes otomatis dan pembuatan installer di GitHub Actions
@@ -239,7 +241,7 @@ Chatara/
 | `id` | UUIDv7 dari perangkat pengirim |
 | `conversation_id`, `seq` | Unik bersama, menentukan urutan |
 | `sender_id`, `sender_device_id` | Pengirim |
-| `kind` | `text`, `image`, `video`, `file`, `voice`, `edit`, `delete`, `system` |
+| `kind` | `text`, `image`, `video`, `file`, `voice`, `edit`, `delete`, `system`, `call` |
 | `target_id` | Pesan yang dibalas, diedit, atau dihapus |
 | `enc` | Versi enkripsi. `0` berarti belum terenkripsi end-to-end |
 | `payload` | Isi pesan. Server menyimpan apa adanya dan tidak membaca isinya. Kosong kalau pesannya sudah dihapus |
@@ -251,7 +253,7 @@ Chatara/
 
 **reports**: laporan pelanggaran (`reporter_id`, `reported_id`, `reason`). `reason` berisi `spam`, `scam`, `harassment`, atau `other`
 
-**calls**: riwayat panggilan (`conversation_id`, `caller_id`, `kind`, `status`, `started_at`, `ended_at`)
+**calls**: hanya panggilan yang sedang berjalan (`conversation_id`, `kind`, `caller_id`, `callee_id`, perangkat keduanya, `answered_at`). Setiap orang paling banyak punya satu. Begitu selesai, barisnya dihapus dan riwayatnya menjadi pesan `call` di dalam chat
 
 Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis dan hilang otomatis setelah waktunya habis.
 
@@ -301,7 +303,14 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `presence` | Server ke aplikasi | Online atau terakhir dilihat, untuk orang yang sedang dilihat |
 | `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system`. Juga dikirim ke perangkat sendiri setelah memblokir seseorang atau membukanya lagi |
 | `user:updated` | Server ke aplikasi | Profil sendiri atau teman chat berubah. Berisi profil terbarunya |
-| `call:offer`, `call:answer`, `call:ice`, `call:end` | Dua arah | Sinyal untuk memulai dan mengakhiri panggilan |
+| `call:start` | Aplikasi ke server | Mulai menelepon. Dibalas dengan izin memakai server TURN, atau alasan penolakannya |
+| `call:incoming` | Server ke aplikasi | Berdering, ke semua perangkat yang ditelepon. Dibalas seperti `message:new` |
+| `call:answer` | Aplikasi ke server | Mengangkat. Hanya perangkat pertama yang berhasil |
+| `call:answered` | Server ke aplikasi | Sudah diangkat, ke penelepon |
+| `call:signal` | Dua arah | Data untuk menyambungkan dua perangkat. Server hanya meneruskannya |
+| `call:resume` | Aplikasi ke server | Kembali ke panggilannya setelah sambungan ke server terputus |
+| `call:end` | Aplikasi ke server | Menutup, membatalkan, atau menolak |
+| `call:ended` | Server ke aplikasi | Selesai, atau sudah diangkat di perangkat lain |
 
 Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak data yang tidak cocok dengan skemanya.
 
@@ -316,11 +325,12 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Foto profil:** bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
 - **Hapus pesan:** isi, semua versi editnya, dan filenya hilang dari server saat itu juga, dan dari perangkat lain begitu tersambung. Yang bisa mengedit dan menghapus hanya pengirimnya.
 - **Blokir:** server menolak semua pesan di chat 1-on-1 itu dari kedua sisi, termasuk edit dan hapus. Keduanya juga tidak bisa saling melihat status online atau memasukkan ke grup.
+- **Telepon:** suara dan gambar dienkripsi langsung antara dua perangkat oleh WebRTC, juga saat lewat server TURN. Selama berbicara, keduanya bisa mengetahui alamat IP satu sama lain. Sebelum diangkat, tidak ada alamat yang dikirim.
 - **Status online:** hanya terlihat oleh orang yang pernah dibalas di chat 1-on-1, dan bisa disembunyikan. Yang menyembunyikannya juga tidak melihat status orang lain.
 - **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
 - **Tidak ada sisa di HP:** jawaban server dikirim dengan `no-store`, jadi tidak ada salinannya di luar penyimpanan Chatara, yang dihapus saat keluar.
-- **Notifikasi:** hanya berisi nama pengirim atau judul grup dan "Pesan baru", bukan isi pesannya. Di Android, nama itu lewat server Google.
+- **Notifikasi:** hanya berisi nama pengirim atau judul grup, dan "Pesan baru" atau kabar panggilannya. Isi pesannya tidak ikut. Di Android, nama itu lewat server Google.
 - **Desktop:** halamannya tidak punya akses ke Node.js, tidak bisa pindah ke alamat luar, dan hanya menjalankan skrip dari dalam aplikasinya sendiri. Aplikasi yang sudah dipasang menolak terbuka kalau isinya diganti (Windows dan macOS).
 - **Rahasia:** file `.env` dan kunci dari Firebase tidak pernah masuk Git.
 
@@ -370,6 +380,7 @@ Buka http://localhost:5173. Kalau berhasil, tampil halaman **"Masuk atau daftar"
 |---|---|
 | `pnpm dev` | Jalankan server dan web sekaligus |
 | `pnpm db:up`, `pnpm db:down` | Nyalakan dan matikan PostgreSQL dan Redis. Datanya tetap tersimpan |
+| `pnpm turn:up`, `pnpm turn:down` | Nyalakan dan matikan server TURN untuk mencoba [telepon antarjaringan](#telepon-antarjaringan) |
 | `pnpm db:generate` | Buat file migrasi setelah mengubah `apps/server/src/db/schema.ts` |
 | `pnpm db:migrate` | Terapkan migrasi ke database |
 | `pnpm desktop` | Build lalu buka aplikasi desktop |
@@ -398,6 +409,19 @@ pnpm --filter @chatara/server push:keys
 Setelah ada satu chat, ajakan menyalakan notifikasi muncul di atas daftar chat. Browser hanya mengizinkannya di `localhost` atau alamat HTTPS, dan tidak di jendela penyamaran. Di iPhone, Chatara harus ditambahkan ke layar utama dulu.
 
 Jangan mengganti kunci di server yang sudah dipakai. Semua browser berhenti menerima notifikasi sampai Chatara dibuka lagi di sana.
+
+### Telepon antarjaringan
+
+Menelepon langsung bisa dicoba tanpa pengaturan apa pun, asalkan kedua perangkatnya di jaringan yang sama. Browser hanya mengizinkan mikrofon dan kamera di `localhost` atau alamat HTTPS.
+
+Untuk perangkat di jaringan yang berbeda dibutuhkan server TURN. Di komputer lokal, jalankan `pnpm turn:up`, lalu isi `.env` dan jalankan ulang `pnpm dev`:
+
+```bash
+TURN_URL=turn:10.0.2.2:3478     # dilihat dari emulator Android
+TURN_SECRET=hanya-untuk-komputer-lokal-bukan-produksi
+```
+
+Browser di komputer yang sama memakai `turn:127.0.0.1:3478`, dan harus dibuka dengan `--allow-loopback-in-peer-connection`. Beberapa alamat bisa diisi sekaligus, dipisahkan dengan koma.
 
 ### Aplikasi Android
 
@@ -476,7 +500,7 @@ Installernya belum ditandatangani, jadi Windows dan macOS menampilkan peringatan
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Hanya untuk `s3`. Bucket-nya tertutup untuk umum, dan CORS-nya mengizinkan `GET` dan `PUT` dari alamat versi web |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Kunci Web Push dan alamat kontak pengelola server. Diisi semua, atau dikosongkan semua |
 | `FCM_CREDENTIALS` | Nama berkas kunci akun layanan Firebase untuk notifikasi Android, dihitung dari folder utama |
-| `TURN_URL`, `TURN_SECRET` | Server TURN, mulai Tahap 5 |
+| `TURN_URL`, `TURN_SECRET` | Alamat server TURN, dan rahasia yang sama dengan `static-auth-secret` di sana. Diisi keduanya, atau dikosongkan keduanya |
 
 ## Tahap pengerjaan
 
@@ -582,12 +606,12 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 ### Tahap 5: Telepon dan video call
 
-- [ ] Sinyal panggilan lewat Socket.IO
-- [ ] Server TURN (coturn), supaya panggilan tetap tersambung di jaringan kantor dan seluler
+- [x] Sinyal panggilan lewat Socket.IO
+- [x] Server TURN (coturn), supaya panggilan tetap tersambung di jaringan kantor dan seluler
 - [ ] Telepon suara 1-on-1
 - [ ] Video call 1-on-1, ganti kamera, matikan mikrofon
 - [ ] Layar panggilan masuk seperti telepon biasa di Android. Di iPhone hanya berupa notifikasi, karena lewat web
-- [ ] Riwayat panggilan
+- [x] Riwayat panggilan
 
 **Selesai kalau:** panggilan tersambung antara WiFi dan data seluler, dan HP Android berdering walau aplikasinya ditutup.
 
@@ -653,6 +677,7 @@ Skenario yang wajib selalu lolos:
 3. Internet putus di tengah pengiriman, pesan tetap sampai.
 4. Orang yang bukan anggota tidak bisa membaca atau mengirim ke percakapan.
 5. Perangkat yang dikeluarkan langsung kehilangan akses.
+6. Panggilan yang diangkat di satu perangkat berhenti berdering di perangkat lain, dan riwayatnya hanya tercatat sekali.
 
 ## Aturan kerja
 

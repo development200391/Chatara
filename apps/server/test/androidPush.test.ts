@@ -77,6 +77,39 @@ describe("createAndroidPush", () => {
     });
   });
 
+  test.each(["ringing", "over"] as const)(
+    "%s: data panggilan, TTL selama dering",
+    async (state) => {
+      const send = await create();
+      await send(target, { ...notice, call: { id: "panggilan", kind: "video", state } });
+      const { message } = JSON.parse(sentRequests()[0]?.[1].body as string);
+      expect(message.data).toStrictEqual({
+        conversationId: notice.conversationId,
+        title: "Budi",
+        callId: "panggilan",
+        callKind: "video",
+        callState: state,
+      });
+      expect(message.android).toEqual({ priority: "HIGH", ttl: "45s" });
+    },
+  );
+
+  test("missed: notifikasi chat biasa dengan keterangan panggilan", async () => {
+    const send = await create();
+    await send(target, { ...notice, call: { id: "panggilan", kind: "voice", state: "missed" } });
+    const { message } = JSON.parse(sentRequests()[0]?.[1].body as string);
+    expect(message.data).toStrictEqual({
+      conversationId: notice.conversationId,
+      title: "Budi",
+      message: "Panggilan tak terjawab",
+      tag: notice.conversationId,
+      channelId: "chat",
+      callId: "panggilan",
+      callState: "missed",
+    });
+    expect(message.android).toEqual({ priority: "HIGH", ttl: "259200s" });
+  });
+
   test("token akses diminta sekali, lalu diminta lagi setelah hampir habis", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const start = Date.now();

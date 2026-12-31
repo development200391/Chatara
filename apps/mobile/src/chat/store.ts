@@ -130,7 +130,8 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
   function countUnread(conversation: LocalConversation) {
     const [row] = db.getAllSync<{ count: number }>(
       `SELECT COUNT(*) AS count FROM messages
-       WHERE conversationId = ? AND seq > ? AND senderId <> ? AND kind <> 'system' AND ${isShown}`,
+       WHERE conversationId = ? AND seq > ? AND senderId <> ? AND kind <> 'system' AND ${isShown}
+         AND (kind <> 'call' OR json_extract(payload, '$.outcome') IN ('missed', 'busy'))`,
       [conversation.id, readSeqOf(conversation, userId), userId],
     );
     return row?.count ?? 0;

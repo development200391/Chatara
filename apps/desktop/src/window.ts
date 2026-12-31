@@ -48,6 +48,8 @@ export function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Dering panggilan masuk harus terdengar walau jendelanya belum pernah diklik.
+      autoplayPolicy: "no-user-gesture-required",
     },
   });
 

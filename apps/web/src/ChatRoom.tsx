@@ -3,6 +3,8 @@ import {
   actionLabels,
   actionsFor,
   type ChatClient,
+  callNames,
+  callRecordOf,
   currentMembers,
   describeEvent,
   formatDay,
@@ -30,6 +32,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
 import { api } from "./api.ts";
+import { CallButtons } from "./CallLayer.tsx";
 import { Composer } from "./Composer.tsx";
 import { DocumentMessage } from "./DocumentMessage.tsx";
 import { EditBox } from "./EditBox.tsx";
@@ -143,6 +146,9 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
           <strong>{title}</strong>
           {detail && <small>{detail}</small>}
         </a>
+        {partner && !conversation.isBlocked && (
+          <CallButtons calls={client.calls} conversationId={id} />
+        )}
       </header>
 
       <div className="scroller" ref={scroller}>
@@ -163,6 +169,13 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
                 {isNewDay && <p className="day">{day}</p>}
                 {message.kind === "system" ? (
                   <p className="event">{describeEvent(message, conversation, user.id)}</p>
+                ) : message.kind === "call" ? (
+                  <CallMessage
+                    message={message}
+                    client={client}
+                    ownId={user.id}
+                    canCall={!isClosed}
+                  />
                 ) : (
                   <MessageBubble
                     message={message}
@@ -281,6 +294,37 @@ function OlderButton({ onLoad }: { onLoad: () => Promise<void> }) {
     <button type="button" className="link older" ref={button} onClick={load}>
       {failed ? "Gagal memuat pesan lama. Coba lagi" : "Memuat pesan lama"}
     </button>
+  );
+}
+
+interface CallMessageProps {
+  message: LocalMessage;
+  client: ChatClient;
+  ownId: string;
+  canCall: boolean;
+}
+
+/** Catatan panggilan. Menekannya langsung menelepon lagi. */
+function CallMessage({ message, client: { calls }, ownId, canCall }: CallMessageProps) {
+  const record = callRecordOf(message, ownId);
+  const { conversationId, createdAt, senderId } = message;
+  const { kind = "voice", text = "Panggilan", isMissed = false } = record ?? {};
+  return (
+    <article className={senderId === ownId ? "message is-own" : "message"} id={message.id}>
+      <button
+        type="button"
+        className={isMissed ? "bubble document is-missed" : "bubble document"}
+        title={`${callNames[kind]} lagi`}
+        onClick={() => calls.start(conversationId, kind)}
+        disabled={!canCall || !calls.isSupported}
+      >
+        <Icon name={kind === "video" ? "video" : "phone"} />
+        <strong>{text}</strong>
+      </button>
+      <small>
+        <time dateTime={createdAt}>{formatTime(createdAt)}</time>
+      </small>
+    </article>
   );
 }
 

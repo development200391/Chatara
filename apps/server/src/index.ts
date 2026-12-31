@@ -33,6 +33,7 @@ const storage: FileStorage =
     ? createS3Storage({ endpoint, region: env.S3_REGION, bucket, accessKeyId, secretAccessKey })
     : createLocalStorage(fromRoot(env.STORAGE_DIR), env.JWT_SECRET);
 
+const { TURN_URL: urls, TURN_SECRET: secret } = env;
 const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: subject } = env;
 
 const app = buildApp({
@@ -48,6 +49,7 @@ const app = buildApp({
     sendOtp: otpProviders[env.OTP_PROVIDER],
     storage,
   },
+  turn: urls && secret ? { urls, secret } : undefined,
   push: {
     web:
       publicKey && privateKey && subject

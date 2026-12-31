@@ -15,6 +15,7 @@ import {
 import { io, type Socket } from "socket.io-client";
 import { createActivity } from "./activity.ts";
 import { ApiFailure } from "./api.ts";
+import { type CallMedia, createCalls } from "./calls.ts";
 import { type Attachment, keepsOrder, packFile, unpackFile } from "./file.ts";
 import { createId } from "./id.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
@@ -65,6 +66,8 @@ interface ChatClientOptions {
    * tersimpan. Untuk aplikasi yang menampilkan notifikasinya sendiri.
    */
   onUnseenMessage?: ((message: Message) => void) | undefined;
+  /** Tanpa ini, perangkatnya tidak bisa menelepon atau ditelepon. */
+  media?: CallMedia | undefined;
 }
 
 /**
@@ -81,12 +84,15 @@ export function createChatClient({
   onProfileChange,
   isVisible,
   onUnseenMessage,
+  media,
 }: ChatClientOptions) {
   let renewToken = false;
   const socket: Socket<ServerEvents, ClientEvents> = io(url, {
     autoConnect: false,
     forceNew: true,
     transports: ["websocket"],
+    // Saat berganti jaringan, percobaan pertama bisa menggantung.
+    timeout: REPLY_TIMEOUT_MS,
     auth: (send) => {
       api.accessToken(renewToken).then(
         (token) => {
@@ -100,6 +106,7 @@ export function createChatClient({
   });
 
   const activity = createActivity(socket, isVisible);
+  const calls = createCalls(socket, { media, isVisible });
 
   // Perubahan pada satu percakapan dikerjakan berurutan, supaya sinkron dan pesan yang
   // baru masuk tidak saling mendahului.
@@ -440,6 +447,7 @@ export function createChatClient({
   return {
     transfers,
     activity,
+    calls,
 
     start() {
       socket.connect();
@@ -447,6 +455,7 @@ export function createChatClient({
 
     stop() {
       stopped = true;
+      calls.leave();
       clearTimeout(retryTimer);
       clearTimeout(receiptTimer);
       clearTimeout(reportTimer);

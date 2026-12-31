@@ -3,6 +3,7 @@ import {
   actionLabels,
   actionsFor,
   type ChatClient,
+  callRecordOf,
   currentMembers,
   describeEvent,
   formatDay,
@@ -208,7 +209,13 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
               item.senderId === user.id ? progressOf(item, conversation, user.id) : undefined
             }
             sender={isGroup ? senderNameOf(conversation, item.senderId) : undefined}
-            event={item.kind === "system" ? describeEvent(item, conversation, user.id) : undefined}
+            event={
+              item.kind === "system"
+                ? describeEvent(item, conversation, user.id)
+                : item.kind === "call"
+                  ? callRecordOf(item, user.id)?.text
+                  : undefined
+            }
           />
         )}
         contentContainerStyle={styles.messages}
@@ -320,7 +327,7 @@ interface MessageItemProps {
   progress: Progress | undefined;
   /** Nama pengirim, hanya di grup. */
   sender: string | undefined;
-  /** Kalimat untuk perubahan grup, sebagai ganti isi pesan. */
+  /** Kalimat untuk perubahan grup dan panggilan, sebagai ganti isi pesan. */
   event: string | undefined;
   /** Pesan yang dibalas. */
   quote: Quote | undefined;

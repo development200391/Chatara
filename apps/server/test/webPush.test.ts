@@ -75,3 +75,28 @@ describe("createWebPush", () => {
     expect(() => createWebPush(keys)).toThrow();
   });
 });
+
+describe("createWebPush untuk panggilan", () => {
+  const callNotice = (state: "ringing" | "missed" | "over") => ({
+    ...notice,
+    call: { id: notice.conversationId, kind: "voice" as const, state },
+  });
+
+  test("over tidak dikirim", async () => {
+    vi.mocked(sendNotification).mockClear();
+    await expect(createWebPush(keys)(target, callNotice("over"))).resolves.toBe("sent");
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["ringing", 45],
+    ["missed", 3 * 24 * 60 * 60],
+  ] as const)("%s disimpan paling lama %i detik", async (state, ttl) => {
+    await createWebPush(keys)(target, callNotice(state));
+    expect(sendNotification).toHaveBeenLastCalledWith(
+      expect.anything(),
+      JSON.stringify(callNotice(state)),
+      expect.objectContaining({ TTL: ttl, urgency: "high" }),
+    );
+  });
+});

@@ -1,5 +1,5 @@
 import { sendNotification, setVapidDetails, WebPushError } from "web-push";
-import { type SendPush, TTL_SECONDS } from "./send.ts";
+import { type SendPush, ttlOf } from "./send.ts";
 
 /**
  * Layanan push milik browser. Alamat langganan datang dari pengguna, jadi tanpa daftar ini
@@ -22,9 +22,11 @@ export function createWebPush({ subject, publicKey, privateKey }: VapidKeys): Se
   setVapidDetails(subject, publicKey, privateKey);
 
   return async ({ endpoint, keys }, notice) => {
+    // Browser mewajibkan setiap push menampilkan notifikasi, jadi tidak bisa untuk menghentikan.
+    if (notice.call?.state === "over") return "sent";
     try {
       await sendNotification({ endpoint, keys }, JSON.stringify(notice), {
-        TTL: TTL_SECONDS,
+        TTL: ttlOf(notice),
         urgency: "high",
         // Selama perangkatnya mati, cukup notifikasi terakhir dari setiap chat yang disimpan.
         topic: notice.conversationId.replaceAll("-", ""),

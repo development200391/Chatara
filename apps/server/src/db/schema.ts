@@ -1,6 +1,6 @@
 // Definisi tabel database.
 // Setelah mengubah file ini, jalankan: pnpm db:generate, lalu pnpm db:migrate
-import type { Platform, ReportReason } from "@chatara/shared";
+import type { CallKind, Platform, ReportReason } from "@chatara/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -116,6 +116,29 @@ export const messages = pgTable(
     index("messages_target_id_idx").on(table.targetId).where(sql`target_id is not null`),
   ],
 );
+
+/** Hanya yang sedang berlangsung. Setelah selesai, catatannya menjadi pesan di chatnya. */
+export const calls = pgTable("calls", {
+  id: uuid("id").primaryKey(),
+  conversationId: uuid("conversation_id")
+    .notNull()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<CallKind>().notNull(),
+  callerId: uuid("caller_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  callerDeviceId: uuid("caller_device_id")
+    .notNull()
+    .references(() => devices.id, { onDelete: "cascade" }),
+  calleeId: uuid("callee_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** Kosong selama belum diangkat. */
+  calleeDeviceId: uuid("callee_device_id").references(() => devices.id, { onDelete: "cascade" }),
+  answeredAt: timestamp("answered_at", { withTimezone: true }),
+});
 
 export const blocks = pgTable(
   "blocks",

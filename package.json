@@ -18,6 +18,8 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "db:up": "docker compose -f infra/docker-compose.yml up -d --wait",
     "db:down": "docker compose -f infra/docker-compose.yml down",
+    "turn:up": "docker compose -f infra/docker-compose.yml up -d --wait turn",
+    "turn:down": "docker compose -f infra/docker-compose.yml rm -sf turn",
     "db:generate": "pnpm --filter @chatara/server db:generate",
     "db:migrate": "pnpm --filter @chatara/server db:migrate"
   },

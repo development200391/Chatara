@@ -2,6 +2,21 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Telepon dan video call
+
+- **WebRTC langsung antara dua perangkat**, tanpa server media. Untuk dua orang, server media hanya menambah biaya dan jeda. Baru dibutuhkan kalau nanti ada panggilan grup.
+- **Sinyalnya lewat Socket.IO yang sudah ada.** Server hanya meneruskan isinya tanpa membacanya, jadi tidak perlu diubah saat Tahap 6 mengenkripsinya.
+- **Alamat jaringan baru dikirim setelah diangkat.** Tersambungnya jadi sedikit lebih lama, tetapi orang asing tidak bisa mengetahui alamat IP seseorang hanya dengan meneleponnya.
+- **Semua perangkat berdering, dan yang pertama mengangkat yang dipakai.** Dijaga dengan satu perintah `UPDATE` di database, jadi dua perangkat yang mengangkat bersamaan tidak mungkin sama-sama berhasil.
+- **Riwayat adalah pesan biasa berjenis `call`**, ditulis server begitu panggilannya selesai. Sinkron, tersedia saat offline, dan angka belum dibaca langsung ikut jalan, tanpa halaman atau alamat API tambahan. Yang dihitung belum dibaca hanya yang tak terjawab.
+- **Kalau orangnya sedang di panggilan lain**, penelepon diberi tahu, dan yang ditelepon mendapat catatan tak terjawab. Belum ada panggilan tunggu.
+- **Tempat untuk gambar disiapkan sejak awal, juga di telepon suara.** Kamera jadi bisa dinyalakan di tengah panggilan tanpa menyambung ulang. Kalau dimatikan, kameranya benar-benar berhenti, tidak hanya mengirim gambar hitam.
+- **Hanya penelepon yang membuat tawaran sambungan**, termasuk saat jaringannya berganti. Kalau keduanya boleh, tawarannya bisa bertabrakan.
+- **Panggilan berakhir kalau salah satu perangkat hilang dari server selama 30 detik.** Suaranya sendiri tidak lewat server, jadi putus sebentar tidak terasa.
+- **Server TURN memakai coturn**, dengan izin sementara yang dibuat server dan berlaku 12 jam. Kata sandi tetap akan bocor lewat aplikasinya. Server STUN milik Google tidak dipakai, karena coturn sudah melakukan hal yang sama tanpa membagikan alamat pengguna ke pihak lain.
+- **Panggilan masuk di web dan desktop berupa kartu kecil**, bukan layar penuh, dan tidak merebut fokus. Yang sedang mengetik jadi tidak mengangkatnya tanpa sengaja.
+- **Nada dering dibuat dari kode**, jadi tidak ada file suara yang perlu dicek lisensinya.
+
 ## 30 Desember 2026: Aplikasi desktop
 
 - **Halaman webnya ikut di dalam aplikasi**, bukan dibuka dari server. Aplikasinya tetap terbuka saat offline, dan server yang dibobol tidak bisa menyisipkan skrip ke dalamnya. Ini penting nanti untuk enkripsi end-to-end.

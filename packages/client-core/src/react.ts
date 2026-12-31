@@ -2,8 +2,10 @@ import type { ReportReason } from "@chatara/shared";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Activity, describePresence, describeTyping } from "./activity.ts";
 import { type Api, messageOf } from "./api.ts";
+import { type Call, type Calls, describeCall } from "./calls.ts";
 import type { ChatClient } from "./client.ts";
 import type { Friend } from "./contacts.ts";
+import { formatDuration } from "./file.ts";
 import { nameOf } from "./group.ts";
 import { partnerOf } from "./labels.ts";
 import { parseOtherPhone } from "./people.ts";
@@ -188,6 +190,26 @@ export function useReport(api: Pick<Api, "report">, userId: string) {
         setStep("sent");
       }),
   };
+}
+
+/** Panggilan di perangkat ini, atau `undefined` kalau tidak ada. */
+export const useCall = ({ subscribe, current }: Calls) => useSyncExternalStore(subscribe, current);
+
+/** Keterangan di bawah nama lawan bicara. Selama berbicara, isinya lama panggilan. */
+export function useCallStatus(call: Call): string {
+  const { connectedAt = 0 } = call;
+  const status = describeCall(call);
+  const isTicking = status === undefined;
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (!isTicking) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [isTicking]);
+
+  return status ?? formatDuration(Math.max(0, Math.floor((now - connectedAt) / 1000)));
 }
 
 /** Hitung mundur sampai `time` (dalam milidetik), untuk tombol yang belum boleh ditekan. */

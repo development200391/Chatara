@@ -1,22 +1,22 @@
 import {
-  type ClientEvents,
   type Conversation,
   idSchema,
   isChangeKind,
   newMessageSchema,
   type Presence,
   receiptSchema,
-  type ServerEvents,
   type User,
 } from "@chatara/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
-import { type DefaultEventsMap, Server } from "socket.io";
+import { Server } from "socket.io";
 import { z } from "zod";
 import { canSeeActivity, findTypingAudience, lastSeenOf, markSeen } from "./activity.ts";
 import { type PrivateOptions, unauthorized } from "./auth/guard.ts";
 import { isActive } from "./auth/sessions.ts";
-import { readAccessToken, type Session } from "./auth/tokens.ts";
+import { readAccessToken } from "./auth/tokens.ts";
+import { createCallEvents } from "./calls/events.ts";
+import type { TurnOptions } from "./calls/iceServers.ts";
 import { findPartnerIds } from "./chat/conversations.ts";
 import type { GroupUpdate } from "./chat/groups.ts";
 import { type SavedMessage, saveMessage } from "./chat/messages.ts";
@@ -24,14 +24,14 @@ import { saveReceipt } from "./chat/receipts.ts";
 import { parseInput, toFailure } from "./errors.ts";
 import { removeIfUnused, requireUploaded } from "./files/files.ts";
 import type { FileStorage } from "./files/storage.ts";
-import type { Notify } from "./push/notify.ts";
+import type { Notifier } from "./push/notify.ts";
+import { type ChatServer, userRoom } from "./sockets.ts";
 
 /** Perangkat yang tidak menjawab selama ini dianggap sudah tidak terhubung. */
 const REPLY_TIMEOUT_MS = 5000;
 /** Aplikasinya mengirim paling sering setiap detik. Yang lebih sering dari ini diabaikan. */
 const TYPING_INTERVAL_MS = 500;
 
-const userRoom = (userId: string) => `user:${userId}`;
 const deviceRoom = (deviceId: string) => `device:${deviceId}`;
 /** Yang sedang melihat status pengguna ini. */
 const watcherRoom = (userId: string) => `watcher:${userId}`;
@@ -41,14 +41,6 @@ const unknownPresence = (userId: string): Presence => ({
   isOnline: false,
   lastSeenAt: null,
 });
-
-interface SocketData {
-  session: Session;
-  /** Aplikasinya sedang terlihat di layar. */
-  isActive?: boolean;
-  /** Orang yang statusnya sedang dilihat. */
-  watching?: string | null;
-}
 
 export interface Realtime {
   /** Memutus sambungan perangkat yang dikeluarkan. */
@@ -65,15 +57,16 @@ export interface Realtime {
 
 interface RealtimeOptions extends PrivateOptions {
   redis: Redis;
-  notify: Notify;
+  notify: Notifier;
   storage: FileStorage;
+  turn?: TurnOptions | undefined;
 }
 
 export function createRealtime(
   app: FastifyInstance,
-  { db, redis, jwtSecret, notify, storage }: RealtimeOptions,
+  { db, redis, jwtSecret, notify, storage, turn }: RealtimeOptions,
 ): Realtime {
-  const io = new Server<ClientEvents, ServerEvents, DefaultEventsMap, SocketData>(app.server, {
+  const io: ChatServer = new Server(app.server, {
     serveClient: false,
     maxHttpBufferSize: 256 * 1024,
   });
@@ -100,9 +93,12 @@ export function createRealtime(
     }
   });
 
+  const calls = createCallEvents(app, { io, db, redis, notify, turn, publish });
+
   io.on("connection", (socket) => {
     const { session } = socket.data;
     socket.join([userRoom(session.userId), deviceRoom(session.deviceId)]);
+    calls.listen(socket);
 
     // Dicek lagi setelah masuk ruangan, untuk perangkat yang dikeluarkan tepat saat menyambung.
     isActive(db, session).then(
@@ -225,9 +221,12 @@ export function createRealtime(
   /** Ke semua perangkat semua anggota, termasuk perangkat lain milik pengirim. */
   async function publish(
     { message, memberIds, hiddenFrom = [] }: SavedMessage,
-    senderSocketId: string,
+    senderSocketId?: string,
   ) {
-    const sockets = await io.in(memberIds.map(userRoom)).except(senderSocketId).fetchSockets();
+    const sockets = await io
+      .in(memberIds.map(userRoom))
+      .except(senderSocketId ?? [])
+      .fetchSockets();
     // Satu perangkat bisa punya beberapa sambungan, contohnya beberapa tab di browser.
     const replies = new Map<string, Promise<boolean>[]>();
     for (const { id, data } of sockets) {
@@ -242,7 +241,7 @@ export function createRealtime(
       replies.set(deviceId, [...(replies.get(deviceId) ?? []), visible]);
     }
     if (isChangeKind(message.kind)) return;
-    await notify(message, memberIds, async (deviceId) =>
+    await notify.message(message, memberIds, async (deviceId) =>
       (await Promise.all(replies.get(deviceId) ?? [])).includes(true),
     );
   }
@@ -260,7 +259,11 @@ export function createRealtime(
     announceBlock: async (userId, otherId, conversation) => {
       io.in(userRoom(userId)).emit("conversation:updated", { conversation, messages: [] });
       if (!conversation.isBlocked) return;
-      await Promise.all([stopWatching(userId, otherId), stopWatching(otherId, userId)]);
+      await Promise.all([
+        stopWatching(userId, otherId),
+        stopWatching(otherId, userId),
+        calls.endBetween(userId, otherId),
+      ]);
     },
     announceUser: async (user) => {
       const ids = [user.id, ...(await findPartnerIds(db, user.id))];

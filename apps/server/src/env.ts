@@ -7,6 +7,7 @@ const optional = z
   .optional();
 
 const VAPID = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"] as const;
+const TURN = ["TURN_URL", "TURN_SECRET"] as const;
 const S3 = ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"] as const;
 
 const envSchema = z
@@ -30,11 +31,22 @@ const envSchema = z
     S3_BUCKET: optional,
     S3_ACCESS_KEY: optional,
     S3_SECRET_KEY: optional,
+    // Keduanya kosong berarti panggilan hanya tersambung di jaringan yang sama. Alamatnya bisa
+    // beberapa, dipisah koma.
+    TURN_URL: optional.pipe(
+      z
+        .string()
+        .regex(/^turns?:[^\s,]+(,turns?:[^\s,]+)*$/)
+        .transform((urls) => urls.split(","))
+        .optional(),
+    ),
+    TURN_SECRET: optional.pipe(z.string().min(32).optional()),
   })
   .superRefine((env, context) => {
     const isEmpty = (name: keyof typeof env) => !env[name];
     const missing = [
       ...(VAPID.every(isEmpty) ? [] : VAPID.filter(isEmpty)),
+      ...(TURN.every(isEmpty) ? [] : TURN.filter(isEmpty)),
       ...(env.STORAGE_DRIVER === "s3" ? S3.filter(isEmpty) : []),
     ];
     for (const name of missing) context.addIssue({ code: "custom", path: [name] });

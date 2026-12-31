@@ -1,4 +1,5 @@
 import { ShownError, VOICE_MAX, type Voice } from "@chatara/client-core";
+import { openDevice } from "./devices.ts";
 
 /** Yang bisa diputar di semua perangkat, termasuk iPhone, didahulukan. */
 const formats: { type: string; mime: Voice["mime"] }[] = [
@@ -30,13 +31,7 @@ export interface Recorder {
 /** Meminta izin mikrofon kalau belum, lalu langsung merekam. */
 export async function startRecording(): Promise<Recorder> {
   if (!format) throw new ShownError("Browser ini tidak bisa merekam suara.");
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((error) => {
-    throw new ShownError(
-      error instanceof DOMException && error.name === "NotAllowedError"
-        ? "Izin mikrofon ditolak. Izinkan dulu lewat pengaturan situs di browser kamu."
-        : "Mikrofonnya tidak bisa dipakai. Cek apakah sudah tersambung.",
-    );
-  });
+  const stream = await openDevice("mikrofon", { audio: true });
   // Lampu mikrofon di browser baru mati setelah ini.
   const release = () => {
     clearTimeout(limit);

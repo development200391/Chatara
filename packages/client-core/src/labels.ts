@@ -1,4 +1,5 @@
 import type { ReportReason } from "@chatara/shared";
+import { callRecordOf } from "./callRecord.ts";
 import { type Attachment, unpackFile } from "./file.ts";
 import { describeEvent, nameOf, senderNameOf } from "./group.ts";
 import { isDeleted } from "./rules.ts";
@@ -76,7 +77,7 @@ export const reportLabels: Record<ReportReason, string> = {
 
 /** Yang bisa dilakukan pada pesan ini. Yang belum terkirim punya tombolnya sendiri. */
 export function actionsFor(message: LocalMessage, ownId: string): MessageAction[] {
-  if (message.status !== "sent" || isDeleted(message)) return [];
+  if (message.status !== "sent" || message.kind === "call" || isDeleted(message)) return [];
   if (message.senderId !== ownId) return ["reply"];
   return message.kind === "text" ? ["reply", "edit", "delete"] : ["reply", "delete"];
 }
@@ -87,6 +88,7 @@ export function previewOf({ conversation, last }: Chat, ownId: string): string {
   if (!last) return conversation.lastSeq > 0 ? "Memuat pesan" : "Belum ada pesan";
   if (last.status === "failed") return "Gagal terkirim";
   if (last.kind === "system") return describeEvent(last, conversation, ownId);
+  if (last.kind === "call") return callRecordOf(last, ownId)?.text ?? "Panggilan";
   const text = describeContent(last);
   if (last.senderId === ownId) return `Kamu: ${text}`;
   return conversation.type === "group"

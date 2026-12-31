@@ -294,6 +294,29 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect(await unread()).toBe(0);
     });
 
+    test("unread: dari panggilan hanya yang tak terjawab dan bukan milik sendiri", async () => {
+      await store.saveConversations([both()]);
+      const call = (seq: number, outcome: string, senderId = "budi"): Message => ({
+        ...message(seq),
+        senderId,
+        kind: "call",
+        payload: JSON.stringify({
+          id: "0190a000-0000-7000-8000-000000000001",
+          kind: "voice",
+          outcome,
+          seconds: 0,
+        }),
+      });
+      await store.receive(call(1, "answered"));
+      await store.receive(call(2, "declined"));
+      expect(await unread()).toBe(0);
+      await store.receive(call(3, "missed"));
+      await store.receive(call(4, "busy"));
+      await store.receive(call(5, "missed", USER));
+      await store.receive(call(6, "busy", USER));
+      expect(await unread()).toBe(2);
+    });
+
     test("unread dihitung per percakapan, mulai dari nomor dari server", async () => {
       const read = { ...both(), members: [member(USER, 1, 1), member("budi")] };
       await store.saveConversations([read, { ...both(), id: B }]);

@@ -13,8 +13,8 @@ class FakeNotification {
   isClosed = false;
   onclick: (() => void) | null = null;
   readonly title: string;
-  readonly options: { body: string };
-  constructor(title: string, options: { body: string }) {
+  readonly options: { body: string; requireInteraction: boolean };
+  constructor(title: string, options: { body: string; requireInteraction: boolean }) {
     this.title = title;
     this.options = options;
     FakeNotification.all.push(this);
@@ -53,6 +53,23 @@ describe("notices", () => {
     expect(open().map((each) => each.title)).toEqual(["Chat b"]);
     closeNotices();
     expect(open()).toEqual([]);
+    showNotice(notice("a"));
+    expect(bodies()).toEqual(["Pesan baru"]);
+  });
+
+  test("panggilan: isinya teks itu, bertahan, dan tidak menambah hitungan pesan", () => {
+    const text = "Panggilan suara masuk";
+    showNotice(notice("a"));
+    expect(open()[0]?.options.requireInteraction).toBe(false);
+    showNotice({ ...notice("a"), text });
+    expect(bodies()).toEqual([text]);
+    expect(open()[0]?.options.requireInteraction).toBe(true);
+    showNotice(notice("a"));
+    expect(bodies()).toEqual(["2 pesan baru"]);
+  });
+
+  test("panggilan tanpa pesan sebelumnya: pesan berikutnya dihitung satu", () => {
+    showNotice({ ...notice("a"), text: "Panggilan video tak terjawab" });
     showNotice(notice("a"));
     expect(bodies()).toEqual(["Pesan baru"]);
   });

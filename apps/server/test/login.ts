@@ -37,7 +37,10 @@ const phones: string[] = [];
 const ips: string[] = [];
 
 /** Dipanggil di dalam `describe`: menyiapkan server, lalu membersihkan data buatan tes. */
-export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
+export function useLogin(
+  push?: Parameters<typeof buildApp>[0]["push"],
+  turn?: Parameters<typeof buildApp>[0]["turn"],
+) {
   beforeAll(async () => {
     database = createDatabase(DATABASE_URL as string);
     redis = createRedis(REDIS_URL as string);
@@ -46,6 +49,7 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
     storage = createLocalStorage(filesFolder, secret);
     app = buildApp({
       ...(push && { push }),
+      turn,
       checks: { database: async () => {}, redis: async () => {} },
       auth: {
         db: database.db,
@@ -84,6 +88,7 @@ export function useLogin(push?: Parameters<typeof buildApp>[0]["push"]) {
               "profile",
               "seen",
               "reports",
+              "calls",
             ].map((key) => `${key}:${id}`),
           ),
         );

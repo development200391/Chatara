@@ -6,6 +6,7 @@ import {
   type MessagePage,
   type User,
 } from "@chatara/shared";
+import { isMissedCall } from "./callRecord.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 
@@ -82,11 +83,18 @@ export function addReceipt(
 export const readSeqOf = (conversation: LocalConversation, ownId: string) =>
   memberOf(conversation, ownId)?.readSeq ?? conversation.lastSeq;
 
-/** Catatan perubahan grup, edit, dan hapus tidak dihitung sebagai pesan yang belum dibaca. */
-export const countsAsUnread = (
-  { senderId, kind }: Pick<LocalMessage, "senderId" | "kind">,
+/**
+ * Catatan perubahan grup, edit, dan hapus tidak dihitung sebagai pesan yang belum dibaca. Dari
+ * panggilan, hanya yang tak terjawab.
+ */
+export function countsAsUnread(
+  message: Pick<LocalMessage, "senderId" | "kind" | "payload">,
   ownId: string,
-) => senderId !== ownId && kind !== "system" && !isChangeKind(kind);
+) {
+  const { senderId, kind } = message;
+  if (senderId === ownId || kind === "system" || isChangeKind(kind)) return false;
+  return kind !== "call" || isMissedCall(message);
+}
 
 export const isDeleted = ({ payload }: Pick<LocalMessage, "payload">) => payload === "";
 

@@ -91,3 +91,31 @@ test("STORAGE_DRIVER dan S3_ENDPOINT yang salah ditolak", () => {
   const wrong = { ...valid, ...s3, STORAGE_DRIVER: "s3", S3_ENDPOINT: "ftp://contoh" };
   expect(() => loadEnv(wrong)).toThrow(/S3_ENDPOINT/);
 });
+
+const turn = { TURN_URL: "turn:127.0.0.1:3478", TURN_SECRET: "a".repeat(32) };
+
+test("TURN kosong berarti tanpa server TURN", () => {
+  for (const source of [valid, { ...valid, TURN_URL: "", TURN_SECRET: "" }]) {
+    const env = loadEnv(source);
+    expect([env.TURN_URL, env.TURN_SECRET]).toEqual([undefined, undefined]);
+  }
+});
+
+test("TURN_URL dipisah koma", () => {
+  expect(loadEnv({ ...valid, ...turn }).TURN_URL).toEqual(["turn:127.0.0.1:3478"]);
+  const two = "turn:a.id:3478,turns:a.id:5349?transport=tcp";
+  expect(loadEnv({ ...valid, ...turn, TURN_URL: two }).TURN_URL).toEqual(two.split(","));
+});
+
+test.each(["TURN_URL", "TURN_SECRET"])("TURN harus diisi berdua: %s kosong", (name) => {
+  const load = () => loadEnv({ ...valid, ...turn, [name]: "" });
+  expect(load).toThrow(`Pengaturan belum benar: ${name}.`);
+});
+
+test("TURN_URL yang salah dan TURN_SECRET yang pendek ditolak", () => {
+  for (const TURN_URL of ["stun:a.id", "a.id:3478", "turn:a.id, turn:b.id", "turn:a.id,"]) {
+    expect(() => loadEnv({ ...valid, ...turn, TURN_URL })).toThrow(/TURN_URL/);
+  }
+  const short = { ...valid, ...turn, TURN_SECRET: "a".repeat(31) };
+  expect(() => loadEnv(short)).toThrow(/TURN_SECRET/);
+});

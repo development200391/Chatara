@@ -1,7 +1,10 @@
-import type { PushNotice, PushTarget } from "@chatara/shared";
+import { type PushNotice, type PushTarget, RING_SECONDS } from "@chatara/shared";
 
-/** Notifikasi yang tidak sampai selama ini dibuang. */
-export const TTL_SECONDS = 3 * 24 * 60 * 60;
+const TTL_SECONDS = 3 * 24 * 60 * 60;
+
+/** Notifikasi yang tidak sampai selama ini dibuang. Dering yang terlambat tidak ada gunanya. */
+export const ttlOf = ({ call }: PushNotice) =>
+  call && call.state !== "missed" ? RING_SECONDS : TTL_SECONDS;
 
 type Type = PushTarget["type"];
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CallKind } from "./call.ts";
 
 /** Langganan Web Push dari browser. */
 const webTargetSchema = z.object({
@@ -32,6 +33,13 @@ export type PushConfig = z.infer<typeof pushConfigSchema>;
 /** Yang diterima perangkat. Isi pesannya sengaja tidak ikut. */
 export interface PushNotice {
   conversationId: string;
-  /** Nama pengirim. */
+  /** Nama pengirim atau penelepon. */
   title: string;
+  /** Kosong untuk pesan biasa. */
+  call?: {
+    id: string;
+    kind: CallKind;
+    /** `over` berarti deringnya cukup dihentikan, contohnya karena diangkat di perangkat lain. */
+    state: "ringing" | "missed" | "over";
+  };
 }
