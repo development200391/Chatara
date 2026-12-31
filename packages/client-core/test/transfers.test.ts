@@ -1,5 +1,11 @@
+import { sealedSize } from "@chatara/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createTransfers, type FileApi, type FileTransport } from "../src/transfers.ts";
+import {
+  createTransfers,
+  type FileApi,
+  type FileTransport,
+  type TransferFile,
+} from "../src/transfers.ts";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -9,12 +15,15 @@ afterEach(() => {
 });
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
+const secret = { key: "A".repeat(43), digest: "" };
+const file = (id: string, size = 1): TransferFile => ({ id, size });
 
 interface Running {
-  url: string;
+  url: string | null;
+  file: TransferFile;
   signal: AbortSignal;
   progress: (fraction: number) => void;
-  finish: () => void;
+  finish: (digest?: string) => void;
 }
 
 function setup(uploadUrl: (id: string) => string | null = (id) => `unggah/${id}`) {
@@ -30,14 +39,18 @@ function setup(uploadUrl: (id: string) => string | null = (id) => `unggah/${id}`
       return `unduh/${id}`;
     },
   };
-  const move: FileTransport["upload"] = (id, url, { signal, onProgress }) => {
-    calls.push(`pindah ${id}`);
-    return new Promise<void>((resolve, reject) => {
+  const move: FileTransport["upload"] = (file, url, { signal, onProgress }) => {
+    calls.push(`pindah ${file.id}`);
+    return new Promise<string>((resolve, reject) => {
       signal.addEventListener("abort", () => reject(new Error("dibatalkan")));
-      running.set(id, { url, signal, progress: onProgress, finish: resolve });
+      const finish = (digest = "") => resolve(digest);
+      running.set(file.id, { url, file, signal, progress: onProgress, finish });
     });
   };
-  const transfers = createTransfers(api, { upload: move, download: move, async remove() {} });
+  const download: FileTransport["download"] = async (file, url, options) => {
+    await move(file, url, options);
+  };
+  const transfers = createTransfers(api, { upload: move, download, async remove() {} });
   const of = (id: string) => {
     const found = running.get(id);
     if (!found) throw new Error(`${id} tidak berjalan`);
@@ -49,8 +62,8 @@ function setup(uploadUrl: (id: string) => string | null = (id) => `unggah/${id}`
 describe("createTransfers", () => {
   test("satu file hanya dipindahkan sekali, dan bisa lagi setelah selesai", async () => {
     const { transfers, calls, of } = setup();
-    const first = transfers.upload("a", 10);
-    const second = transfers.upload("a", 10);
+    const first = transfers.upload(file("a", 10));
+    const second = transfers.upload(file("a", 10));
     expect(second).toBe(first);
     await flush();
     of("a").finish();
@@ -58,30 +71,64 @@ describe("createTransfers", () => {
     expect(calls).toEqual(["minta unggah a 10", "pindah a"]);
     expect(transfers.progressOf("a")).toBeUndefined();
 
-    transfers.upload("a", 10);
+    transfers.upload(file("a", 10));
     await flush();
     expect(calls).toHaveLength(4);
   });
 
   test("unduh memakai alamat dari server", async () => {
     const { transfers, of } = setup();
-    const done = transfers.download("a", 1);
+    const done = transfers.download(file("a"));
     await flush();
     expect(of("a").url).toBe("unduh/a");
     of("a").finish();
     await done;
   });
 
-  test("sudah sampai di penyimpanan: tidak dipindahkan", async () => {
-    const { transfers, calls } = setup(() => null);
-    await transfers.upload("a", 10);
-    expect(calls).toEqual(["minta unggah a 10"]);
+  test("dikunci: minta ukuran setelah dikunci, hasilnya digest dari transport", async () => {
+    const { transfers, calls, of } = setup();
+    const sealed = { id: "a", size: 65_537, secret };
+    const done = transfers.upload(sealed);
+    await flush();
+    expect(calls[0]).toBe(`minta unggah a ${sealedSize(65_537)}`);
+    expect(of("a").file).toEqual(sealed);
+    of("a").finish("sidik");
+    expect(await done).toBe("sidik");
+  });
+
+  test("tanpa secret: minta ukuran aslinya, digest kosong", async () => {
+    const { transfers, calls, of } = setup();
+    const done = transfers.upload(file("a", 65_537));
+    await flush();
+    expect(calls[0]).toBe("minta unggah a 65537");
+    of("a").finish();
+    expect(await done).toBe("");
+  });
+
+  test("sudah sampai di penyimpanan: tanpa alamat, digest tetap dihitung", async () => {
+    const { transfers, of } = setup(() => null);
+    const done = transfers.upload({ id: "a", size: 10, secret });
+    await flush();
+    expect(of("a").url).toBeNull();
+    of("a").finish("sidik");
+    expect(await done).toBe("sidik");
+  });
+
+  test("cancel selama mengunci: ditolak, dan transport diberi tahu", async () => {
+    const { transfers, of } = setup(() => null);
+    const failed = expect(transfers.upload({ id: "a", size: 10, secret })).rejects.toThrow(
+      "Dibatalkan",
+    );
+    await flush();
+    transfers.cancel("a");
+    await failed;
+    expect(of("a").signal.aborted).toBe(true);
   });
 
   test("paling banyak 3 unggahan dan 4 unduhan bersamaan", async () => {
     const { transfers, running, of } = setup();
-    for (let i = 1; i <= 5; i++) transfers.upload(`n${i}`, 1);
-    for (let i = 1; i <= 5; i++) transfers.download(`t${i}`, 1);
+    for (let i = 1; i <= 5; i++) transfers.upload(file(`n${i}`));
+    for (let i = 1; i <= 5; i++) transfers.download(file(`t${i}`));
     await flush();
     const started = [...running.keys()].sort();
     expect(started).toEqual(["n1", "n2", "n3", "t1", "t2", "t3", "t4"]);
@@ -104,7 +151,7 @@ describe("createTransfers", () => {
     async (name, big, small) => {
       const { transfers, running, of } = setup();
       const move = (id: string, size: number) =>
-        name === "upload" ? transfers.upload(id, size) : transfers.download(id, size);
+        name === "upload" ? transfers.upload(file(id, size)) : transfers.download(file(id, size));
       for (let i = 1; i <= 3; i++) move(`besar${i}`, 5 * MB + 1);
       // Tepat 5 MB masih dianggap kecil.
       for (let i = 1; i <= 5; i++) move(`kecil${i}`, 5 * MB);
@@ -125,7 +172,7 @@ describe("createTransfers", () => {
 
   test("persen dibulatkan ke bawah, paling tinggi 99", async () => {
     const { transfers, of } = setup();
-    transfers.upload("a", 10);
+    transfers.upload(file("a", 10));
     await flush();
     for (const [fraction, percent] of [
       [0.129, 12],
@@ -141,7 +188,7 @@ describe("createTransfers", () => {
     const { transfers, of } = setup();
     const listener = vi.fn();
     const stop = transfers.subscribe(listener);
-    const done = transfers.upload("a", 10);
+    const done = transfers.upload(file("a", 10));
     expect(listener).toHaveBeenCalledTimes(1);
     await flush();
     of("a").progress(0.5);
@@ -151,13 +198,13 @@ describe("createTransfers", () => {
     await done;
     expect(listener).toHaveBeenCalledTimes(3);
     stop();
-    transfers.upload("b", 10);
+    transfers.upload(file("b", 10));
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
   test("dibatalkan setelah 60 detik tanpa kemajuan", async () => {
     const { transfers, of } = setup();
-    const failed = expect(transfers.upload("a", 10)).rejects.toThrow("Dibatalkan");
+    const failed = expect(transfers.upload(file("a", 10))).rejects.toThrow("Dibatalkan");
     await flush();
     await vi.advanceTimersByTimeAsync(59_000);
     // Kemajuan, sekecil apa pun, mengulang hitungannya.
@@ -172,7 +219,7 @@ describe("createTransfers", () => {
 
   test("waktu menunggu giliran tidak dihitung", async () => {
     const { transfers, of } = setup();
-    for (const id of ["a", "b", "c", "d"]) transfers.upload(id, 1).catch(() => {});
+    for (const id of ["a", "b", "c", "d"]) transfers.upload(file(id)).catch(() => {});
     await flush();
     await vi.advanceTimersByTimeAsync(50_000);
     for (const id of ["a", "b", "c"]) of(id).progress(0.5);
@@ -186,7 +233,7 @@ describe("createTransfers", () => {
   test("cancel: hanya file itu, yang masih menunggu tidak pernah dimulai", async () => {
     const { transfers, running, calls, of } = setup();
     const results = ["a", "b", "c", "d"].map((id) =>
-      transfers.upload(id, 1).then(
+      transfers.upload(file(id)).then(
         () => "selesai",
         () => "batal",
       ),
@@ -206,8 +253,8 @@ describe("createTransfers", () => {
 
   test("cancel saat masih antre: langsung ditolak tanpa menunggu giliran", async () => {
     const { transfers, running, calls } = setup();
-    for (const id of ["a", "b", "c"]) transfers.upload(id, 1).catch(() => {});
-    const queued = expect(transfers.upload("d", 1)).rejects.toThrow("Dibatalkan");
+    for (const id of ["a", "b", "c"]) transfers.upload(file(id)).catch(() => {});
+    const queued = expect(transfers.upload(file("d"))).rejects.toThrow("Dibatalkan");
     await flush();
     transfers.cancel("d");
     await queued;
@@ -224,12 +271,13 @@ describe("createTransfers", () => {
         new Promise<string>((resolve) => {
           answer = resolve;
         });
-      const move = vi.fn(async () => {});
+      const move = vi.fn(async () => "");
       const transfers = createTransfers(
         { requestUpload: address, requestDownload: address },
-        { upload: move, download: move, async remove() {} },
+        { upload: move, download: async () => void (await move()), async remove() {} },
       );
-      const done = name === "upload" ? transfers.upload("a", 1) : transfers.download("a", 1);
+      const sealed = { id: "a", size: 1, secret };
+      const done = name === "upload" ? transfers.upload(sealed) : transfers.download(sealed);
       const failed = expect(done).rejects.toThrow("Dibatalkan");
       await flush();
       transfers.cancel("a");
@@ -244,7 +292,7 @@ describe("createTransfers", () => {
 
   test("cancelAll membatalkan semuanya", async () => {
     const { transfers, running } = setup();
-    const done = Promise.allSettled([transfers.upload("a", 1), transfers.download("b", 1)]);
+    const done = Promise.allSettled([transfers.upload(file("a")), transfers.download(file("b"))]);
     await flush();
     transfers.cancelAll();
     expect((await done).map((each) => each.status)).toEqual(["rejected", "rejected"]);

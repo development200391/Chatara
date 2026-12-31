@@ -9,6 +9,9 @@ class CryptoModule : Module() {
     Name("ChataraCrypto")
 
     Function("run") { request: String -> run(request) }
+
+    // Untuk file, yang bisa besar. Expo menjalankannya di luar thread JavaScript.
+    AsyncFunction("runAsync") { request: String -> run(request) }
   }
 
   /** Namanya dipakai di `android.rs`. */

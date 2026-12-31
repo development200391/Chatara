@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   type Attachment,
   cleanFileName,
+  createFileSecret,
   fitInside,
   formatDuration,
   formatSize,
@@ -13,7 +14,8 @@ import {
 } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 
-const base = { id: createId(), size: 1234 };
+const secret = { key: "A".repeat(43), digest: "b+/9".padEnd(43, "0") };
+const base = { id: createId(), size: 1234, secret };
 const picture = { ...base, width: 1600, height: 900, preview: "aGFsbw==" };
 const photo = { ...picture, kind: "image", mime: "image/webp" } as const;
 const video = { ...picture, kind: "video", mime: "video/quicktime", duration: 12.5 } as const;
@@ -31,8 +33,8 @@ describe("packFile dan unpackFile", () => {
     expect(unpackFile({ kind: file.kind, payload })).toEqual(file);
   });
 
-  test("foto dari versi sebelumnya tetap terbaca", () => {
-    const payload = `{"file":{"id":"${base.id}","size":5,"mime":"image/jpeg","width":2,"height":3,"preview":""}}`;
+  test("susunan isi foto yang dikirim tetap terbaca", () => {
+    const payload = `{"file":{"id":"${base.id}","size":5,"mime":"image/jpeg","width":2,"height":3,"preview":"","secret":{"key":"${secret.key}","digest":""}}}`;
     expect(unpackFile({ kind: "image", payload })).toEqual({
       kind: "image",
       id: base.id,
@@ -41,6 +43,7 @@ describe("packFile dan unpackFile", () => {
       width: 2,
       height: 3,
       preview: "",
+      secret: { key: secret.key, digest: "" },
     });
   });
 
@@ -91,6 +94,28 @@ describe("packFile dan unpackFile", () => {
     [voice, { duration: undefined }],
   ])("menolak %o dengan %o", (file, wrong) => {
     expect(unpack(file.kind, { ...file, ...wrong })).toBeUndefined();
+  });
+
+  test.each([
+    ["tidak ada", undefined],
+    ["bukan objek", "kunci"],
+    ["tanpa key", { digest: "" }],
+    ["tanpa digest", { key: secret.key }],
+    ["key kosong", { ...secret, key: "" }],
+    ["key kependekan", { ...secret, key: "A".repeat(42) }],
+    ["key kepanjangan", { ...secret, key: "A".repeat(44) }],
+    ["key base64url", { ...secret, key: "-".repeat(43) }],
+    ["digest kependekan", { ...secret, digest: "A".repeat(42) }],
+    ["digest berpadding", { ...secret, digest: `${"A".repeat(43)}=` }],
+  ])("secret %s: undefined", (_name, wrong) => {
+    for (const file of all) expect(unpack(file.kind, { ...file, secret: wrong })).toBeUndefined();
+  });
+
+  test("createFileSecret: kunci acak 43 huruf, digest masih kosong", () => {
+    const [one, two] = [createFileSecret(), createFileSecret()];
+    expect(one.key).toMatch(/^[A-Za-z0-9+/]{43}$/);
+    expect(one.key).not.toBe(two.key);
+    expect(one.digest).toBe("");
   });
 
   test("nama file dari pengirim dibersihkan", () => {

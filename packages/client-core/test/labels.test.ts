@@ -7,6 +7,8 @@ import type { Chat } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
 
+const secret = { key: "A".repeat(43), digest: "" };
+
 const user = (id: string, name: string | null): Member => ({
   id,
   phone: "+6281234567890",
@@ -118,7 +120,7 @@ describe("previewOf", () => {
   test("foto ditulis Foto", () => {
     const image = (senderId: string) => {
       const file = { id: createId(), size: 1, mime: "image/jpeg" as const, width: 1, height: 1 };
-      const payload = packFile({ ...file, kind: "image", preview: "" });
+      const payload = packFile({ ...file, kind: "image", preview: "", secret });
       return chat({ ...pending("p1"), kind: "image", senderId, payload });
     };
     expect(previewOf(image("budi"), USER)).toBe("Foto");
@@ -129,7 +131,7 @@ describe("previewOf", () => {
     expect(previewOf(group, USER)).toBe("Budi: Foto");
   });
 
-  const base = { id: createId(), size: 1 };
+  const base = { id: createId(), size: 1, secret };
   test.each<[string, Attachment]>([
     [
       "Video",

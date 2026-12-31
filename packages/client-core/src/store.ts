@@ -72,8 +72,8 @@ export interface ChatStore {
   addPending(message: LocalMessage): Promise<void>;
   /** Yang masih menunggu diunggah atau dikirim, urut dari yang paling dulu ditulis. */
   listOutbox(): Promise<LocalMessage[]>;
-  /** Tidak mengubah pesan yang sudah terkirim. */
-  setStatus(id: string, status: UnsentStatus): Promise<void>;
+  /** Tidak mengubah pesan yang sudah terkirim. `payload` diisi kalau isinya ikut berubah. */
+  setStatus(id: string, status: UnsentStatus, payload?: string): Promise<void>;
   /** Hanya untuk yang sedang diunggah atau gagal. Hasilnya `false` kalau sudah terlanjur dikirim. */
   removeUnsent(id: string): Promise<boolean>;
 }

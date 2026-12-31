@@ -244,13 +244,10 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
       return listMessages("status IN ('uploading', 'pending') ORDER BY id", []);
     },
 
-    async setStatus(id, status) {
-      write(() => {
-        db.runSync("UPDATE messages SET status = ? WHERE id = ? AND status <> 'sent'", [
-          status,
-          id,
-        ]);
-      });
+    async setStatus(id, status, payload) {
+      const sql = `UPDATE messages SET status = ?, payload = COALESCE(?, payload)
+                   WHERE id = ? AND status <> 'sent'`;
+      write(() => db.runSync(sql, [status, payload ?? null, id]));
     },
 
     async removeUnsent(id) {

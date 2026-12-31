@@ -110,9 +110,10 @@ export function memoryStore(ownId = "") {
     async listOutbox() {
       return list(({ status }) => status === "uploading" || status === "pending").sort(byId);
     },
-    async setStatus(id, status) {
+    async setStatus(id, status, payload) {
       const message = messages.get(id);
-      if (message && message.status !== "sent") messages.set(id, { ...message, status });
+      if (!message || message.status === "sent") return;
+      messages.set(id, { ...message, status, payload: payload ?? message.payload });
     },
     async removeUnsent(id) {
       const status = messages.get(id)?.status;

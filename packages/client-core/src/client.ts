@@ -18,7 +18,7 @@ import { createActivity } from "./activity.ts";
 import { ApiFailure } from "./api.ts";
 import { type CallMedia, createCalls } from "./calls.ts";
 import type { Cipher } from "./cipher.ts";
-import { type Attachment, keepsOrder, packFile, unpackFile } from "./file.ts";
+import { createFileSecret, keepsOrder, type NewAttachment, packFile, unpackFile } from "./file.ts";
 import { createId } from "./id.ts";
 import type { Keyring } from "./keyring.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
@@ -354,16 +354,18 @@ export function createChatClient({
       if (finished) return;
       const file = unpackFile(message);
       let status: UnsentStatus = "failed";
+      let { payload } = message;
       try {
         if (file) {
-          await transfers.upload(file.id, file.size);
+          const digest = await transfers.upload(file);
+          payload = packFile({ ...file, secret: { ...file.secret, digest } });
           status = "pending";
         }
       } catch (error) {
         if (!(error instanceof ApiFailure && permanentUploadErrors.includes(error.code)))
           throw error;
       }
-      await store.setStatus(message.id, status);
+      await store.setStatus(message.id, status, payload);
       finished = true;
       uploads.delete(message.id);
       outbox.run();
@@ -575,11 +577,11 @@ export function createChatClient({
     },
 
     /** Filenya harus sudah tersimpan di perangkat ini. */
-    async sendFile(conversationId: string, file: Attachment, targetId: string | null = null) {
+    async sendFile(conversationId: string, file: NewAttachment, targetId: string | null = null) {
       await addMessage(conversationId, {
         kind: file.kind,
         targetId,
-        payload: packFile(file),
+        payload: packFile({ ...file, secret: createFileSecret() }),
         status: "uploading",
       });
       uploader.run();
@@ -645,7 +647,7 @@ export function createChatClient({
       attach: (id: string) => Promise<void>,
     ) {
       try {
-        await transfers.upload(id, size);
+        await transfers.upload({ id, size });
         await attach(id);
       } catch (error) {
         await files.remove(id);

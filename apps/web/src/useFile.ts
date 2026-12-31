@@ -1,4 +1,4 @@
-import type { Transfers } from "@chatara/client-core";
+import type { TransferFile, Transfers } from "@chatara/client-core";
 import { useDownload } from "@chatara/client-core/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { createContext, type RefObject, useContext, useEffect } from "react";
@@ -21,7 +21,7 @@ export function useFileSource(): FileSource {
 }
 
 /** File di browser ini, dan cara mengunduhnya kalau belum ada. */
-export function useFile(file: { id: string; size: number; mime?: string }) {
+export function useFile(file: TransferFile & { mime?: string }) {
   const { id, mime } = file;
   const { files, transfers } = useFileSource();
   // `null` berarti belum ada di browser ini, dan `undefined` berarti belum dicek.

@@ -1,3 +1,4 @@
+import type { TransferFile } from "@chatara/client-core";
 import { useDownload } from "@chatara/client-core/react";
 import { useCallback, useEffect, useState } from "react";
 import { useChat } from "./ChatProvider.tsx";
@@ -8,10 +9,7 @@ interface FileOptions {
 }
 
 /** File di HP ini, dan cara mengunduhnya kalau belum ada. */
-export function useFile(
-  file: { id: string; size: number },
-  { isAutomatic = false }: FileOptions = {},
-) {
+export function useFile(file: TransferFile, { isAutomatic = false }: FileOptions = {}) {
   const { id } = file;
   const chat = useChat();
   if (!chat) throw new Error("useFile dipakai sebelum login");

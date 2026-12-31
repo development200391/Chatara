@@ -1,10 +1,10 @@
 import {
-  type Attachment,
   AVATAR_SIDE,
   cleanFileName,
   createId,
   findMetadata,
   fitInside,
+  type NewAttachment,
   PHOTO_SIDE,
   PREVIEW_SIDE,
   ShownError,
@@ -13,7 +13,7 @@ import {
 import { FILE_MAX } from "@chatara/shared";
 
 export interface Prepared {
-  attachment: Attachment;
+  attachment: NewAttachment;
   blob: Blob;
 }
 

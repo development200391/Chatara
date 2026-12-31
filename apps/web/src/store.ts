@@ -181,10 +181,11 @@ export function openStore(userId: string): WebStore {
 
     listOutbox: () => messages.where("status").anyOf("uploading", "pending").sortBy("id"),
 
-    setStatus: (id, status) =>
+    setStatus: (id, status, payload) =>
       transaction(async () => {
         const message = await messages.get(id);
-        if (message && message.status !== "sent") await messages.update(id, { status });
+        if (!message || message.status === "sent") return;
+        await messages.put({ ...message, status, payload: payload ?? message.payload });
       }),
 
     removeUnsent: (id) =>

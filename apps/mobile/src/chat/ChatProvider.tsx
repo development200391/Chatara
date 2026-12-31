@@ -7,14 +7,13 @@ import {
   type KeyState,
 } from "@chatara/client-core";
 import { useKeyState } from "@chatara/client-core/react";
-import type { DeviceCrypto } from "@chatara/crypto";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { api } from "../api.ts";
 import { setLiveCalls } from "../calls/live.ts";
 import { callMedia } from "../calls/media.ts";
 import { API_URL } from "../config.ts";
-import { forgetDeviceKey, openCrypto } from "../crypto.ts";
+import { forgetDeviceKey, type OpenedCrypto, openCrypto } from "../crypto.ts";
 import { useSession } from "../session.tsx";
 import { deleteStore, openStore } from "./database.ts";
 import { deleteFiles, type LocalFiles, openFiles } from "./files.ts";
@@ -50,8 +49,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId || !crypto) return;
     const store = openStore(userId);
-    const files = openFiles(userId);
-    const own = { userId, store: store.keys, crypto };
+    const files = openFiles(userId, crypto.files);
+    const own = { userId, store: store.keys, crypto: crypto.device };
     const keyring = createKeyring({ ...own, api: api.keys });
     const client = createChatClient({
       url: API_URL,
@@ -101,14 +100,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
 /** Disiapkan setiap ada yang masuk, karena kuncinya dihapus saat keluar. */
 function useCrypto(userId: string | undefined) {
-  const [crypto, setCrypto] = useState<DeviceCrypto>();
+  const [crypto, setCrypto] = useState<OpenedCrypto>();
   const [failure, setFailure] = useState<Error>();
 
   useEffect(() => {
     if (!userId) return;
     let isStopped = false;
     openCrypto().then((ready) => {
-      if (!isStopped) setCrypto(() => ready);
+      if (!isStopped) setCrypto(ready);
     }, setFailure);
     return () => {
       isStopped = true;

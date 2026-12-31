@@ -111,6 +111,7 @@ const photo = packFile({
   width: 1,
   height: 1,
   preview: "",
+  secret: { key: "A".repeat(43), digest: "" },
 });
 
 test.each<[string, LocalMessage, string[]]>([

@@ -1,3 +1,4 @@
+import { type FileSecret, toBase64 } from "@chatara/crypto";
 import { type FileKind, idSchema } from "@chatara/shared";
 import { z } from "zod";
 import type { LocalMessage } from "./store.ts";
@@ -6,7 +7,17 @@ const NAME_MAX = 120;
 const pixelsSchema = z.number().int().positive().max(100_000);
 
 // Isi pesan berupa file. Datang dari pengguna lain, jadi diperiksa sebelum ditampilkan.
-const baseSchema = z.object({ id: idSchema, size: z.number().int().positive() });
+const bytes32Schema = z.string().regex(/^[A-Za-z0-9+/]{43}$/);
+const baseSchema = z.object({
+  id: idSchema,
+  /** Sebelum dikunci. */
+  size: z.number().int().positive(),
+  secret: z.object({
+    key: bytes32Schema,
+    /** Sidik jari isi yang terkunci. Kosong selama filenya belum sampai di server. */
+    digest: bytes32Schema.or(z.literal("")),
+  }),
+});
 
 const pictureSchema = baseSchema.extend({
   width: pixelsSchema,
@@ -57,6 +68,15 @@ export type Voice = z.infer<typeof voiceSchema>;
 /** Bukan `Document`, karena nama itu milik browser. */
 export type DocumentFile = z.infer<typeof documentSchema>;
 export type Attachment = z.infer<typeof attachmentSchema>;
+type WithoutSecret<Each> = Each extends unknown ? Omit<Each, "secret"> : never;
+/** Belum dikirim, jadi belum punya kunci. */
+export type NewAttachment = WithoutSecret<Attachment>;
+
+/** Kunci acak untuk satu file. */
+export const createFileSecret = (): FileSecret => ({
+  key: toBase64(crypto.getRandomValues(new Uint8Array(32))),
+  digest: "",
+});
 
 /**
  * Nama dari pengguna lain dipakai saat menyimpan file. Tanda pemisah folder dibuang, begitu juga
@@ -125,7 +145,8 @@ export function pictureBox({ width, height }: Size): Size {
   return { width: Math.round(boxWidth), height: Math.round(boxWidth / ratio) };
 }
 
-export const previewUrl = ({ preview }: Photo | Video) => `data:image/jpeg;base64,${preview}`;
+export const previewUrl = ({ preview }: Pick<Photo, "preview">) =>
+  `data:image/jpeg;base64,${preview}`;
 
 const decimal = new Intl.NumberFormat("id", { maximumFractionDigits: 1 });
 

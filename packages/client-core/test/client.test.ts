@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
@@ -13,12 +14,12 @@ import type {
   ServerEvents,
   User,
 } from "@chatara/shared";
-import { newMessageSchema } from "@chatara/shared";
+import { newMessageSchema, sealedSize } from "@chatara/shared";
 import { Server, type Socket } from "socket.io";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiFailure } from "../src/api.ts";
 import { type ChatApi, createChatClient } from "../src/client.ts";
-import { type Attachment, type Photo, packFile, unpackFile } from "../src/file.ts";
+import { type Attachment, type NewAttachment, packFile, unpackFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import type { Keyring } from "../src/keyring.ts";
 import type { LocalMessage } from "../src/store.ts";
@@ -227,17 +228,32 @@ async function fakeServer(pageSize = 50) {
 
 type FakeServer = Awaited<ReturnType<typeof fakeServer>>;
 
+const secret = { key: "A".repeat(43), digest: "" };
+/** Sidik jari tiruan: ikut berubah kalau file atau kuncinya berubah. */
+const digestOf = (id: string, key: string) =>
+  createHash("sha256")
+    .update(id + key)
+    .digest("base64")
+    .replace(/=+$/, "");
+
 /** Unggahan langsung berhasil, kecuali `upload` diganti. */
 function fakeFiles() {
   const files = {
     uploaded: [] as string[],
     removed: [] as string[],
+    /** Kunci yang dipakai tiap kali mengunci, termasuk yang lalu gagal. */
+    keys: [] as string[],
     upload: async (_id: string, _signal: AbortSignal): Promise<void> => {},
   };
   const transport: FileTransport = {
-    async upload(id, _url, { signal }) {
-      await files.upload(id, signal);
-      files.uploaded.push(id);
+    async upload({ id, secret }, url, { signal }) {
+      if (secret) files.keys.push(secret.key);
+      // Tanpa alamat tidak ada yang diunggah.
+      if (url !== null) {
+        await files.upload(id, signal);
+        files.uploaded.push(id);
+      }
+      return secret ? digestOf(id, secret.key) : "";
     },
     async download() {},
     async remove(id) {
@@ -839,7 +855,7 @@ describe("sinkron banyak percakapan", () => {
 });
 
 describe("kirim foto", () => {
-  const photo = (): Photo => ({
+  const photo = (): NewAttachment => ({
     kind: "image",
     id: createId(),
     size: 1000,
@@ -878,7 +894,7 @@ describe("kirim foto", () => {
   }
 
   const base = () => ({ id: createId(), size: 1000 });
-  const video = (): Attachment => ({
+  const video = (): NewAttachment => ({
     ...base(),
     kind: "video",
     mime: "video/mp4",
@@ -887,8 +903,13 @@ describe("kirim foto", () => {
     preview: "AAAA",
     duration: 5,
   });
-  const voice = (): Attachment => ({ ...base(), kind: "voice", mime: "audio/webm", duration: 3 });
-  const document = (): Attachment => ({ ...base(), kind: "file", name: "laporan.pdf" });
+  const voice = (): NewAttachment => ({
+    ...base(),
+    kind: "voice",
+    mime: "audio/webm",
+    duration: 3,
+  });
+  const document = (): NewAttachment => ({ ...base(), kind: "file", name: "laporan.pdf" });
 
   test.each([
     ["image", photo],
@@ -905,7 +926,60 @@ describe("kirim foto", () => {
     expect(JSON.parse(unwrap(server.state.received[0]?.payload ?? "")).file).not.toHaveProperty(
       "kind",
     );
-    expect(unpackFile(me.store.view(chat.id)[0] as LocalMessage)).toEqual(one);
+    const key = me.files.keys[0] as string;
+    expect(unpackFile(me.store.view(chat.id)[0] as LocalMessage)).toEqual({
+      ...one,
+      secret: { key, digest: digestOf(one.id, key) },
+    });
+  });
+
+  test("key dan digest hanya ada di isi yang dikunci", async () => {
+    const server = await fakeServer();
+    const requests: unknown[][] = [];
+    server.api.requestUpload = async (...request) => {
+      requests.push(request);
+      return "unggah";
+    };
+    const chat = server.open();
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    const one = photo();
+    await me.client.sendFile(chat.id, one);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+
+    const key = me.files.keys[0] as string;
+    const digest = digestOf(one.id, key);
+    const { payload, ...open } = server.state.received[0] as NewMessage;
+    expect(JSON.parse(unwrap(payload)).file.secret).toEqual({ key, digest });
+    expect(requests).toEqual([[one.id, sealedSize(one.size)]]);
+    for (const hidden of [key, digest]) {
+      expect(JSON.stringify([open, requests])).not.toContain(hidden);
+    }
+  });
+
+  test("unggahan putus lalu dicoba lagi: kuncinya sama", async () => {
+    const { server, chat, me } = await ready();
+    let failures = 1;
+    me.files.upload = async () => {
+      if (failures-- > 0) throw new Error("terputus");
+    };
+    await me.client.sendFile(chat.id, photo());
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    const [first, second] = me.files.keys;
+    expect(me.files.keys).toEqual([first, first]);
+    expect(second).toBeDefined();
+    const sent = unwrap(server.state.received[0]?.payload ?? "");
+    expect(JSON.parse(sent).file.secret.key).toBe(first);
+  });
+
+  test("dua file memakai kunci berbeda, walau isinya sama", async () => {
+    const { chat, me } = await ready();
+    const one = photo();
+    await me.client.sendFile(chat.id, one);
+    await me.client.sendFile(chat.id, { ...one, id: createId() });
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+    expect(new Set(me.files.keys).size).toBe(2);
   });
 
   test.each([
@@ -956,7 +1030,7 @@ describe("kirim foto", () => {
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
     expect(me.files.uploaded).toEqual([one.id]);
     expect(server.state.received).toMatchObject([{ kind: "image", fileId: one.id }]);
-    expect(unpackFile(me.store.view(chat.id)[0] as LocalMessage)).toEqual(one);
+    expect(unpackFile(me.store.view(chat.id)[0] as LocalMessage)).toMatchObject(one);
   });
 
   test("sudah sampai di penyimpanan: tidak diunggah lagi, langsung dikirim", async () => {
@@ -969,6 +1043,9 @@ describe("kirim foto", () => {
     await me.client.sendFile(chat.id, photo());
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
     expect(me.files.uploaded).toEqual([]);
+    // Digest tetap dihitung dengan kunci pesannya.
+    const sent = unpackFile(me.store.view(chat.id)[0] as LocalMessage);
+    expect(sent?.secret.digest).toBe(digestOf(sent?.id ?? "", sent?.secret.key ?? ""));
   });
 
   test("teks yang ditulis setelah foto tidak menunggu foto", async () => {
@@ -1045,9 +1122,13 @@ describe("kirim foto", () => {
       expect(server.state.received).toEqual([]);
 
       refuse = false;
-      await me.client.resend(me.store.view(chat.id)[0] as LocalMessage);
+      const failed = me.store.view(chat.id)[0] as LocalMessage;
+      const { key } = unpackFile(failed)?.secret ?? { key: "" };
+      await me.client.resend(failed);
       await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
       expect(server.state.received).toMatchObject([{ fileId: one.id }]);
+      const sent = unwrap(server.state.received[0]?.payload ?? "");
+      expect(JSON.parse(sent).file.secret).toEqual({ key, digest: digestOf(one.id, key) });
     },
   );
 
@@ -1554,7 +1635,13 @@ describe("aktivitas", () => {
 });
 
 describe("balas, edit, dan hapus", () => {
-  const file = (): Attachment => ({ id: createId(), size: 1, kind: "file", name: "a.pdf" });
+  const file = (): Attachment => ({
+    id: createId(),
+    size: 1,
+    kind: "file",
+    name: "a.pdf",
+    secret,
+  });
   const id = () => createId();
 
   /** Satu chat dengan satu pesan teks sendiri yang sudah tersimpan di perangkat. */
@@ -1887,7 +1974,7 @@ describe("penguncian", () => {
   test("delete yang terkunci tidak menghapus apa pun sampai terbuka", async () => {
     const server = await fakeServer();
     const chat = server.open();
-    const one: Attachment = { id: createId(), size: 1, kind: "file", name: "a.pdf" };
+    const one: Attachment = { id: createId(), size: 1, kind: "file", name: "a.pdf", secret };
     const first = server.add(chat.id, { kind: "file", payload: packFile(one) });
     const me = setup(server);
     me.sealing.isMissing = ({ kind }) => kind === "delete";

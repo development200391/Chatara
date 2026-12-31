@@ -6,6 +6,7 @@ import {
   downloadSchema,
   FILE_MAX,
   messagePageSchema,
+  sealedSize,
   sendReplySchema,
   uploadSchema,
 } from "@chatara/shared";
@@ -125,7 +126,7 @@ describe.skipIf(!hasServices)("file", () => {
 
   test("ukuran di luar batas ditolak", async () => {
     const a = await login();
-    for (const size of [0, FILE_MAX + 1]) {
+    for (const size of [0, sealedSize(FILE_MAX) + 1]) {
       expectError(await ask(a, uuidv7(), size), 400, "invalid_request");
     }
   });

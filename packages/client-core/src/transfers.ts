@@ -1,3 +1,5 @@
+import type { FileSecret } from "@chatara/crypto";
+import { sealedSize } from "@chatara/shared";
 import { createLimiter } from "./limiter.ts";
 
 /** Dianggap terputus kalau selama ini tidak ada kemajuan. */
@@ -9,12 +11,22 @@ interface TransferOptions {
   onProgress: (fraction: number) => void;
 }
 
+/** Yang tidak punya `secret` tidak dikunci: foto profil dan foto grup. */
+export interface TransferFile {
+  id: string;
+  size: number;
+  secret?: FileSecret;
+}
+
 /** Memindahkan isi file antara perangkat ini dan penyimpanan file. Berbeda di web dan mobile. */
 export interface FileTransport {
-  /** Filenya sudah ada di perangkat, disimpan dengan ID ini. */
-  upload(id: string, url: string, options: TransferOptions): Promise<void>;
-  /** Selesai begitu filenya tersimpan di perangkat. */
-  download(id: string, url: string, options: TransferOptions): Promise<void>;
+  /**
+   * Filenya sudah ada di perangkat, disimpan dengan ID-nya. Hasilnya sidik jari isi yang terkunci.
+   * Tanpa `url` filenya sudah sampai, jadi cukup sidik jarinya yang dihitung.
+   */
+  upload(file: TransferFile, url: string | null, options: TransferOptions): Promise<string>;
+  /** Selesai begitu filenya tersimpan di perangkat, sudah terbuka. */
+  download(file: TransferFile, url: string, options: TransferOptions): Promise<void>;
   /** Menghapus file dari perangkat ini. */
   remove(id: string): Promise<void>;
 }
@@ -28,7 +40,7 @@ export interface FileApi {
 interface Transfer {
   /** Dalam persen. */
   progress: number;
-  done: Promise<void>;
+  done: Promise<unknown>;
   cancel: () => void;
 }
 
@@ -50,13 +62,14 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
   const uploads = createLanes(3, 1);
   const downloads = createLanes(4, 2);
 
-  function start(
+  function start<T>(
     id: string,
     limit: ReturnType<typeof createLimiter>,
-    run: (options: TransferOptions) => Promise<void>,
-  ) {
+    run: (options: TransferOptions) => Promise<T>,
+  ): Promise<T> {
     const known = running.get(id);
-    if (known) return known.done;
+    // File yang sama tidak pernah diunggah dan diunduh bersamaan, jadi hasilnya pasti sejenis.
+    if (known) return known.done as Promise<T>;
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -66,10 +79,10 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
       signal.addEventListener("abort", () => reject(new Error("Dibatalkan")));
     });
     const work = limit(async () => {
-      if (signal.aborted) return;
+      signal.throwIfAborted();
       let timer = setTimeout(cancel, STALLED_MS);
       try {
-        await run({
+        return await run({
           signal,
           onProgress(fraction) {
             if (signal.aborted) return;
@@ -97,16 +110,21 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
   }
 
   return {
-    upload: (id: string, size: number) =>
-      start(id, uploads(size), async (options) => {
-        const url = await api.requestUpload(id, size);
-        if (url !== null && !options.signal.aborted) await transport.upload(id, url, options);
+    /** Hasilnya sidik jari isi yang terkunci, atau kosong kalau tidak dikunci. */
+    upload: (file: TransferFile) =>
+      start(file.id, uploads(file.size), async (options) => {
+        const size = file.secret ? sealedSize(file.size) : file.size;
+        // Ditanyakan lebih dulu, supaya tidak percuma mengunci file besar selama offline.
+        const url = await api.requestUpload(file.id, size);
+        options.signal.throwIfAborted();
+        return transport.upload(file, url, options);
       }),
 
-    download: (id: string, size: number) =>
-      start(id, downloads(size), async (options) => {
-        const url = await api.requestDownload(id);
-        if (!options.signal.aborted) await transport.download(id, url, options);
+    download: (file: TransferFile) =>
+      start(file.id, downloads(file.size), async (options) => {
+        const url = await api.requestDownload(file.id);
+        options.signal.throwIfAborted();
+        await transport.download(file, url, options);
       }),
 
     cancel: (id: string) => running.get(id)?.cancel(),

@@ -90,7 +90,8 @@ export async function loadCrypto(wasm: BufferSource): Promise<WebCrypto> {
     const found = toBase64(view(digest, 32));
     release(digest, 32);
     if (!isGenuine) throw new CryptoError("undecryptable");
-    return { blob: new Blob(parts, { type: source.type }), digest: found };
+    // Tanpa jenisnya, supaya tidak ikut terkirim ke server.
+    return { blob: new Blob(parts), digest: found };
   }
 
   return {

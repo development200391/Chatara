@@ -12,7 +12,7 @@ const ASK_EVERY_MS = 2000;
 type Request = Link & { keys: LinkKeys };
 
 async function createRequest(): Promise<Request> {
-  const keys = createLinkKeys(await openCrypto());
+  const keys = createLinkKeys((await openCrypto()).device);
   return { ...(await api.createLink()), keys };
 }
 

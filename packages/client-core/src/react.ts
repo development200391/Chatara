@@ -11,7 +11,7 @@ import type { Keyring } from "./keyring.ts";
 import { partnerOf } from "./labels.ts";
 import { parseOtherPhone } from "./people.ts";
 import type { LocalConversation } from "./store.ts";
-import type { Transfers } from "./transfers.ts";
+import type { TransferFile, Transfers } from "./transfers.ts";
 
 /** Menjalankan satu aksi ke server, lengkap dengan status sibuk dan pesan gagalnya. */
 export function useSubmit() {
@@ -95,7 +95,8 @@ export function useProgress({ subscribe, progressOf }: Transfers, fileId: string
 }
 
 /** Mengunduh satu file ke perangkat ini, dengan persentase dan kabar gagalnya. */
-export function useDownload(transfers: Transfers, { id, size }: { id: string; size: number }) {
+export function useDownload(transfers: Transfers, { id, size, secret }: TransferFile) {
+  const { key, digest } = secret ?? {};
   const progress = useProgress(transfers, id);
   const [failed, setFailed] = useState(false);
   const isCancelled = useRef(false);
@@ -105,13 +106,14 @@ export function useDownload(transfers: Transfers, { id, size }: { id: string; si
     setFailed(false);
     isCancelled.current = false;
     try {
-      await transfers.download(id, size);
+      const isSealed = key !== undefined && digest !== undefined;
+      await transfers.download({ id, size, ...(isSealed && { secret: { key, digest } }) });
       return true;
     } catch {
       setFailed(!isCancelled.current);
       return false;
     }
-  }, [transfers, id, size]);
+  }, [transfers, id, size, key, digest]);
 
   const cancel = useCallback(() => {
     isCancelled.current = true;

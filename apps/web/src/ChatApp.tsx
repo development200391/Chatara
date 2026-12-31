@@ -8,7 +8,6 @@ import {
   titleOf,
 } from "@chatara/client-core";
 import { useKeyState } from "@chatara/client-core/react";
-import type { DeviceCrypto } from "@chatara/crypto";
 import type { User } from "@chatara/shared";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { AccountPage } from "./AccountPage.tsx";
@@ -18,7 +17,7 @@ import { ChatList } from "./ChatList.tsx";
 import { ChatRoom } from "./ChatRoom.tsx";
 import { ContactPage } from "./ContactPage.tsx";
 import { callMedia } from "./callMedia.ts";
-import { useCrypto } from "./crypto.ts";
+import { type OpenedCrypto, useCrypto } from "./crypto.ts";
 import { desktop } from "./desktop.ts";
 import { GroupPage } from "./GroupPage.tsx";
 import { NewChatPage } from "./NewChatPage.tsx";
@@ -55,7 +54,7 @@ export function ChatApp(props: ChatAppProps) {
   );
 }
 
-function OpenedApp({ user, crypto, onChange, onLogout }: ChatAppProps & { crypto: DeviceCrypto }) {
+function OpenedApp({ user, crypto, onChange, onLogout }: ChatAppProps & { crypto: OpenedCrypto }) {
   const route = useRoute();
   const { chat, online } = useChat(user.id, crypto, onChange);
   const push = usePush(online);
@@ -160,13 +159,13 @@ function KeyGate({ keyring, online, onLogout, children }: KeyGateProps) {
 }
 
 /** `crypto` dan `onProfileChange` harus tetap sama di antara render. */
-function useChat(userId: string, crypto: DeviceCrypto, onProfileChange: (user: User) => void) {
+function useChat(userId: string, crypto: OpenedCrypto, onProfileChange: (user: User) => void) {
   const [chat, setChat] = useState<{ client: ChatClient; store: WebStore }>();
   const [online, setOnline] = useState(false);
 
   useEffect(() => {
     const store = openStore(userId);
-    const own = { userId, store: store.keys, crypto };
+    const own = { userId, store: store.keys, crypto: crypto.device };
     const keyring = createKeyring({ ...own, api: api.keys });
     const client = createChatClient({
       url: desktop?.serverUrl,
@@ -175,7 +174,7 @@ function useChat(userId: string, crypto: DeviceCrypto, onProfileChange: (user: U
       store,
       keyring,
       cipher: createCipher({ ...own, api: api.cipher, keyring }),
-      files: createTransport(store.files),
+      files: createTransport(store.files, crypto.files),
       onOnlineChange: setOnline,
       onProfileChange,
       isVisible: () => document.visibilityState === "visible",

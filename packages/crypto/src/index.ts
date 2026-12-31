@@ -134,3 +134,13 @@ export const createCrypto =
   (run: RunCrypto, deviceKey: string): DeviceCrypto =>
   (name, input) =>
     readAnswer(run(toRequest(deviceKey, name, input)));
+
+type FileCommand = "sealFile" | "openFile";
+
+/** Untuk file di HP, yang bisa besar. Dikerjakan di luar thread tampilan. */
+export const createFileCrypto =
+  (run: (request: string) => Promise<string>, deviceKey: string) =>
+  async <Name extends FileCommand>(name: Name, input: CommandInput<Name>) =>
+    readAnswer<Name>(await run(toRequest(deviceKey, name, input)));
+
+export type FileCrypto = ReturnType<typeof createFileCrypto>;

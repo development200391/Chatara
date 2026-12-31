@@ -432,6 +432,7 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
         size: 1,
         kind: "file" as const,
         name: "a.pdf",
+        secret: { key: "A".repeat(43), digest: "" },
       };
       const document = { ...message(1), kind: "file", payload: packFile(file) };
       await fill(document, message(2), change(3, "edit", 2), reply(4, 2), reply(5, 1));
@@ -705,6 +706,27 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect(await outbox()).toEqual([]);
       await store.setStatus("p1", "uploading");
       expect(await outbox()).toEqual([["p1", "uploading"]]);
+    });
+
+    test("setStatus: payload diganti kalau diberikan, kalau tidak tetap", async () => {
+      await store.addPending(uploading("p1"));
+      await store.setStatus("p1", "failed");
+      expect((await store.listMessages(A, 10))[0]?.payload).toBe("p1");
+      await store.setStatus("p1", "pending", "baru");
+      expect((await store.listOutbox())[0]).toEqual({
+        ...uploading("p1"),
+        status: "pending",
+        payload: "baru",
+      });
+      await store.setStatus("p1", "uploading");
+      expect((await store.listOutbox())[0]?.payload).toBe("baru");
+    });
+
+    test("setStatus dengan payload tidak mengubah pesan terkirim", async () => {
+      await store.saveConversations([conversation()]);
+      await store.receive(message(1));
+      await store.setStatus(message(1).id, "pending", "lain");
+      expect(await store.listMessages(A, 10)).toEqual([{ ...message(1), status: "sent" }]);
     });
 
     test("removeUnsent menghapus yang sedang diunggah atau gagal", async () => {

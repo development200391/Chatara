@@ -1,10 +1,10 @@
 import {
-  type Attachment,
   AVATAR_SIDE,
   BATCH_MAX,
   cleanFileName,
   createId,
   findMetadata,
+  type NewAttachment,
   PHOTO_SIDE,
   PREVIEW_SIDE,
   ShownError,
@@ -17,7 +17,7 @@ import { type ImagePickerAsset, launchImageLibraryAsync } from "expo-image-picke
 import { createVideoPlayer } from "expo-video";
 
 export interface Prepared {
-  attachment: Attachment;
+  attachment: NewAttachment;
   /** Hasil olahannya, di folder sementara. */
   uri: string;
 }

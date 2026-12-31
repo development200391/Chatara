@@ -92,7 +92,11 @@ Untuk memastikan server tidak berbohong sejak awal, kedua orang bisa mencocokkan
 
 ## File
 
-Setiap file dikunci dengan kunci acaknya sendiri sebelum diunggah. Kuncinya ada di dalam pesan yang mengirim file itu, jadi terlindungi seperti pesannya.
+Setiap foto, video, pesan suara, dan file dikunci dengan kunci acaknya sendiri sebelum diunggah. Kuncinya ada di dalam pesan yang mengirim file itu, jadi terlindungi seperti pesannya. Nama, jenis, dan gambar kecilnya juga hanya ada di sana.
+
+File dikunci per potongan 64 KB, supaya video besar tidak perlu dimuat utuh ke memori. Pesannya juga membawa sidik jari (SHA-256) dari isi yang sudah terkunci. File yang diubah, dipotong, atau ditukar server jadi ketahuan, dan tidak disimpan di perangkat penerima.
+
+Yang masih diketahui server hanya ukurannya. Foto profil dan foto grup tidak dikunci, karena harus bisa dilihat orang yang belum pernah berbicara dengan pemiliknya.
 
 ## Telepon
 

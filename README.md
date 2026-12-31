@@ -260,7 +260,7 @@ Chatara/
 | `payload` | Isi pesan, terkunci. Kosong kalau pesannya sudah dihapus |
 | `created_at` | Waktu diterima server |
 
-**files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). `message_id` kosong untuk foto profil dan foto grup. Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
+**files**: foto dan file yang diunggah (`id`, `owner_id`, `size`, `message_id`). `size` adalah ukuran setelah dikunci. `message_id` kosong untuk foto profil dan foto grup. Jenis, ukuran gambar, dan gambar kecilnya ada di `payload` pesan, jadi server tidak mengetahuinya
 
 **blocks**: siapa memblokir siapa (`blocker_id`, `blocked_id`)
 
@@ -344,8 +344,8 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Kunci enkripsi:** dibuat di perangkat dan disimpan dalam keadaan tersegel. Kunci penyegelnya ada di SecureStore di mobile, dienkripsi sistem operasi di desktop, dan dibungkus kunci yang tidak bisa dikeluarkan dari browser di web. Semuanya dihapus saat keluar.
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
-- **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
-- **Foto profil:** bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
+- **File:** dikunci di perangkat pengirim, masing-masing dengan kuncinya sendiri. Diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
+- **Foto profil:** tidak dikunci. Bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
 - **Hapus pesan:** isi, semua versi editnya, dan filenya hilang dari server saat itu juga, dan dari perangkat lain begitu tersambung. Yang bisa mengedit dan menghapus hanya pengirimnya.
 - **Blokir:** server menolak semua pesan di chat 1-on-1 itu dari kedua sisi, termasuk edit dan hapus. Keduanya juga tidak bisa saling melihat status online atau memasukkan ke grup.
 - **Telepon:** suara dan gambar dienkripsi langsung antara dua perangkat oleh WebRTC, juga saat lewat server TURN. Selama berbicara, keduanya bisa mengetahui alamat IP satu sama lain. Sebelum diangkat, tidak ada alamat yang dikirim.
@@ -360,7 +360,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 
 ### Tentang enkripsi end-to-end
 
-Isi pesan sudah terkunci, di chat 1-on-1 dan grup. **Isi file dan sinyal telepon belum**: keduanya masih terlindungi selama perjalanan saja (TLS), jadi pengelola server secara teknis masih bisa membukanya. Jangan mengiklankan Chatara sebagai "terenkripsi end-to-end" sebelum Tahap 6 selesai dan ditinjau orang yang paham kriptografi.
+Isi pesan dan file sudah terkunci, di chat 1-on-1 dan grup. **Sinyal telepon belum**: masih terlindungi selama perjalanan saja (TLS), jadi pengelola server secara teknis masih bisa menyelipkan diri di antara dua orang yang menelepon. Jangan mengiklankan Chatara sebagai "terenkripsi end-to-end" sebelum Tahap 6 selesai dan ditinjau orang yang paham kriptografi.
 
 Karena server tidak bisa membaca pesan, pencariannya nanti dilakukan di perangkat, bukan di server.
 
@@ -645,7 +645,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 - [x] Percobaan kecil pustaka pilihan di mobile, web, dan desktop
 - [x] Kunci per perangkat, disimpan aman di perangkat
 - [x] Enkripsi chat 1-on-1, lalu grup
-- [ ] Enkripsi file sebelum diunggah
+- [x] Enkripsi file sebelum diunggah
 - [ ] Enkripsi sinyal telepon
 - [ ] Layar verifikasi kode keamanan antara dua pengguna
 - [x] Cadangan riwayat yang juga terenkripsi

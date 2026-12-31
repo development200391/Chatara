@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, test, vi } from "vitest";
 import {
   CryptoError,
   createCrypto,
+  createFileCrypto,
   type DeviceClaim,
   type DeviceCrypto,
   type Envelope,
@@ -676,7 +677,8 @@ describe("file", () => {
       expect(sealed.size).toBe(size + 16 * Math.ceil(size / CHUNK));
       expect(digest).toBe(sha256(await bytesOf(sealed)));
       const opened = await library.openFile(sealed, { key, digest });
-      expect(opened.type).toBe("image/png");
+      // Jenisnya tidak ikut, baik yang diunggah maupun yang dibuka.
+      expect([sealed.type, opened.type]).toEqual(["", ""]);
       expect((await bytesOf(opened)).equals(await bytesOf(file))).toBe(true);
     },
   );
@@ -754,6 +756,24 @@ describe("file", () => {
     const other = await seal(fileOf(1000));
     await refused(sealed, { key: other.key, digest });
     await refused(sealed, { key, digest: other.digest });
+  });
+});
+
+describe("createFileCrypto", () => {
+  test("mengirim perintah dengan kunci perangkat, dan kesalahannya diteruskan", async () => {
+    const native = vi.fn(async (_request: string) => '{"digest":"abc"}');
+    const files = createFileCrypto(native, "kunci-perangkat");
+    const input = { source: "/a", target: "/b", key: "k" };
+    expect(await files("sealFile", input)).toEqual({ digest: "abc" });
+    expect(JSON.parse(native.mock.calls[0]?.[0] ?? "")).toEqual({
+      ...input,
+      do: "sealFile",
+      deviceKey: "kunci-perangkat",
+    });
+    native.mockResolvedValueOnce('{"error":"undecryptable"}');
+    await expect(files("openFile", { ...input, digest: "abc" })).rejects.toMatchObject({
+      code: "undecryptable",
+    });
   });
 });
 

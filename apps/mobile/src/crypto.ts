@@ -1,14 +1,29 @@
-import { createCrypto, type DeviceCrypto, type RunCrypto, toBase64 } from "@chatara/crypto";
+import {
+  createCrypto,
+  createFileCrypto,
+  type DeviceCrypto,
+  type FileCrypto,
+  type RunCrypto,
+  toBase64,
+} from "@chatara/crypto";
 import { requireNativeModule } from "expo";
 import { getRandomBytes } from "expo-crypto";
 import { deviceKey } from "./storage.ts";
 
-const native = requireNativeModule<{ run: RunCrypto }>("ChataraCrypto");
+const native = requireNativeModule<{
+  run: RunCrypto;
+  runAsync(request: string): Promise<string>;
+}>("ChataraCrypto");
 
-let opened: Promise<DeviceCrypto> | undefined;
+export interface OpenedCrypto {
+  device: DeviceCrypto;
+  files: FileCrypto;
+}
+
+let opened: Promise<OpenedCrypto> | undefined;
 let clearing: Promise<unknown> = Promise.resolve();
 
-async function open() {
+async function open(): Promise<OpenedCrypto> {
   await clearing;
   // Yang tidak bisa dibaca dianggap hilang. Kunci akunnya lalu diminta lagi.
   let key = await deviceKey.read().catch(() => null);
@@ -16,11 +31,14 @@ async function open() {
     key = toBase64(getRandomBytes(32));
     await deviceKey.write(key);
   }
-  return createCrypto((request) => native.run(request), key);
+  return {
+    device: createCrypto((request) => native.run(request), key),
+    files: createFileCrypto((request) => native.runAsync(request), key),
+  };
 }
 
 /** Enkripsi dengan kunci perangkat ini. Kuncinya dibuat kalau belum ada. */
-export function openCrypto(): Promise<DeviceCrypto> {
+export function openCrypto(): Promise<OpenedCrypto> {
   opened ??= open().catch((error) => {
     opened = undefined;
     throw error;

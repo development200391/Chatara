@@ -2,6 +2,14 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: File terkunci
+
+- **Satu kunci acak untuk setiap file, dibawa pesannya.** File tidak perlu dikunci ulang untuk setiap penerima, dan yang bisa membuka pesannya pasti bisa membuka filenya. Kalau pesannya dihapus, kuncinya ikut hilang.
+- **Kuncinya dibuat saat file mulai dikirim, dan disimpan di antrean.** Unggahan yang terputus diulang dengan kunci yang sama, jadi hasilnya sama persis dan yang sudah sampai tidak perlu diunggah lagi.
+- **Dikunci dengan berkas sementara di Android**, bukan di memori. Video 100 MB tidak membuat HP kehabisan memori, dan berkasnya dihapus begitu terkirim.
+- **Batas 100 MB dihitung dari isi aslinya.** Server mengizinkan sedikit lebih besar, karena setiap potongan mendapat tambahan 16 byte.
+- **Foto profil dan foto grup tetap terbuka**, sama seperti nama dan judulnya.
+
 ## 31 Desember 2026: Pesan terkunci
 
 - **Satu cara untuk chat berdua dan grup.** Pesan dikunci sekali dengan kunci percakapan, dan kuncinya yang dibagikan ke setiap perangkat. Mengunci ulang untuk setiap perangkat lebih aman sedikit di chat berdua, tetapi berarti dua cara yang harus sama-sama benar.
