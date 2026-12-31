@@ -5,7 +5,9 @@ import * as schema from "./schema.ts";
 export function createDatabase(url: string) {
   const pool = new pg.Pool({
     connectionString: url,
-    connectionTimeoutMillis: 2000,
+    // Termasuk menunggu giliran saat semua koneksi sedang dipakai, contohnya saat banyak pesan
+    // masuk bersamaan ke satu grup.
+    connectionTimeoutMillis: 5000,
   });
   // Koneksi menganggur yang putus tidak boleh mematikan server.
   // Pool membuka koneksi baru sendiri saat dibutuhkan.

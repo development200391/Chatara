@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ShownError } from "../src/api.ts";
 import { type Call, type CallMedia, createCalls, describeCall } from "../src/calls.ts";
 import type { Signals } from "../src/signals.ts";
+import { uid } from "./uid.ts";
+
+const [MASUK, MASUK_2, C1, C2] = [uid("masuk-1"), uid("masuk-2"), uid("c1"), uid("c2")];
 
 class Track {
   enabled = true;
@@ -210,11 +213,11 @@ const ended = async (outcome: CallOutcome, callId = now().id) => {
   await settle();
 };
 const candidate = (name: string) => ({ type: "candidate", candidate: { candidate: name } });
-const incoming = (id = "masuk-1", kind: CallKind = "voice", conversationId = "c1") => ({
+const incoming = (id = MASUK, kind: CallKind = "voice", conversationId = C1) => ({
   id,
   conversationId,
   kind,
-  callerId: "budi",
+  callerId: uid("budi"),
 });
 const ring = async (...args: Parameters<typeof incoming>) => {
   const reply = vi.fn();
@@ -225,7 +228,7 @@ const ring = async (...args: Parameters<typeof incoming>) => {
 
 /** Menelepon sampai diangkat: tawaran pertama sudah terkirim. */
 const dial = async (kind: CallKind = "voice") => {
-  await calls.start("c1", kind);
+  await calls.start(C1, kind);
   socket.receive("call:answered", now().id);
   await settle();
 };
@@ -234,7 +237,7 @@ const dialled = async (kind: CallKind = "voice") => {
   peer().become("connected");
 };
 const pickUp = async (kind: CallKind = "voice") => {
-  await ring("masuk-1", kind);
+  await ring(MASUK, kind);
   await calls.answer();
   await settle();
 };
@@ -257,10 +260,10 @@ const holdPermission = () => {
 
 describe("menelepon", () => {
   test("ringing → connecting → ongoing, connectedAt tetap setelah reconnecting", async () => {
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     expect(phase()).toBe("ringing");
     expect(socket.asked).toEqual([
-      ["call:start", { id: now().id, conversationId: "c1", kind: "voice" }],
+      ["call:start", { id: now().id, conversationId: C1, kind: "voice" }],
     ]);
     socket.receive("call:answered", now().id);
     await settle();
@@ -288,15 +291,15 @@ describe("menelepon", () => {
   });
 
   test("selama sudah menelepon, start diabaikan", async () => {
-    await calls.start("c1", "voice");
-    await calls.start("c2", "video");
+    await calls.start(C1, "voice");
+    await calls.start(C2, "video");
     expect(socket.asked).toHaveLength(1);
-    expect(now().conversationId).toBe("c1");
+    expect(now().conversationId).toBe(C1);
   });
 
   test("tidak ada jaringan: tidak dikirim, mikrofon dimatikan", async () => {
     socket.connected = false;
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     expect(now().ending).toBe("Tidak ada jaringan. Coba lagi sebentar.");
     expect(socket.asked).toEqual([]);
     expect(allStopped()).toBe(true);
@@ -304,7 +307,7 @@ describe("menelepon", () => {
 
   test("tidak dijawab server: keterangan umum, diakhiri", async () => {
     socket.reply = () => Promise.reject(new Error("timeout"));
-    await calls.start("c1", "video");
+    await calls.start(C1, "video");
     expect(now().ending).toBe("Panggilannya gagal. Cek internet kamu.");
     expect(emitted("call:end")).toHaveLength(1);
     expect(allStopped()).toBe(true);
@@ -313,7 +316,7 @@ describe("menelepon", () => {
   test("dibatalkan selama menunggu server: diakhiri lagi setelah dijawab", async () => {
     let answer = (_: CallReply) => {};
     socket.reply = () => new Promise((resolve) => (answer = resolve));
-    const started = calls.start("c1", "video");
+    const started = calls.start(C1, "video");
     await settle();
     const { id } = now();
     calls.hangUp();
@@ -336,7 +339,7 @@ describe("menelepon", () => {
   });
 
   test("sinyal datang sebelum kabar diangkat: langsung menyambung", async () => {
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     await signal({ type: "camera", isOn: false });
     expect(phase()).toBe("connecting");
     expect(peers).toHaveLength(1);
@@ -349,13 +352,13 @@ describe("menelepon", () => {
 describe("ditelepon", () => {
   test("dibalas visible, dan incoming → answer → menjawab tawaran dengan round yang sama", async () => {
     calls = create(true, () => false);
-    const reply = await ring("masuk-1", "video");
+    const reply = await ring(MASUK, "video");
     expect(reply).toHaveBeenCalledWith({ visible: false });
     expect(phase()).toBe("incoming");
     expect(tracks).toEqual([]);
 
     await calls.answer();
-    expect(socket.asked).toEqual([["call:answer", "masuk-1"]]);
+    expect(socket.asked).toEqual([["call:answer", MASUK]]);
     expect(phase()).toBe("connecting");
     // Tawaran hanya dibuat penelepon.
     expect(peer().offers).toEqual([]);
@@ -380,7 +383,7 @@ describe("ditelepon", () => {
 
   test("diakhiri di tempat lain atau sebelum diangkat: langsung hilang", async () => {
     for (const outcome of ["answered", "missed", "declined", "busy"] as const) {
-      await ring(`masuk-${outcome}`);
+      await ring(uid(`masuk-${outcome}`));
       await ended(outcome);
       expect(calls.current()).toBeUndefined();
     }
@@ -447,7 +450,7 @@ describe("ditelepon", () => {
     expect(phase()).toBe("connecting");
     await permission.grant();
     await answered;
-    expect(socket.asked).toEqual([["call:answer", "masuk-1"]]);
+    expect(socket.asked).toEqual([["call:answer", MASUK]]);
     expect(phase()).toBe("connecting");
   });
 
@@ -471,7 +474,7 @@ describe("ditelepon", () => {
     const server = holdReply();
     const answered = calls.answer();
     await settle();
-    expect(socket.asked).toEqual([["call:answer", "masuk-1"]]);
+    expect(socket.asked).toEqual([["call:answer", MASUK]]);
     expect(phase()).toBe("connecting");
     restore();
     server.answer(accepted);
@@ -511,7 +514,7 @@ describe("ditelepon", () => {
   test("ditolak: mengirim call:end, tanpa membuka mikrofon", async () => {
     await ring();
     calls.hangUp();
-    expect(emitted("call:end")).toEqual([["call:end", "masuk-1"]]);
+    expect(emitted("call:end")).toEqual([["call:end", MASUK]]);
     expect(calls.current()).toBeUndefined();
     expect(tracks).toEqual([]);
   });
@@ -528,7 +531,7 @@ describe("ditelepon", () => {
 
     media.open = openTracks;
     await calls.answer();
-    expect(socket.asked).toEqual([["call:answer", "masuk-1"]]);
+    expect(socket.asked).toEqual([["call:answer", MASUK]]);
     expect(now()).toMatchObject({ phase: "connecting" });
     expect(now().error).toBeUndefined();
   });
@@ -574,7 +577,7 @@ describe("mikrofon dan kamera dihentikan di setiap jalan keluar", () => {
 
   test("dibatalkan saat izin masih ditanyakan (menelepon)", async () => {
     const permission = holdPermission();
-    const started = calls.start("c1", "video");
+    const started = calls.start(C1, "video");
     calls.hangUp();
     await permission.grant();
     await started;
@@ -585,7 +588,7 @@ describe("mikrofon dan kamera dihentikan di setiap jalan keluar", () => {
 
   test("berakhir saat izin masih ditanyakan (mengangkat)", async () => {
     const permission = holdPermission();
-    await ring("masuk-1", "video");
+    await ring(MASUK, "video");
     const answered = calls.answer();
     await ended("missed");
     await permission.grant();
@@ -605,8 +608,8 @@ describe("mikrofon dan kamera dihentikan di setiap jalan keluar", () => {
       const permission = holdPermission();
       const openCamera = vi.fn(async () => asTrack(newTrack("video")));
       media.openCamera = openCamera;
-      if (isAnswering) await ring("masuk-1", kind);
-      const pending = isAnswering ? calls.answer() : calls.start("c1", kind);
+      if (isAnswering) await ring(MASUK, kind);
+      const pending = isAnswering ? calls.answer() : calls.start(C1, kind);
       await calls.toggleCamera();
       await calls.switchCamera();
       expect(openCamera).not.toHaveBeenCalled();
@@ -673,7 +676,7 @@ describe("mikrofon dan kamera dihentikan di setiap jalan keluar", () => {
 describe("isReady", () => {
   test("menelepon: false sampai mikrofon menyala", async () => {
     const permission = holdPermission();
-    const started = calls.start("c1", "voice");
+    const started = calls.start(C1, "voice");
     expect(now().isReady).toBe(false);
     await permission.grant();
     await started;
@@ -693,7 +696,7 @@ describe("isReady", () => {
 
   test("tetap false kalau izinnya ditolak", async () => {
     media.open = () => Promise.reject(new ShownError("Izin mikrofon ditolak."));
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     expect(now().isReady).toBe(false);
     await wait(3);
     await pickUp();
@@ -704,7 +707,7 @@ describe("isReady", () => {
 describe("izin mikrofon ditolak", () => {
   test("tidak mengirim call:start, keterangan tampil lalu hilang sendiri", async () => {
     media.open = () => Promise.reject(new ShownError("Izin mikrofon ditolak."));
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     expect(socket.asked).toEqual([]);
     expect(phase()).toBe("ended");
     expect(describeCall(now())).toBe("Izin mikrofon ditolak.");
@@ -718,7 +721,7 @@ describe("izin mikrofon ditolak", () => {
 test("keterangan panjang tampil selama panjang teks × 70 ms", async () => {
   const text = "a".repeat(100);
   media.open = () => Promise.reject(new ShownError(text));
-  await calls.start("c1", "voice");
+  await calls.start(C1, "voice");
   await wait(6.9);
   expect(now().ending).toBe(text);
   await wait(0.1);
@@ -732,7 +735,7 @@ describe("call:ended", () => {
     ["declined", "Panggilan ditolak"],
     ["busy", "Sedang di panggilan lain"],
   ] as const)("penelepon, %s → %s", async (outcome, text) => {
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     await ended(outcome);
     expect(now()).toMatchObject({ phase: "ended", ending: text });
     // Server sudah tahu.
@@ -752,8 +755,8 @@ describe("call:ended", () => {
   });
 
   test("ID lain diabaikan", async () => {
-    await calls.start("c1", "voice");
-    await ended("declined", "lain");
+    await calls.start(C1, "voice");
+    await ended("declined", uid("lain"));
     expect(phase()).toBe("ringing");
   });
 });
@@ -761,31 +764,31 @@ describe("call:ended", () => {
 describe("panggilan bertabrakan", () => {
   test("balasan busy dari server tampil", async () => {
     socket.reply = async () => refused("Sedang di panggilan lain.");
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     expect(now().ending).toBe("Sedang di panggilan lain.");
   });
 
   test("ditolak saat orang yang sama menelepon: yang masuk langsung ditampilkan", async () => {
     let answer = (_: CallReply) => {};
     socket.reply = () => new Promise((resolve) => (answer = resolve));
-    const started = calls.start("c1", "voice");
+    const started = calls.start(C1, "voice");
     await settle();
-    await ring("masuk-1");
+    await ring(MASUK);
     expect(phase()).toBe("ringing");
     answer(refused("Sedang di panggilan lain."));
     await started;
-    expect(now()).toMatchObject({ id: "masuk-1", phase: "incoming" });
+    expect(now()).toMatchObject({ id: MASUK, phase: "incoming" });
     expect(allStopped()).toBe(true);
   });
 
   test("panggilan masuk kedua tidak mengganggu", async () => {
     await dialled();
     const { id } = now();
-    const reply = await ring("masuk-2", "video", "c2");
+    const reply = await ring(MASUK_2, "video", C2);
     expect(reply).toHaveBeenCalled();
     expect(now()).toMatchObject({ id, phase: "ongoing" });
     // Sudah berhenti berdering sebelum panggilan ini selesai.
-    await ended("missed", "masuk-2");
+    await ended("missed", MASUK_2);
     calls.hangUp();
     expect(calls.current()).toBeUndefined();
   });
@@ -805,9 +808,9 @@ describe("sinyal", () => {
   });
 
   test("gagal dibuka atau ID lain: tetap berdering", async () => {
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     await signal("bukan JSON");
-    await signal({ type: "camera", isOn: true }, "lain");
+    await signal({ type: "camera", isOn: true }, uid("lain"));
     expect(phase()).toBe("ringing");
     expect(peers).toEqual([]);
   });
@@ -821,7 +824,7 @@ describe("sinyal", () => {
   });
 
   test("belum dianggap diangkat selama sinyalnya masih dibuka", async () => {
-    await calls.start("c1", "voice");
+    await calls.start(C1, "voice");
     let release = () => {};
     sealer.state.opening = () => new Promise((resolve) => (release = resolve));
     await signal({ type: "camera", isOn: false });

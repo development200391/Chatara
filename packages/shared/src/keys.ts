@@ -47,12 +47,24 @@ export const keyStatusSchema = z.object({
 export const keyOwnerSchema = z.object({ userId: z.uuid(), accountKey: publicKeySchema });
 export const deviceIdentitySchema = deviceKeysSchema.extend({ deviceId: z.uuid() });
 
+const isUnique = (values: string[]) => new Set(values).size === values.length;
+
 /** Semua perangkat yang harus bisa membuka pesan di satu percakapan. */
-export const rosterSchema = z.object({
-  /** Berubah begitu ada perangkat yang masuk, keluar, atau berganti kunci. */
-  version: z.string(),
-  people: z.array(keyOwnerSchema.extend({ devices: z.array(deviceIdentitySchema) })),
-});
+export const rosterSchema = z
+  .object({
+    /** Berubah begitu ada perangkat yang masuk, keluar, atau berganti kunci. */
+    version: z.string(),
+    people: z.array(keyOwnerSchema.extend({ devices: z.array(deviceIdentitySchema) })),
+  })
+  // Orang yang sama dengan dua kunci berarti salah satunya bukan miliknya.
+  .refine(({ people }) => isUnique(people.map(({ userId }) => userId)))
+  .refine(({ people }) => {
+    const devices = people.flatMap((person) => person.devices);
+    return (
+      isUnique(devices.map(({ deviceId }) => deviceId)) &&
+      isUnique(devices.map(({ identityKey }) => identityKey))
+    );
+  });
 
 const deviceIdsSchema = z.array(idSchema).min(1).max(KEYS_AT_ONCE);
 export const claimPrekeysSchema = z.object({ deviceIds: deviceIdsSchema });

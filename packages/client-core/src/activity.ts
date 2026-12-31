@@ -1,6 +1,7 @@
 import type { ClientEvents, Message, Presence, ServerEvents } from "@chatara/shared";
 import type { Socket } from "socket.io-client";
 import { formatDay, formatTime } from "./dates.ts";
+import { listen } from "./events.ts";
 import { senderNameOf } from "./group.ts";
 import type { LocalConversation } from "./store.ts";
 
@@ -62,12 +63,12 @@ export function createActivity(
     if (watching) socket.emit("presence:watch", watching);
   });
   socket.on("disconnect", clear);
-  socket.on("presence", (next) => {
+  listen(socket, "presence", (next) => {
     if (next.userId !== watching) return;
     presence = next;
     notify();
   });
-  socket.on("typing", ({ conversationId, userId }) => {
+  listen(socket, "typing", ({ conversationId, userId }) => {
     const key = `${conversationId} ${userId}`;
     const isNew = !timers.has(key);
     clearTimeout(timers.get(key));

@@ -8,8 +8,10 @@ import {
   callRecordOf,
   currentMembers,
   describeChangedKeys,
+  describeDetails,
   describeEvent,
   describeMissing,
+  describeUnannounced,
   formatDay,
   formatTime,
   isDeleted,
@@ -106,7 +108,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
   });
 
   if (!room) return null;
-  const { conversation, messages, targets, changedIds } = room;
+  const { conversation, messages, targets, changedIds, unannouncedIds } = room;
   if (!conversation) return <MissingChat />;
 
   const isGroup = conversation.type === "group";
@@ -222,6 +224,21 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
             type="button"
             className="link"
             onClick={() => acceptChangedPeople(store.keys, changedIds)}
+          >
+            Mengerti
+          </button>
+        </section>
+      )}
+      {!hasLeft && unannouncedIds.length > 0 && (
+        <section className="banner" aria-label="Anggota tidak dikenal">
+          <p>{describeUnannounced(conversation, unannouncedIds)}</p>
+          <a className="link" href={paths.group(id)}>
+            Lihat anggota
+          </a>
+          <button
+            type="button"
+            className="link"
+            onClick={() => client.acceptMembers(id, unannouncedIds)}
           >
             Mengerti
           </button>
@@ -433,7 +450,7 @@ function MessageBubble({
       <small>
         {progress && options}
         <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
-        {message.isEdited && " · Diedit"}
+        {describeDetails(message).map((detail) => ` · ${detail}`)}
         {progress && !missing && <Ticks progress={progress} />}
         {progress === "pending" && " · Menunggu"}
         {!progress && options}

@@ -1,10 +1,12 @@
 import { formatPhone, type Member } from "@chatara/shared";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { type Attachment, packFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import {
   actionsFor,
   describeChangedKeys,
+  describeDetails,
+  describeUnannounced,
   formatCount,
   formatRecoveryCode,
   formatSecurityCode,
@@ -131,7 +133,7 @@ describe("previewOf", () => {
     const image = (senderId: string) => {
       const file = { id: createId(), size: 1, mime: "image/jpeg" as const, width: 1, height: 1 };
       const payload = packFile({ ...file, kind: "image", preview: "", secret });
-      return chat({ ...pending("p1"), kind: "image", senderId, payload });
+      return chat({ ...pending(createId()), kind: "image", senderId, payload });
     };
     expect(previewOf(image("budi"), USER)).toBe("Foto");
     expect(previewOf(image(USER), USER)).toBe("Kamu: Foto");
@@ -159,7 +161,7 @@ describe("previewOf", () => {
     ["laporan.pdf", { ...base, kind: "file", name: "laporan.pdf" }],
   ])("file ditulis %s, di grup dengan nama pengirim", (text, file) => {
     const from = (senderId: string) =>
-      chat({ ...pending("p1"), kind: file.kind, senderId, payload: packFile(file) });
+      chat({ ...pending(createId()), kind: file.kind, senderId, payload: packFile(file) });
     expect(previewOf(from("budi"), USER)).toBe(text);
     expect(previewOf(from(USER), USER)).toBe(`Kamu: ${text}`);
     const group = from("budi");
@@ -230,4 +232,55 @@ describe("kode", () => {
     );
     expect(describeChangedKeys(group, ["dodi"])).toContain("Mantan anggota");
   });
+});
+
+describe("describeDetails", () => {
+  const at = (day: number, hour: number, minute = 0) => new Date(2020, 2, day, hour, minute);
+  /** ID pesan yang dibuat pada waktu itu. */
+  const idAt = (date: Date) => {
+    const hex = date.getTime().toString(16).padStart(12, "0");
+    return `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-000000000000`;
+  };
+  const sent = (written: Date, received: Date) => ({
+    ...pending(idAt(written)),
+    createdAt: received.toISOString(),
+    status: "sent" as const,
+  });
+
+  test("selisih sampai 5 menit tidak disebut", () => {
+    expect(describeDetails(sent(at(3, 10), at(3, 10, 4)))).toEqual([]);
+    expect(describeDetails(sent(at(3, 10, 4), at(3, 10)))).toEqual([]);
+  });
+
+  test("lebih dari 5 menit pada hari yang sama: jamnya", () => {
+    expect(describeDetails(sent(at(3, 10), at(3, 10, 6)))).toEqual(["Ditulis 10.00"]);
+  });
+
+  test("hari lain: tanggal dan jam, atau kemarin", () => {
+    expect(describeDetails(sent(at(3, 10), at(5, 9)))).toEqual(["Ditulis 3 Maret 2020, 10.00"]);
+    vi.useFakeTimers({ toFake: ["Date"], now: at(4, 12) });
+    expect(describeDetails(sent(at(3, 10), at(4, 9)))).toEqual(["Ditulis kemarin, 10.00"]);
+    vi.useRealTimers();
+  });
+
+  test("Diedit dan Kunci lama", () => {
+    const message = {
+      ...sent(at(3, 10), at(3, 10)),
+      isEdited: true,
+      payload: JSON.stringify({ text: "halo", oldKey: true }),
+    };
+    expect(describeDetails(message)).toEqual(["Diedit", "Kunci lama"]);
+  });
+
+  test("pesan yang tidak bisa dibaca tidak diberi waktu tulis", () => {
+    expect(describeDetails({ ...sent(at(3, 10), at(5, 9)), payload: "" })).toEqual([]);
+  });
+});
+
+test("describeUnannounced menyebut nama-namanya", () => {
+  const members = [user("budi", "Budi"), user("eve", "Eve")];
+  const group = { ...conversation(), members, hasOlder: false };
+  expect(describeUnannounced(group, ["budi", "eve"])).toMatch(
+    /^Budi, Eve ada di grup ini, tetapi tidak tercatat/,
+  );
 });

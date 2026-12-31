@@ -1,4 +1,4 @@
-import type { Conversation, Member, Receipt } from "@chatara/shared";
+import type { Member, Receipt } from "@chatara/shared";
 import type { LocalConversation, LocalMessage } from "./store.ts";
 
 /** `delivered` dan `read` berarti sudah sampai ke, atau dibaca, semua anggota lain. */
@@ -35,7 +35,7 @@ export const tickMarks: Partial<Record<Progress, string>> = {
   read: "✓✓",
 };
 
-export const memberOf = ({ members }: Conversation, userId: string) =>
+export const memberOf = <Each extends Member>({ members }: { members: Each[] }, userId: string) =>
   members.find((member) => member.id === userId);
 
 /** Nomornya hanya bisa naik, karena kabar yang lama bisa datang belakangan. */

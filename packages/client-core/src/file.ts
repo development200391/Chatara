@@ -9,6 +9,7 @@ const pixelsSchema = z.number().int().positive().max(100_000);
 // Isi pesan berupa file. Datang dari pengguna lain, jadi diperiksa sebelum ditampilkan.
 const bytes32Schema = z.string().regex(/^[A-Za-z0-9+/]{43}$/);
 const baseSchema = z.object({
+  /** Sama dengan ID pesannya, jadi satu pesan tidak bisa menunjuk file milik pesan lain. */
   id: idSchema,
   /** Sebelum dikunci. */
   size: z.number().int().positive(),
@@ -96,15 +97,16 @@ export function cleanFileName(name: string): string {
   return [...letters.slice(0, NAME_MAX - 20), "…", ...letters.slice(-19)].join("");
 }
 
-export const packFile = ({ kind: _, ...file }: Attachment) => JSON.stringify({ file });
+export const packFile = ({ kind: _, id: __, ...file }: Attachment) => JSON.stringify({ file });
 
 /** `undefined` kalau pesannya bukan file, atau isinya tidak dikenali. */
 export function unpackFile({
+  id,
   kind,
   payload,
-}: Pick<LocalMessage, "kind" | "payload">): Attachment | undefined {
+}: Pick<LocalMessage, "id" | "kind" | "payload">): Attachment | undefined {
   try {
-    return attachmentSchema.parse({ ...JSON.parse(payload).file, kind });
+    return attachmentSchema.parse({ ...JSON.parse(payload).file, kind, id });
   } catch {
     return undefined;
   }

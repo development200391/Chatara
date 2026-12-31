@@ -224,6 +224,55 @@ describe.skipIf(!hasServices)("kunci enkripsi", () => {
     }
   });
 
+  test("identityKey milik orang lain ditolak, tanpa mengubah apa pun", async () => {
+    const { a, b, keysA, keysB, id } = await chat();
+    await add(a, { prekeys: newPrekeys(2) });
+    const before = await roster(a, id);
+    const second = await signIn(b.phone);
+    await register(second, newKeys(keysB.accountKey));
+
+    const stolen = { ...newKeys(keysB.accountKey), identityKey: keysA.identityKey };
+    expectError(await put(b, stolen), 400, "invalid_request");
+    // Reset kunci akun juga batal seluruhnya, jadi perangkat lain tidak ikut dikeluarkan.
+    const reset = { ...stolen, accountKey: newKey(), isReset: true };
+    expectError(await put(b, reset), 400, "invalid_request");
+
+    expect(await status(a)).toMatchObject({ identityKey: keysA.identityKey, prekeyCount: 2 });
+    expect(await status(b)).toMatchObject({
+      accountKey: keysB.accountKey,
+      identityKey: keysB.identityKey,
+    });
+    expect(await status(second)).toMatchObject({ accountKey: keysB.accountKey });
+    expect((await roster(a, id)).people.find((p) => p.userId === a.user.id)).toEqual(
+      before.people.find((p) => p.userId === a.user.id),
+    );
+
+    // Orang yang belum punya kunci tetap belum punya.
+    const bare = await signIn();
+    expectError(
+      await put(bare, { ...newKeys(), identityKey: keysA.identityKey }),
+      400,
+      "invalid_request",
+    );
+    expect(await status(bare)).toMatchObject({ accountKey: null, identityKey: null });
+  });
+
+  test("identityKey milik perangkat sendiri pindah ke perangkat baru", async () => {
+    const { a, b, keysA, id } = await chat();
+    await add(a, { prekeys: newPrekeys(2) });
+    const second = await signIn(a.phone);
+
+    await register(second, keysA);
+    expect(await status(second)).toMatchObject({ identityKey: keysA.identityKey, prekeyCount: 0 });
+    expect(await status(a)).toMatchObject({ identityKey: null, prekeyCount: 0 });
+    expect(await prekeysOf(a)).toEqual([]);
+    expect(await deviceIds(b, id)).toEqual(ids(b, second));
+
+    // Perangkat yang sama boleh mendaftar ulang dengan kuncinya sendiri.
+    await register(second, keysA);
+    expect(await status(second)).toMatchObject({ identityKey: keysA.identityKey });
+  });
+
   test("daftar ulang: identityKey baru membuang prekey dan kiriman, yang sama tidak", async () => {
     const { a, b, keysB, id } = await chat();
     expect((await add(b, { prekeys: newPrekeys(3) })).statusCode).toBe(204);

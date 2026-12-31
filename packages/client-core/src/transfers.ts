@@ -18,7 +18,17 @@ export interface TransferFile {
   secret?: FileSecret;
 }
 
-/** Memindahkan isi file antara perangkat ini dan penyimpanan file. Berbeda di web dan mobile. */
+/**
+ * Foto profil punya nama sendiri. ID-nya datang dari server, jadi bisa saja sengaja disamakan
+ * dengan file di dalam pesan.
+ */
+export const transferName = ({ id, secret }: Pick<TransferFile, "id" | "secret">) =>
+  secret ? id : `foto:${id}`;
+
+/**
+ * Memindahkan isi file antara perangkat ini dan penyimpanan file. Berbeda di web dan mobile. Foto
+ * profil dan foto grup disimpan terpisah dari file di dalam pesan.
+ */
 export interface FileTransport {
   /**
    * Filenya sudah ada di perangkat, disimpan dengan ID-nya. Hasilnya sidik jari isi yang terkunci.
@@ -27,8 +37,9 @@ export interface FileTransport {
   upload(file: TransferFile, url: string | null, options: TransferOptions): Promise<string>;
   /** Selesai begitu filenya tersimpan di perangkat, sudah terbuka. */
   download(file: TransferFile, url: string, options: TransferOptions): Promise<void>;
-  /** Menghapus file dari perangkat ini. */
+  /** Menghapus file di dalam pesan dari perangkat ini. */
   remove(id: string): Promise<void>;
+  removePhoto(id: string): Promise<void>;
 }
 
 export interface FileApi {
@@ -63,11 +74,11 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
   const downloads = createLanes(4, 2);
 
   function start<T>(
-    id: string,
+    name: string,
     limit: ReturnType<typeof createLimiter>,
     run: (options: TransferOptions) => Promise<T>,
   ): Promise<T> {
-    const known = running.get(id);
+    const known = running.get(name);
     // File yang sama tidak pernah diunggah dan diunduh bersamaan, jadi hasilnya pasti sejenis.
     if (known) return known.done as Promise<T>;
 
@@ -90,7 +101,7 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
             timer = setTimeout(cancel, STALLED_MS);
             // Bagian terakhir masih di jalan sampai server menjawab, jadi belum boleh 100.
             const progress = Math.min(99, Math.floor(fraction * 100));
-            const current = running.get(id);
+            const current = running.get(name);
             if (!current || current.progress === progress) return;
             current.progress = progress;
             notify();
@@ -101,10 +112,10 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
       }
     });
     const done = Promise.race([work, cancelled]).finally(() => {
-      running.delete(id);
+      running.delete(name);
       notify();
     });
-    running.set(id, { progress: 0, cancel, done });
+    running.set(name, { progress: 0, cancel, done });
     notify();
     return done;
   }
@@ -112,7 +123,7 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
   return {
     /** Hasilnya sidik jari isi yang terkunci, atau kosong kalau tidak dikunci. */
     upload: (file: TransferFile) =>
-      start(file.id, uploads(file.size), async (options) => {
+      start(transferName(file), uploads(file.size), async (options) => {
         const size = file.secret ? sealedSize(file.size) : file.size;
         // Ditanyakan lebih dulu, supaya tidak percuma mengunci file besar selama offline.
         const url = await api.requestUpload(file.id, size);
@@ -121,20 +132,21 @@ export function createTransfers(api: FileApi, transport: FileTransport) {
       }),
 
     download: (file: TransferFile) =>
-      start(file.id, downloads(file.size), async (options) => {
+      start(transferName(file), downloads(file.size), async (options) => {
         const url = await api.requestDownload(file.id);
         options.signal.throwIfAborted();
         await transport.download(file, url, options);
       }),
 
-    cancel: (id: string) => running.get(id)?.cancel(),
+    /** `name` dari `transferName`. Untuk file di dalam pesan, sama dengan ID-nya. */
+    cancel: (name: string) => running.get(name)?.cancel(),
 
     cancelAll() {
       for (const { cancel } of running.values()) cancel();
     },
 
     /** Dalam persen, atau `undefined` kalau tidak sedang berjalan. */
-    progressOf: (id: string) => running.get(id)?.progress,
+    progressOf: (name: string) => running.get(name)?.progress,
 
     /** Dipanggil setiap ada kemajuan. Hasilnya fungsi untuk berhenti. */
     subscribe(listener: () => void) {

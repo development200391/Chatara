@@ -1,4 +1,5 @@
 import {
+  acceptMembers,
   addNewerPage,
   addOlderPage,
   addReceipt,
@@ -10,17 +11,17 @@ import {
   type LocalMessage,
   type LocalStore,
   latestOf,
-  mergeConversation,
   newestFirst,
   readSeqOf,
   receiveMessage,
   replacedPhotos,
   type UnsentStatus,
   unpackFile,
+  updateConversation,
   updateMember,
   withChanges,
 } from "@chatara/client-core";
-import { isChangeKind } from "@chatara/shared";
+import { isChangeKind, type Message } from "@chatara/shared";
 import Dexie, { type Table } from "dexie";
 
 const PREFIX = "chatara-";
@@ -34,8 +35,19 @@ export interface StoredFiles {
 }
 
 export interface WebStore extends LocalStore {
+  /** File di dalam pesan. */
   files: StoredFiles;
+  /** Foto profil dan foto grup. */
+  photos: StoredFiles;
 }
+
+const createFolder = (table: Table<{ id: string; blob: Blob }, string>): StoredFiles => ({
+  get: async (id) => (await table.get(id))?.blob,
+  async save(id, blob) {
+    await table.put({ id, blob });
+  },
+  remove: (id) => table.delete(id),
+});
 
 /** Penyimpanan chat di IndexedDB. Perubahan dari tab lain ikut terlihat. */
 export function openStore(userId: string): WebStore {
@@ -50,22 +62,31 @@ export function openStore(userId: string): WebStore {
   db.version(3).stores({ messages: "id, [conversationId+seq], status, targetId" });
   db.version(4).stores({ keys: "name" });
   db.version(5).stores({ messages: "id, [conversationId+seq], status, targetId, enc" });
+  db.version(6).stores({ photos: "id" });
   const conversations: Table<LocalConversation, string> = db.table("conversations");
   const messages: Table<LocalMessage, string> = db.table("messages");
-  const files: Table<{ id: string; blob: Blob }, string> = db.table("files");
   const keys: Table<{ name: string; value: string }, string> = db.table("keys");
 
   const transaction = <T>(task: () => Promise<T>) =>
     db.transaction("rw", conversations, messages, task);
 
   /** Membaca percakapan dan menyimpan perubahannya dalam satu transaksi. */
-  const update = (id: string, rule: (known: LocalConversation | undefined) => Change | undefined) =>
+  const update = (
+    id: string,
+    received: Message[],
+    rule: (known: LocalConversation | undefined, existing: LocalMessage[]) => Change | undefined,
+  ) =>
     transaction(async () => {
-      const change = rule(await conversations.get(id));
-      if (!change) return false;
+      const existing = await messages.bulkGet(received.map((message) => message.id));
+      const known = await conversations.get(id);
+      const change = rule(
+        known,
+        existing.filter((message) => message !== undefined),
+      );
+      if (!change) return undefined;
       await messages.bulkPut(change.messages);
       await conversations.put(change.conversation);
-      return true;
+      return replacedPhotos(known, change.conversation);
     });
 
   /** Menerapkan edit dan hapus ke pesan yang ditujunya. */
@@ -109,16 +130,22 @@ export function openStore(userId: string): WebStore {
       .toArray();
 
   return {
-    saveConversations: (list) =>
+    saveConversations: (list, notes = []) =>
       transaction(async () => {
         const replaced: string[] = [];
         for (const conversation of list) {
-          const known = await conversations.get(conversation.id);
-          const next = mergeConversation(known, conversation);
-          await conversations.put(next);
-          replaced.push(...replacedPhotos(known, next));
+          const photos = await update(conversation.id, notes, (known, existing) =>
+            updateConversation(known, conversation, notes, existing),
+          );
+          replaced.push(...(photos ?? []));
         }
         return replaced;
+      }),
+
+    acceptMembers: (id, ids) =>
+      transaction(async () => {
+        const known = await conversations.get(id);
+        if (known) await conversations.put(acceptMembers(known, ids));
       }),
 
     saveUser: (user) =>
@@ -143,14 +170,23 @@ export function openStore(userId: string): WebStore {
 
     getConversation: (id) => conversations.get(id),
 
-    receive: (message) => update(message.conversationId, (known) => receiveMessage(known, message)),
+    async receive(message) {
+      const saved = await update(message.conversationId, [message], (known, existing) =>
+        receiveMessage(known, message, existing),
+      );
+      return saved !== undefined;
+    },
 
     async saveNewer(conversationId, page) {
-      await update(conversationId, (known) => addNewerPage(known, page));
+      await update(conversationId, page.messages, (known, existing) =>
+        addNewerPage(known, page, existing),
+      );
     },
 
     async saveOlder(conversationId, page) {
-      await update(conversationId, (known) => addOlderPage(known, page));
+      await update(conversationId, page.messages, (known, existing) =>
+        addOlderPage(known, page, existing),
+      );
     },
 
     erase: (deletes) =>
@@ -224,13 +260,8 @@ export function openStore(userId: string): WebStore {
       return resolve(found.filter((message) => message !== undefined));
     },
 
-    files: {
-      get: async (id) => (await files.get(id))?.blob,
-      async save(id, blob) {
-        await files.put({ id, blob });
-      },
-      remove: (id) => files.delete(id),
-    },
+    files: createFolder(db.table("files")),
+    photos: createFolder(db.table("photos")),
 
     keys: {
       exclusive: (task) => navigator.locks.request(name, task),

@@ -32,7 +32,7 @@ const group: LocalConversation = {
 
 const say = (payload: GroupEvent | string, senderId = uuid(1)) => {
   const text = typeof payload === "string" ? payload : JSON.stringify(payload);
-  return describeEvent({ ...pending("p1"), senderId, payload: text }, group, ME);
+  return describeEvent({ ...pending("p1"), kind: "system", senderId, payload: text }, group, ME);
 };
 const added = (...ids: number[]) => say({ type: "added", userIds: ids.map(uuid) });
 
@@ -65,7 +65,7 @@ describe("describeEvent", () => {
     [[1, 2], "Sari dan budi"],
     [[1, 2, 3], "Sari, budi, dan Citra"],
     [[1, 2, 3, 4], "Sari, budi, Citra, dan Dodi"],
-    [[1, 2, 3, 4, 5], "Sari, budi, Citra, dan 2 lainnya"],
+    [[1, 2, 3, 4, 5], "Sari, budi, Citra, Dodi, dan Eka"],
   ])("daftar nama %j", (ids, names) => {
     expect(added(...ids)).toBe(`Sari menambahkan ${names}`);
   });

@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { Cipher } from "./cipher.ts";
-import { currentMembers } from "./group.ts";
+import { memberOf } from "./receipts.ts";
 import { isOpened } from "./rules.ts";
 import type { ChatStore } from "./store.ts";
+import { hasOldKey } from "./trust.ts";
 
 /** Bentuk sinyal di jalan. Nomornya terbuka, tetapi dicocokkan lagi dengan yang ada di dalam. */
 const sealedSchema = z.object({ number: z.number().int().positive(), payload: z.string().min(1) });
@@ -38,9 +39,11 @@ export function createSignals({ userId, store, cipher }: SignalsOptions) {
     createdAt: "",
   });
 
+  /** Diri sendiri dan lawan bicara. Kosong kalau ini bukan chat berdua. */
   async function findMemberIds(conversationId: string) {
     const conversation = await store.getConversation(conversationId);
-    return conversation ? currentMembers(conversation).map(({ id }) => id) : [];
+    if (conversation?.type !== "direct" || !memberOf(conversation, userId)) return [];
+    return conversation.members.map(({ id }) => id);
   }
 
   return {
@@ -54,7 +57,9 @@ export function createSignals({ userId, store, cipher }: SignalsOptions) {
         number,
         payload: JSON.stringify(content),
       });
-      const { payload } = await cipher.seal(message, await findMemberIds(conversationId));
+      const memberIds = await findMemberIds(conversationId);
+      if (memberIds.length === 0) throw new Error("Panggilan hanya untuk chat berdua");
+      const { payload } = await cipher.seal(message, memberIds);
       return JSON.stringify({ number, payload });
     },
 
@@ -64,7 +69,7 @@ export function createSignals({ userId, store, cipher }: SignalsOptions) {
       const senderId = (await findMemberIds(call.conversationId)).find((id) => id !== userId);
       if (!sealed || !senderId) return undefined;
       const [opened] = await cipher.open([toMessage(call, { ...sealed, senderId })]);
-      if (!opened || !isOpened(opened)) return undefined;
+      if (!opened || !isOpened(opened) || hasOldKey(opened)) return undefined;
       return { number: sealed.number, content: JSON.parse(opened.payload) as unknown };
     },
   };

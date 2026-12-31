@@ -1,4 +1,5 @@
 import {
+  acceptMembers,
   addNewerPage,
   addOlderPage,
   addReceipt,
@@ -10,15 +11,16 @@ import {
   type LocalMessage,
   type LocalStore,
   latestOf,
-  mergeConversation,
   newestFirst,
   readSeqOf,
   receiveMessage,
   replacedPhotos,
   unpackFile,
+  updateConversation,
   updateMember,
   withChanges,
 } from "@chatara/client-core";
+import type { Message } from "@chatara/shared";
 
 type Value = string | number | null;
 
@@ -126,11 +128,9 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
     );
   }
 
-  function save(change: Change) {
-    write(() => {
-      for (const message of change.messages) insertMessage(message, "OR REPLACE");
-      putConversation(change.conversation);
-    });
+  function put({ conversation, messages }: Change) {
+    for (const message of messages) insertMessage(message, "OR REPLACE");
+    putConversation(conversation);
   }
 
   /** Aturannya sama dengan `countsAsUnread`, tetapi dihitung tanpa mengambil isi pesannya. */
@@ -147,6 +147,12 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
   const listMessages = (condition: string, params: Value[]) =>
     db.getAllSync<MessageRow>(`SELECT * FROM messages WHERE ${condition}`, params).map(toMessage);
 
+  /** Yang ID-nya sudah ada di HP ini. */
+  function findExisting(messages: Message[]) {
+    const ids = messages.map(({ id }) => id);
+    return listMessages(`id IN (${marksFor(ids)})`, ids);
+  }
+
   /** Menerapkan edit dan hapus ke pesan yang ditujunya. */
   function resolve(found: LocalMessage[]) {
     const ids = found.map(({ id }) => id);
@@ -154,17 +160,23 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
   }
 
   return {
-    async saveConversations(conversations) {
+    async saveConversations(conversations, notes = []) {
       const replaced: string[] = [];
+      const existing = findExisting(notes);
       write(() => {
         for (const conversation of conversations) {
           const known = findConversation(conversation.id);
-          const next = mergeConversation(known, conversation);
-          putConversation(next);
-          replaced.push(...replacedPhotos(known, next));
+          const change = updateConversation(known, conversation, notes, existing);
+          put(change);
+          replaced.push(...replacedPhotos(known, change.conversation));
         }
       });
       return replaced;
+    },
+
+    async acceptMembers(id, ids) {
+      const known = findConversation(id);
+      if (known) write(() => putConversation(acceptMembers(known, ids)));
     },
 
     async saveUser(user) {
@@ -194,18 +206,22 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
     },
 
     async receive(message) {
-      const change = receiveMessage(findConversation(message.conversationId), message);
-      if (change) save(change);
+      const known = findConversation(message.conversationId);
+      const change = receiveMessage(known, message, findExisting([message]));
+      if (change) write(() => put(change));
       return change !== undefined;
     },
 
     async saveNewer(conversationId, page) {
-      save(addNewerPage(findConversation(conversationId), page));
+      const known = findConversation(conversationId);
+      const change = addNewerPage(known, page, findExisting(page.messages));
+      write(() => put(change));
     },
 
     async saveOlder(conversationId, page) {
-      const change = addOlderPage(findConversation(conversationId), page);
-      if (change) save(change);
+      const known = findConversation(conversationId);
+      const change = addOlderPage(known, page, findExisting(page.messages));
+      if (change) write(() => put(change));
     },
 
     async erase(deletes) {

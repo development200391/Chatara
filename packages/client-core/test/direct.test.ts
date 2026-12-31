@@ -71,9 +71,9 @@ describe("openDirect", () => {
 
   test("userId diketahui: tanpa findUser", async () => {
     const me = await setup();
-    await expect(me.open("budi-2")).resolves.toBe("baru");
+    await expect(me.open("budi")).resolves.toBe("baru");
     expect(me.api.findUser).not.toHaveBeenCalled();
-    expect(me.api.openChat.mock.calls).toEqual([["budi-2"]]);
+    expect(me.api.openChat.mock.calls).toEqual([["budi"]]);
     expect(me.addConversation.mock.calls).toEqual([[opened]]);
   });
 
@@ -87,4 +87,17 @@ describe("openDirect", () => {
       expect(me.addConversation).not.toHaveBeenCalled();
     },
   );
+});
+
+test.each<[string, Conversation]>([
+  [
+    "chat dengan orang lain",
+    { ...opened, members: [member(USER, "+6281100000000"), member("eve", PHONE)] },
+  ],
+  ["grup", { ...opened, type: "group" }],
+])("openDirect: server memberi %s: ditolak dan tidak disimpan", async (_name, wrong) => {
+  const me = await setup();
+  me.api.openChat.mockResolvedValue(wrong);
+  await expect(me.open()).rejects.toThrow("orang lain");
+  expect(me.addConversation).not.toHaveBeenCalled();
 });

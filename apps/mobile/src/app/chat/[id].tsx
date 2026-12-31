@@ -6,8 +6,10 @@ import {
   type ChatClient,
   currentMembers,
   describeChangedKeys,
+  describeDetails,
   describeEvent,
   describeMissing,
+  describeUnannounced,
   formatDay,
   formatTime,
   isDeleted,
@@ -126,10 +128,10 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   });
 
   if (!chat || !client || !room || !messages) return null;
-  const { conversation, hasMoreHere, targets, changedIds } = room;
+  const { conversation, hasMoreHere, targets, changedIds, unannouncedIds } = room;
   if (!conversation) return <MissingChat />;
 
-  const { files } = chat;
+  const { files, store } = chat;
   const isGroup = conversation.type === "group";
   const hasLeft = roleOf(conversation, user.id) === "left";
   const isClosed = hasLeft || conversation.isBlocked;
@@ -285,7 +287,22 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
             <Button
               kind="link"
               title="Mengerti"
-              onPress={() => acceptChangedPeople(chat.store.keys, changedIds)}
+              onPress={() => acceptChangedPeople(store.keys, changedIds)}
+            />
+          </View>
+        </View>
+      )}
+      {!hasLeft && unannouncedIds.length > 0 && (
+        <View style={[styles.notice, { backgroundColor: pending }]}>
+          <Text accessibilityLiveRegion="polite">
+            {describeUnannounced(conversation, unannouncedIds)}
+          </Text>
+          <View style={styles.noticeButtons}>
+            <Button kind="link" title="Lihat anggota" onPress={() => router.push(`/group/${id}`)} />
+            <Button
+              kind="link"
+              title="Mengerti"
+              onPress={() => client.acceptMembers(id, unannouncedIds)}
             />
           </View>
         </View>
@@ -407,13 +424,9 @@ function MessageItem({
   const text = message.kind === "text" ? unpackText(message.payload) : undefined;
   const file = unpackFile(message);
   const missing = describeMissing(message);
-  const time = formatTime(message.createdAt);
+  const time = [formatTime(message.createdAt), ...describeDetails(message)];
   const isWaiting = progress === "pending" || progress === "failed";
-  const infoLabel = [
-    time,
-    message.isEdited && "Diedit",
-    progress && (isWaiting || !missing) && progressLabels[progress],
-  ]
+  const infoLabel = [...time, progress && (isWaiting || !missing) && progressLabels[progress]]
     .filter(Boolean)
     .join(", ");
 
@@ -458,8 +471,7 @@ function MessageItem({
       )}
       <View style={styles.info} accessible accessibilityLabel={infoLabel}>
         <Hint style={styles.time}>
-          {time}
-          {message.isEdited && " · Diedit"}
+          {time.join(" · ")}
           {message.status === "uploading" && file ? (
             <UploadProgress transfers={client.transfers} fileId={file.id} />
           ) : (

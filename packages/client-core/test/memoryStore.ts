@@ -2,6 +2,7 @@ import { isChangeKind, type Message } from "@chatara/shared";
 import { unpackFile } from "../src/file.ts";
 import { createLock } from "../src/keyring.ts";
 import {
+  acceptMembers,
   addNewerPage,
   addOlderPage,
   addReceipt,
@@ -10,11 +11,11 @@ import {
   erasedBy,
   isLocked,
   latestOf,
-  mergeConversation,
   newestFirst,
   readSeqOf,
   receiveMessage,
   replacedPhotos,
+  updateConversation,
   updateMember,
   withChanges,
 } from "../src/rules.ts";
@@ -47,6 +48,8 @@ export function memoryStore(ownId = "") {
     conversations.set(change.conversation.id, change.conversation);
     return true;
   }
+  const existing = (received: Message[]) =>
+    list((message) => received.some(({ id }) => id === message.id));
 
   /** Sama dengan `listMessages`, tetapi langsung, supaya mudah dibandingkan di tes. */
   function view(conversationId: string, limit = Number.POSITIVE_INFINITY) {
@@ -63,13 +66,17 @@ export function memoryStore(ownId = "") {
         for (const [name, value] of Object.entries(entries)) secrets.set(name, value);
       },
     },
-    async saveConversations(all) {
+    async saveConversations(all, notes = []) {
       return all.flatMap((conversation) => {
         const known = conversations.get(conversation.id);
-        const next = mergeConversation(known, conversation);
-        conversations.set(conversation.id, next);
-        return replacedPhotos(known, next);
+        const change = updateConversation(known, conversation, notes, existing(notes));
+        save(change);
+        return replacedPhotos(known, change.conversation);
       });
+    },
+    async acceptMembers(id, ids) {
+      const known = conversations.get(id);
+      if (known) conversations.set(id, acceptMembers(known, ids));
     },
     async saveUser(user) {
       return [...conversations.values()].flatMap((known) => {
@@ -90,13 +97,14 @@ export function memoryStore(ownId = "") {
       return known && { ...known };
     },
     async receive(message: Message) {
-      return save(receiveMessage(conversations.get(message.conversationId), message));
+      const known = conversations.get(message.conversationId);
+      return save(receiveMessage(known, message, existing([message])));
     },
     async saveNewer(conversationId, page) {
-      save(addNewerPage(conversations.get(conversationId), page));
+      save(addNewerPage(conversations.get(conversationId), page, existing(page.messages)));
     },
     async saveOlder(conversationId, page) {
-      save(addOlderPage(conversations.get(conversationId), page));
+      save(addOlderPage(conversations.get(conversationId), page, existing(page.messages)));
     },
     async erase(deletes) {
       const erased = list(erasedBy(deletes));

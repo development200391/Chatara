@@ -1,4 +1,5 @@
 import { currentMembers } from "./group.ts";
+import { unannouncedIn } from "./rules.ts";
 import type { LocalStore } from "./store.ts";
 import { listChangedPeople } from "./trust.ts";
 
@@ -11,12 +12,16 @@ export async function readRoom(store: LocalStore, id: string, limit: number) {
   const targets = await store.findMessages(messages.flatMap(({ targetId }) => targetId ?? []));
   const conversation = await store.getConversation(id);
   const memberIds = conversation ? currentMembers(conversation).map((member) => member.id) : [];
+  // Catatannya bisa ada di antara pesan yang masih diambil.
+  const isSynced = conversation?.syncedSeq === conversation?.lastSeq;
   return {
     limit,
     /** `undefined` kalau percakapannya tidak ada di perangkat ini. */
     conversation,
     /** Anggota yang kode keamanannya berubah, dan pengguna belum tahu. */
     changedIds: await listChangedPeople(store.keys, memberIds),
+    /** Anggota yang muncul tanpa catatan siapa yang menambahkannya. */
+    unannouncedIds: conversation && isSynced ? unannouncedIn(conversation) : [],
     messages,
     /** Pesan yang dibalas, juga yang lebih lama dari `messages`. */
     targets: new Map(targets.map((target) => [target.id, target])),

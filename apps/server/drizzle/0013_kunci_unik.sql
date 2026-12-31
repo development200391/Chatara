@@ -1,0 +1,2 @@
+ALTER TABLE "conversation_members" ADD COLUMN "former_terms" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "device_keys" ADD CONSTRAINT "device_keys_identity_key_unique" UNIQUE("identity_key");

@@ -7,6 +7,7 @@ import { useBlobUrl } from "./useBlobUrl.ts";
 
 interface FileSource {
   files: StoredFiles;
+  photos: StoredFiles;
   transfers: Transfers;
   online: boolean;
 }
@@ -22,10 +23,11 @@ export function useFileSource(): FileSource {
 
 /** File di browser ini, dan cara mengunduhnya kalau belum ada. */
 export function useFile(file: TransferFile & { mime?: string }) {
-  const { id, mime } = file;
-  const { files, transfers } = useFileSource();
+  const { id, mime, secret } = file;
+  const { files, photos, transfers } = useFileSource();
+  const folder = secret ? files : photos;
   // `null` berarti belum ada di browser ini, dan `undefined` berarti belum dicek.
-  const blob = useLiveQuery(async () => (await files.get(id)) ?? null, [files, id]);
+  const blob = useLiveQuery(async () => (await folder.get(id)) ?? null, [folder, id]);
   const url = useBlobUrl(blob ?? undefined, mime);
   return { ...useDownload(transfers, file), url, isMissing: blob === null };
 }

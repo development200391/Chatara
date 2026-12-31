@@ -91,6 +91,17 @@ export function registerKeys(
     }
     await tx.update(users).set({ accountKey }).where(eq(users.id, userId));
 
+    const [taken] = await tx
+      .select({ deviceId: devices.id, userId: devices.userId })
+      .from(deviceKeys)
+      .innerJoin(devices, eq(devices.id, deviceKeys.deviceId))
+      .where(and(eq(deviceKeys.identityKey, keys.identityKey), ne(devices.id, deviceId)));
+    // Kalau dibiarkan, pengirim melihat dua orang dengan kunci yang sama dan menolak keduanya.
+    if (taken && taken.userId !== userId) {
+      throw new ApiError(400, "invalid_request", "Kunci perangkat ini sudah dipakai.");
+    }
+    if (taken) await tx.delete(deviceKeys).where(eq(deviceKeys.deviceId, taken.deviceId));
+
     // Kunci sekali pakai dan kiriman untuk kunci yang lama tidak berguna lagi.
     await tx
       .delete(deviceKeys)

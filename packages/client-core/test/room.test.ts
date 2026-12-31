@@ -54,15 +54,52 @@ describe("readRoom", () => {
       role,
     });
     const members = [member("budi", "member"), member("cici", "left"), member("dodi", "member")];
-    await store.saveConversations([{ ...conversation(A, 3), members }]);
+    await store.saveConversations([{ ...conversation("grup"), type: "group", members }]);
     for (const userId of ["budi", "cici", "dodi"]) {
       await rememberPerson(store.keys, { userId, accountKey: "lama" });
     }
-    expect((await read(3)).changedIds).toEqual([]);
+    expect((await readRoom(store, "grup", 3)).changedIds).toEqual([]);
     for (const userId of ["budi", "cici"]) {
       await rememberPerson(store.keys, { userId, accountKey: "baru" });
     }
-    expect((await read(3)).changedIds).toEqual(["budi"]);
+    expect((await readRoom(store, "grup", 3)).changedIds).toEqual(["budi"]);
+  });
+
+  test("unannouncedIds: anggota grup yang muncul tanpa catatan", async () => {
+    const member = (id: string) => ({
+      id,
+      phone: "+62812",
+      name: id,
+      about: null,
+      avatarKey: null,
+      deliveredSeq: 0,
+      readSeq: 0,
+      role: "member" as const,
+    });
+    const group = { ...conversation("grup"), type: "group" as const };
+    await store.saveConversations([{ ...group, members: [member("budi")] }]);
+    await store.saveConversations([{ ...group, members: [member("budi"), member("eve")] }]);
+    expect((await readRoom(store, "grup", 10)).unannouncedIds).toEqual(["eve"]);
+  });
+
+  test("unannouncedIds kosong selama belum tersinkron", async () => {
+    const member = (id: string) => ({
+      id,
+      phone: "+62812",
+      name: id,
+      about: null,
+      avatarKey: null,
+      deliveredSeq: 0,
+      readSeq: 0,
+      role: "member" as const,
+    });
+    const group = { ...conversation("grup"), type: "group" as const };
+    await store.saveConversations([{ ...group, members: [member("budi")] }]);
+    const members = [member("budi"), member("eve")];
+    await store.saveConversations([{ ...group, members, lastSeq: 2 }]);
+    expect((await readRoom(store, "grup", 10)).unannouncedIds).toEqual([]);
+    await store.saveNewer("grup", page([1, 2], false, "grup"));
+    expect((await readRoom(store, "grup", 10)).unannouncedIds).toEqual(["eve"]);
   });
 
   test("percakapan tidak dikenal", async () => {
@@ -70,6 +107,7 @@ describe("readRoom", () => {
       limit: 10,
       conversation: undefined,
       changedIds: [],
+      unannouncedIds: [],
       messages: [],
       targets: new Map(),
       hasMoreHere: false,

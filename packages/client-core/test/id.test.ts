@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { createId } from "../src/id.ts";
+import { createId, createIdAfter, timeOfId } from "../src/id.ts";
 
 const isV7 = (id: string) => z.uuidv7().safeParse(id).success;
 const timeOf = (id: string) => Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16);
@@ -32,4 +32,18 @@ describe("createId", () => {
   test("tanpa argumen: tetap naik", () => {
     ascending(Array.from({ length: 2000 }, () => createId()));
   });
+});
+
+test("timeOfId: waktu dibuatnya", () => {
+  expect(timeOfId("018bcfe5-6800-7000-8000-000000000000")).toBe(0x018bcfe56800);
+});
+
+test("createIdAfter: lebih besar, tanpa memajukan ID berikutnya", () => {
+  const future = "ffff0000-0000-7000-8000-000000000000";
+  const after = createIdAfter(future);
+  expect(after > future).toBe(true);
+  expect(timeOfId(after)).toBe(timeOfId(future) + 1);
+  expect(createId() < future).toBe(true);
+  const past = createId();
+  expect(createIdAfter(past) > past).toBe(true);
 });

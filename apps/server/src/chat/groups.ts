@@ -222,11 +222,22 @@ export const addMembers = (db: Database, session: Session, id: string, userIds: 
     };
     await tx
       .insert(conversationMembers)
-      .values(found.map((user) => ({ conversationId: id, userId: user.id, ...joined })))
+      .values(
+        found.map((user) => ({
+          conversationId: id,
+          userId: user.id,
+          ...joined,
+        })),
+      )
       // Yang pernah keluar masuk lagi sebagai anggota baru.
       .onConflictDoUpdate({
         target: [conversationMembers.conversationId, conversationMembers.userId],
-        set: joined,
+        set: {
+          ...joined,
+          formerTerms: sql`${conversationMembers.formerTerms} || jsonb_build_array(jsonb_build_object(
+            'joinedSeq', ${conversationMembers.joinedSeq}, 'leftSeq', ${conversationMembers.leftSeq}
+          ))`,
+        },
         setWhere: isNotNull(conversationMembers.leftSeq),
       });
     return [{ type: "added", userIds: found.map((user) => user.id) }];

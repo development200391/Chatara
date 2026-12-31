@@ -2,7 +2,9 @@ import type { Conversation, Member, Message } from "@chatara/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { packFile } from "../src/file.ts";
 import type { KeyStore } from "../src/keyring.ts";
+import { unannouncedIn } from "../src/rules.ts";
 import type { LocalMessage, LocalStore } from "../src/store.ts";
+import { uid } from "./uid.ts";
 
 export const USER = "ani";
 export const A = "percakapan-a";
@@ -129,20 +131,254 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect(await seqs()).toEqual([1, 2, 10]);
     });
 
+    const group = (lastSeq: number, ...members: Member[]) => ({
+      ...conversation(A, lastSeq),
+      type: "group" as const,
+      members,
+    });
+    const leftSeqsOfA = async () => (await store.getConversation(A))?.leftSeqs;
+
     test("anggota yang hilang dari server tetap ada sebagai left", async () => {
       const members = [member(USER, "admin"), member("budi")];
-      await store.saveConversations([{ ...conversation(), members }]);
-      await store.saveConversations([{ ...conversation(), members: [member(USER, "admin")] }]);
+      await store.saveConversations([group(0, ...members)]);
+      await store.saveConversations([group(4, member(USER, "admin"))]);
       expect(await rolesOf()).toEqual([
         [USER, "admin"],
         ["budi", "left"],
       ]);
+      // Tanpa catatan keluar, tidak diketahui kapan keluarnya.
+      expect(await leftSeqsOfA()).toEqual({});
       // Masuk lagi: peran mengikuti server.
-      await store.saveConversations([{ ...conversation(), members }]);
+      await store.saveConversations([group(4, ...members)]);
       expect(await rolesOf()).toEqual([
         [USER, "admin"],
         ["budi", "member"],
       ]);
+    });
+
+    test("chat berdua: anggota yang hilang atau baru tidak mengubah apa pun", async () => {
+      const members = [member(USER), member("budi")];
+      await store.saveConversations([{ ...conversation(), members }]);
+      for (const next of [[member(USER)], [member(USER), member("eve")]]) {
+        await store.saveConversations([{ ...conversation(), members: next }]);
+        expect(await rolesOf()).toEqual([
+          [USER, "member"],
+          ["budi", "member"],
+        ]);
+      }
+    });
+
+    const [ani, budi, cici] = [uid("ani"), uid("budi"), uid("cici")];
+    const added = (seq: number, userId: string): Message => ({
+      ...message(seq),
+      kind: "system",
+      payload: JSON.stringify({ type: "added", userIds: [userId] }),
+    });
+    const unannounced = async () => {
+      const known = await store.getConversation(A);
+      return known ? unannouncedIn(known) : [];
+    };
+    const start = () => store.saveConversations([group(0, member(ani), member(budi))]);
+    const withCici = (lastSeq: number) => group(lastSeq, member(ani), member(budi), member(cici));
+
+    test("anggota baru tanpa catatan diberitahukan, sampai diterima", async () => {
+      await start();
+      expect(await unannounced()).toEqual([]);
+      await store.saveConversations([withCici(0)]);
+      expect(await unannounced()).toEqual([cici]);
+      await store.acceptMembers(A, [cici]);
+      expect(await unannounced()).toEqual([]);
+      // Yang sebelumnya sudah diketahui tidak hilang.
+      expect((await store.getConversation(A))?.announcedIds?.toSorted()).toEqual(
+        [ani, budi, cici].toSorted(),
+      );
+    });
+
+    test("dua tanpa catatan, disetujui satu: yang lain tetap diberitahukan", async () => {
+      const dodi = uid("dodi");
+      await start();
+      await store.saveConversations([
+        group(0, member(ani), member(budi), member(cici), member(dodi)),
+      ]);
+      await store.acceptMembers(A, [cici]);
+      expect(await unannounced()).toEqual([dodi]);
+    });
+
+    test.each<[string, () => Promise<unknown>]>([
+      ["bersamaan", () => store.saveConversations([withCici(1)], [added(1, cici)])],
+      [
+        "lewat receive",
+        async () => {
+          await store.saveConversations([withCici(1)]);
+          await store.receive(added(1, cici));
+        },
+      ],
+      [
+        "lewat saveNewer",
+        async () => {
+          await store.saveConversations([withCici(1)]);
+          await store.saveNewer(A, { messages: [added(1, cici)], hasMore: false });
+        },
+      ],
+    ])("catatan added %s: tidak diberitahukan", async (_name, arrive) => {
+      await start();
+      await arrive();
+      expect(await unannounced()).toEqual([]);
+    });
+
+    const note = (seq: number, event: object, senderId = ani): Message => ({
+      ...message(seq),
+      senderId,
+      kind: "system",
+      payload: JSON.stringify(event),
+    });
+    const gone = (id: string): Member => member(id, "left");
+    const leftSeqOf = async (id: string) => (await leftSeqsOfA())?.[id];
+    const syncedSeq = async () => (await store.getConversation(A))?.syncedSeq;
+
+    test.each([
+      ["removed", (seq: number) => note(seq, { type: "removed", userId: cici })],
+      ["left", (seq: number) => note(seq, { type: "left" }, cici)],
+    ])("keluar dengan catatan %s, muncul lagi tanpa catatan: diberitahukan", async (_n, exit) => {
+      await start();
+      await store.saveConversations([withCici(1)], [added(1, cici)]);
+      await store.receive(exit(2));
+      expect(await leftSeqOf(cici)).toBe(2);
+      await store.saveConversations([withCici(2)]);
+      expect(await unannounced()).toEqual([cici]);
+    });
+
+    test("hilang dari daftar tanpa catatan: tetap dianggap sudah diumumkan", async () => {
+      await start();
+      await store.saveConversations([withCici(1)], [added(1, cici)]);
+      await store.saveConversations([group(1, member(ani), member(budi))]);
+      await store.saveConversations([withCici(1)]);
+      expect(await unannounced()).toEqual([]);
+    });
+
+    test("pertama terlihat sudah keluar: kembalinya diberitahukan", async () => {
+      await store.saveConversations([group(0, member(ani), gone(cici))]);
+      await store.saveConversations([group(0, member(ani), member(cici))]);
+      expect(await unannounced()).toEqual([cici]);
+    });
+
+    test("catatan yang datang bersamaan tersimpan di chat", async () => {
+      await start();
+      await store.saveConversations([withCici(2)], [added(1, cici), added(2, cici)]);
+      expect(await seqs()).toEqual([1, 2]);
+      expect(await syncedSeq()).toBe(2);
+    });
+
+    test.each<[string, () => Message]>([
+      ["bukan system", () => ({ ...added(1, cici), kind: "text" })],
+      ["terkunci", () => ({ ...added(1, cici), enc: 1 })],
+      ["nomornya melompat", () => added(2, cici)],
+      ["percakapan lain", () => ({ ...added(1, cici), conversationId: B })],
+    ])("catatan bersamaan yang %s: tidak disimpan dan tidak dihitung", async (_name, make) => {
+      await start();
+      await store.saveConversations([withCici(2)], [make()]);
+      expect(await seqs()).toEqual([]);
+      expect(await unannounced()).toEqual([cici]);
+    });
+
+    test("catatan yang nomornya sudah lewat atau ID-nya sudah ada tidak dihitung", async () => {
+      await start();
+      await store.receive(message(1));
+      await store.saveConversations([withCici(2)]);
+      expect(await store.receive(added(1, cici))).toBe(true);
+      expect(await store.receive({ ...added(2, cici), id: message(1).id })).toBe(true);
+      expect(await unannounced()).toEqual([cici]);
+      expect(await seqs()).toEqual([1]);
+    });
+
+    test("leftSeqs: pertama terlihat sudah keluar diisi lastSeq", async () => {
+      await store.saveConversations([group(5, member(ani), gone(cici))]);
+      expect(await leftSeqsOfA()).toEqual({ [cici]: 5 });
+    });
+
+    test("leftSeqs: mantan anggota yang baru muncul belakangan tidak diisi", async () => {
+      await start();
+      await store.saveConversations([group(5, member(ani), member(budi), gone(cici))]);
+      expect(await leftSeqsOfA()).toEqual({});
+    });
+
+    test("leftSeqs: catatan keluar, walau orangnya belum ada di daftar", async () => {
+      await start();
+      await store.receive(note(1, { type: "removed", userId: cici }));
+      expect(await leftSeqsOfA()).toEqual({ [cici]: 1 });
+    });
+
+    test("leftSeqs: dibatasi syncedSeq hanya di halaman pertama", async () => {
+      await store.saveConversations([group(9, member(ani), gone(budi))]);
+      await store.saveNewer(A, page([1, 2, 3], true));
+      expect(await leftSeqOf(budi)).toBe(3);
+      await store.saveNewer(A, page([4]));
+      expect(await leftSeqOf(budi)).toBe(3);
+    });
+
+    test("delete dan edit tidak mengubah catatan system", async () => {
+      await start();
+      const system = added(1, cici);
+      await store.receive(system);
+      const change = (seq: number, kind: "edit" | "delete"): Message => ({
+        ...message(seq),
+        senderId: system.senderId,
+        kind,
+        targetId: system.id,
+        payload: kind === "edit" ? "palsu" : "",
+      });
+      await store.receive(change(2, "edit"));
+      await store.receive(change(3, "delete"));
+      expect(await store.erase([remove(system.id, system.senderId)])).toEqual([]);
+      expect(await store.listMessages(A, 10)).toEqual([{ ...system, status: "sent" }]);
+    });
+
+    test("catatan di halaman lama tidak mengubah anggota", async () => {
+      await store.saveConversations([group(5, member(ani), member(budi))]);
+      await store.saveNewer(A, page([5], true));
+      await store.saveConversations([withCici(5)]);
+      await store.saveOlder(A, { messages: [added(4, cici)], hasMore: true });
+      expect(await seqs()).toEqual([4, 5]);
+      expect(await unannounced()).toEqual([cici]);
+    });
+    test("acceptMembers untuk percakapan tidak dikenal tidak menambah apa pun", async () => {
+      await store.acceptMembers(A, [cici]);
+      expect(await store.getConversation(A)).toBeUndefined();
+    });
+  });
+
+  describe("nomor dari server", () => {
+    const inserted = (seq: number) => ({ ...message(seq), id: "sisipan" });
+
+    test("receive: nomor yang sudah lewat berhasil tanpa menyimpan", async () => {
+      await store.saveConversations([conversation()]);
+      await store.receive(message(1));
+      await store.receive(message(2));
+      expect(await store.receive(inserted(1))).toBe(true);
+      expect(await seqs()).toEqual([1, 2]);
+      expect(await bounds()).toEqual([1, 2, 2, false]);
+    });
+
+    test("saveNewer dan saveOlder membuang yang di luar rentangnya", async () => {
+      await store.saveConversations([conversation(A, 6)]);
+      await store.saveNewer(A, page([5, 6], true));
+      await store.saveNewer(A, { messages: [inserted(6), message(7)], hasMore: false });
+      expect(await seqs()).toEqual([5, 6, 7]);
+      const older = { ...message(5), id: "sisipan-lama" };
+      await store.saveOlder(A, { messages: [message(4), older], hasMore: true });
+      expect(await seqs()).toEqual([4, 5, 6, 7]);
+    });
+
+    test.each([
+      ["terbalik", [6, 5]],
+      ["kembar", [5, 5]],
+    ])("halaman %s ditolak utuh", async (_name, order) => {
+      await store.saveConversations([conversation(A, 8)]);
+      await expect(store.saveNewer(A, page(order))).rejects.toThrow("Urutan");
+      expect(await seqs()).toEqual([]);
+      await store.saveNewer(A, page([7, 8], true));
+      await expect(store.saveOlder(A, page(order))).rejects.toThrow("Urutan");
+      expect(await seqs()).toEqual([7, 8]);
     });
   });
 
@@ -434,8 +670,10 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
         name: "a.pdf",
         secret: { key: "A".repeat(43), digest: "" },
       };
-      const document = { ...message(1), kind: "file", payload: packFile(file) };
-      await fill(document, message(2), change(3, "edit", 2), reply(4, 2), reply(5, 1));
+      // ID file sama dengan ID pesannya.
+      const document = { ...message(1), id: file.id, kind: "file", payload: packFile(file) };
+      const toDocument = { ...message(5), targetId: document.id };
+      await fill(document, message(2), change(3, "edit", 2), reply(4, 2), toDocument);
 
       const deletes = [remove(document.id), remove(message(2).id), remove("tidak-ada")];
       expect(await store.erase(deletes)).toEqual([file.id]);
@@ -552,11 +790,69 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
 
     test("pesan sendiri yang pending menjadi sent tanpa dobel", async () => {
       await store.saveConversations([conversation()]);
-      const sent = message(1);
-      await store.addPending(pending(sent.id));
+      const sent = { ...message(1), senderId: USER, payload: "dari server" };
+      const waiting = pending(sent.id);
+      await store.addPending(waiting);
       await store.receive(sent);
-      expect(await store.listMessages(A, 100)).toEqual([{ ...sent, status: "sent" }]);
+      // Nomor dan waktunya dari server, isinya tetap yang ditulis di sini.
+      expect(await store.listMessages(A, 100)).toEqual([
+        { ...waiting, seq: 1, createdAt: sent.createdAt, status: "sent" },
+      ]);
       expect(await store.listOutbox()).toEqual([]);
+    });
+
+    test("pending dengan ID sama dari pengirim atau percakapan lain tidak berubah", async () => {
+      await store.saveConversations([conversation(), conversation(B)]);
+      await store.addPending(pending("p1"));
+      await store.receive({ ...message(1), id: "p1", payload: "palsu" });
+      await store.receive({ ...message(1, B), id: "p1", senderId: USER, payload: "palsu" });
+      expect(await store.listOutbox()).toEqual([pending("p1")]);
+      expect(await store.listMessages(B, 10)).toEqual([]);
+    });
+  });
+
+  describe("pesan yang sudah ada tidak diganti", () => {
+    const kept = { ...message(2), status: "sent" as const };
+    const changes: [string, Partial<Message>][] = [
+      ["dikosongkan", { payload: "" }],
+      ["diganti isinya", { payload: "palsu", senderId: "eve" }],
+    ];
+    const arrivals: [string, (changed: Message) => Promise<unknown>][] = [
+      ["receive", (changed) => store.receive(changed)],
+      ["saveNewer", (changed) => store.saveNewer(A, { messages: [changed], hasMore: false })],
+    ];
+    const fill = async () => {
+      await store.saveConversations([conversation(A, 2), conversation(B)]);
+      await store.saveNewer(A, page([2], true));
+    };
+
+    describe.each(arrivals)("%s", (_name, arrive) => {
+      test.each(changes)("tidak bisa %s", async (_change, extra) => {
+        await fill();
+        await arrive({ ...message(2), ...extra });
+        expect(await store.listMessages(A, 10)).toEqual([kept]);
+      });
+
+      test("tidak bisa dipindah nomornya", async () => {
+        await fill();
+        await arrive({ ...message(3), id: kept.id });
+        expect(await store.listMessages(A, 10)).toEqual([kept]);
+      });
+    });
+
+    test("tidak bisa dipindah percakapannya", async () => {
+      await fill();
+      await store.receive({ ...message(1, B), id: kept.id });
+      await store.saveNewer(B, { messages: [{ ...message(2, B), id: kept.id }], hasMore: false });
+      expect(await store.listMessages(A, 10)).toEqual([kept]);
+      expect(await store.listMessages(B, 10)).toEqual([]);
+    });
+
+    test("saveOlder tidak bisa memindah atau mengganti", async () => {
+      await fill();
+      const moved = { ...message(1), id: kept.id, payload: "palsu" };
+      await store.saveOlder(A, { messages: [moved], hasMore: false });
+      expect(await store.listMessages(A, 10)).toEqual([kept]);
     });
   });
 
@@ -836,7 +1132,14 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       ];
       const saved: Conversation = { ...conversation(), title: text, members };
       await store.saveConversations([saved]);
-      expect(await store.getConversation(A)).toEqual({ ...saved, syncedSeq: 0, hasOlder: false });
+      expect(await store.getConversation(A)).toEqual({
+        ...saved,
+        leftSeqs: { budi: 0 },
+        // Yang sudah keluar tidak dianggap diumumkan.
+        announcedIds: [USER],
+        syncedSeq: 0,
+        hasOlder: false,
+      });
       expect((await store.listChats())[0]?.conversation.members).toEqual(members);
     });
 

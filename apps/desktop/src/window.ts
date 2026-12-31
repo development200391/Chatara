@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { BrowserWindow, Menu, type MenuItemConstructorOptions, nativeTheme } from "electron";
-import { ORIGIN } from "./routes.ts";
+import { isOwnPage, ORIGIN } from "./routes.ts";
 
 const editItems: MenuItemConstructorOptions[] = [
   { role: "cut", label: "Potong" },
@@ -56,7 +56,7 @@ export function createWindow() {
   const { webContents } = window;
   webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   webContents.on("will-navigate", (event) => {
-    if (new URL(event.url).origin !== ORIGIN) event.preventDefault();
+    if (!isOwnPage(event.url)) event.preventDefault();
   });
   webContents.on("context-menu", (_event, { isEditable, selectionText }) => {
     if (isEditable) Menu.buildFromTemplate(editItems).popup({ window });

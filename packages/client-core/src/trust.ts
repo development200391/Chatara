@@ -1,4 +1,4 @@
-import type { KeyOwner } from "@chatara/shared";
+import type { KeyOwner, Message } from "@chatara/shared";
 import type { KeyStore } from "./keyring.ts";
 
 /** Kunci akun seseorang yang pernah terlihat. */
@@ -40,6 +40,21 @@ export async function rememberPerson(
   if (mayBeFormer && known?.former.includes(accountKey)) return;
   const former = known ? [...known.former, known.accountKey] : [];
   await save(store, userId, { accountKey, former, ...(known && { changedAt: Date.now() }) });
+}
+
+/** Ditambahkan perangkat ini ke isi pesan yang dikunci dengan kunci akun yang sudah diganti. */
+export const OLD_KEY = { oldKey: true };
+
+/**
+ * Pengirimnya sudah punya kunci akun lain saat pesan ini dibuka. Biasanya hanya pesan lama, tetapi
+ * bisa juga dari orang yang memegang HP lamanya.
+ */
+export function hasOldKey({ payload }: Pick<Message, "payload">): boolean {
+  try {
+    return JSON.parse(payload).oldKey === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Yang kunci akunnya berubah, dan pengguna belum tahu. */

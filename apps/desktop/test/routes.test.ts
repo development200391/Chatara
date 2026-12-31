@@ -1,6 +1,13 @@
 import { join, resolve, sep } from "node:path";
 import { describe, expect, test } from "vitest";
-import { contentPolicy, fileFor, isForServer } from "../src/routes.ts";
+import {
+  answerPolicy,
+  contentPolicy,
+  fileFor,
+  isForServer,
+  isOwnPage,
+  ORIGIN,
+} from "../src/routes.ts";
 
 const FOLDER = resolve("web");
 
@@ -69,4 +76,29 @@ describe("contentPolicy", () => {
     ]);
     expect(contentPolicy("https://chat.contoh.id")).not.toContain("'unsafe-eval'");
   });
+});
+
+describe("isOwnPage", () => {
+  test.each(["/", "/#", "/#/chat/abc", "/#/a?b=1#c"])("%s halaman sendiri", (path) => {
+    expect(isOwnPage(`${ORIGIN}${path}`)).toBe(true);
+  });
+
+  test.each([
+    ORIGIN,
+    `${ORIGIN}/v1/files/abc`,
+    `${ORIGIN}/api/files`,
+    `${ORIGIN}/index.html`,
+    `${ORIGIN}/?a=1`,
+    `${ORIGIN}/?a=1#/chat`,
+    `${ORIGIN}.jahat.id/`,
+    "app://lain/",
+    "https://chatara/",
+    "https://jahat.id/#app://chatara/",
+  ])("%s bukan halaman sendiri", (url) => {
+    expect(isOwnPage(url)).toBe(false);
+  });
+});
+
+test("jawaban server dilarang memuat apa pun dan dikurung sandbox", () => {
+  expect(answerPolicy.split("; ")).toEqual(["default-src 'none'", "sandbox"]);
 });

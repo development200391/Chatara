@@ -46,6 +46,9 @@ export const callRecordSchema = z.object({
   seconds: z.number().int().min(0),
 });
 
+export const incomingCallSchema = startCallSchema.extend({ callerId: idSchema });
+export const callEndSchema = z.object({ callId: idSchema, outcome: callOutcomeSchema });
+
 export type CallKind = z.infer<typeof callKindSchema>;
 export type StartCall = z.infer<typeof startCallSchema>;
 export type CallSignal = z.infer<typeof callSignalSchema>;
@@ -53,7 +56,5 @@ export type IceServer = z.infer<typeof iceServerSchema>;
 export type CallReply = z.infer<typeof callReplySchema>;
 export type CallOutcome = z.infer<typeof callOutcomeSchema>;
 export type CallRecord = z.infer<typeof callRecordSchema>;
-
-export interface IncomingCall extends StartCall {
-  callerId: string;
-}
+export type IncomingCall = z.infer<typeof incomingCallSchema>;
+export type CallEnd = z.infer<typeof callEndSchema>;

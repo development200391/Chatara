@@ -13,6 +13,12 @@ export function fileFor(folder: string, pathname: string): string | undefined {
   return pathname === "/" ? join(folder, "index.html") : file;
 }
 
+/** Aplikasinya hanya satu halaman, dan yang berubah hanya bagian setelah "#". */
+export const isOwnPage = (url: string) => url.replace(/#.*/, "") === `${ORIGIN}/`;
+
+/** Jawaban server hanya data. Kalau sampai terbuka sebagai halaman, isinya tidak boleh berjalan. */
+export const answerPolicy = "default-src 'none'; sandbox";
+
 /** Halamannya hanya boleh menjalankan kode dari aplikasi ini sendiri. */
 export const contentPolicy = (serverUrl: string) =>
   [

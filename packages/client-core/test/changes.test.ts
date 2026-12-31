@@ -6,6 +6,7 @@ import { countsAsUnread, erasedBy, isLocked, isOpened, withChanges } from "../sr
 import type { LocalConversation, LocalMessage } from "../src/store.ts";
 import { packText } from "../src/text.ts";
 import { conversation, message, USER } from "./storeContract.ts";
+import { uid } from "./uid.ts";
 
 const sent = (seq: number, extra: Partial<LocalMessage> = {}): LocalMessage => ({
   ...message(seq),
@@ -32,16 +33,20 @@ describe("withChanges", () => {
         ...target,
         payload: "tiga",
         isEdited: true,
+        editId: changes[0]?.id,
         isChanging: false,
       });
     }
   });
 
-  test("yang belum terkirim menang atas yang terkirim; antar sesamanya menurut ID", () => {
-    const first = unsent(edit(8, "baru", { id: "b" }));
-    const second = unsent(edit(9, "terbaru", { id: "c" }));
-    expect(applied(first, edit(5, "lama"))).toMatchObject({ payload: "baru", isChanging: true });
-    expect(applied(second, first)).toMatchObject({ payload: "terbaru" });
+  test("edit diurutkan dari ID, bukan urutan server", () => {
+    // Nomor dari server terbalik dari urutan penulisannya.
+    const older = edit(9, "lama", { id: "a" });
+    const newer = edit(2, "baru", { id: "b" });
+    expect(applied(newer, older)).toMatchObject({ payload: "baru" });
+    expect(applied(older, newer)).toMatchObject({ payload: "baru" });
+    const waiting = unsent(edit(3, "terbaru", { id: "c" }));
+    expect(applied(waiting, newer)).toMatchObject({ payload: "terbaru", isChanging: true });
   });
 
   test("delete menang atas edit sesudahnya", () => {
@@ -68,9 +73,20 @@ describe("withChanges", () => {
     expect(applied(edit(2, ""), remove(3), edit(4, ""))).toMatchObject({ payload: "" });
   });
 
-  test("pesan yang sudah kosong tetap kosong", () => {
+  test("kosong tanpa perintah hapus: isinya tidak tersedia, bukan dihapus", () => {
     const erased = sent(1, { payload: "" });
-    expect(withChanges([erased], [edit(2, "hidup lagi")])).toEqual([erased]);
+    for (const changes of [[], [edit(2, "hidup lagi")]]) {
+      const [result] = withChanges([erased], changes);
+      expect(result).toEqual({ ...erased, isMissing: true });
+      expect(describeMissing(result as LocalMessage)).toBe("Isi pesan ini tidak tersedia");
+    }
+  });
+
+  test("kosong dengan perintah hapus: memang dihapus", () => {
+    const erased = sent(1, { payload: "" });
+    const [result] = withChanges([erased], [remove(2)]);
+    expect(result).toEqual(erased);
+    expect(describeMissing(result as LocalMessage)).toBe("Pesan ini dihapus");
   });
 });
 
@@ -103,8 +119,10 @@ test("progressOf: menunggu selama editnya belum sampai", () => {
 });
 
 const own = sent(1, { senderId: USER });
+/** File hanya dikenali kalau ID pesannya sah. */
+const ownPhoto = { ...own, id: uid("foto"), kind: "image" };
 const photo = packFile({
-  id: "01890a5d-ac96-774b-bcce-b302099a8057",
+  id: uid("foto"),
   size: 1,
   kind: "image",
   mime: "image/jpeg",
@@ -116,7 +134,7 @@ const photo = packFile({
 
 test.each<[string, LocalMessage, string[]]>([
   ["teks sendiri", own, ["reply", "edit", "delete"]],
-  ["foto sendiri", { ...own, kind: "image", payload: photo }, ["reply", "delete"]],
+  ["foto sendiri", { ...ownPhoto, payload: photo }, ["reply", "delete"]],
   ["pesan orang lain", target, ["reply"]],
   ["sudah dihapus", { ...own, payload: "" }, []],
   ["belum terkirim", unsent(own), []],
@@ -128,7 +146,7 @@ test.each<[string, LocalMessage, string[]]>([
 test("quoteOf: nama pengirim, isi terakhir, dihapus, atau tidak ada", () => {
   const text = { ...target, payload: packText("Halo") };
   expect(quoteOf(text, chat, USER)).toEqual({ sender: "Budi", text: "Halo" });
-  expect(quoteOf({ ...own, kind: "image", payload: photo }, chat, USER)).toEqual({
+  expect(quoteOf({ ...ownPhoto, payload: photo }, chat, USER)).toEqual({
     sender: "Kamu",
     text: "Foto",
   });

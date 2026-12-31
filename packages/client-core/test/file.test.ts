@@ -24,18 +24,19 @@ const document = { ...base, kind: "file", name: "laporan akhir.pdf" } as const;
 const all: Attachment[] = [photo, video, voice, document];
 
 const unpack = (kind: string, file: object) =>
-  unpackFile({ kind, payload: JSON.stringify({ file }) });
+  unpackFile({ id: base.id, kind, payload: JSON.stringify({ file }) });
 
 describe("packFile dan unpackFile", () => {
-  test.each(all)("$kind: isinya kembali utuh, tanpa kind di payload", (file) => {
+  test.each(all)("$kind: isinya kembali utuh, tanpa id dan kind di payload", (file) => {
     const payload = packFile(file);
     expect(JSON.parse(payload).file).not.toHaveProperty("kind");
-    expect(unpackFile({ kind: file.kind, payload })).toEqual(file);
+    expect(JSON.parse(payload).file).not.toHaveProperty("id");
+    expect(unpackFile({ id: file.id, kind: file.kind, payload })).toEqual(file);
   });
 
   test("susunan isi foto yang dikirim tetap terbaca", () => {
     const payload = `{"file":{"id":"${base.id}","size":5,"mime":"image/jpeg","width":2,"height":3,"preview":"","secret":{"key":"${secret.key}","digest":""}}}`;
-    expect(unpackFile({ kind: "image", payload })).toEqual({
+    expect(unpackFile({ id: base.id, kind: "image", payload })).toEqual({
       kind: "image",
       id: base.id,
       size: 5,
@@ -70,7 +71,8 @@ describe("packFile dan unpackFile", () => {
   test.each(["", "bukan JSON", "null", "{}", '{"file":1}'])(
     "isi rusak %j: undefined",
     (payload) => {
-      for (const { kind } of all) expect(unpackFile({ kind, payload })).toBeUndefined();
+      for (const { kind } of all)
+        expect(unpackFile({ id: base.id, kind, payload })).toBeUndefined();
     },
   );
 
@@ -82,8 +84,6 @@ describe("packFile dan unpackFile", () => {
     [voice, { mime: "audio/html" }],
     [voice, { mime: "audio/svg+xml" }],
     [voice, { mime: "audio/mpeg" }],
-    [photo, { id: "../../rahasia" }],
-    [document, { id: "../../rahasia" }],
     [document, { size: 0 }],
     [document, { name: 5 }],
     [photo, { width: 0 }],
@@ -94,6 +94,18 @@ describe("packFile dan unpackFile", () => {
     [voice, { duration: undefined }],
   ])("menolak %o dengan %o", (file, wrong) => {
     expect(unpack(file.kind, { ...file, ...wrong })).toBeUndefined();
+  });
+
+  test("ID diambil dari pesannya, walau payload memuat id lain", () => {
+    for (const file of all) {
+      expect(unpack(file.kind, { ...file, id: createId() })?.id).toBe(base.id);
+      expect(unpack(file.kind, { ...file, id: "../../rahasia" })?.id).toBe(base.id);
+    }
+  });
+
+  test("ID pesan yang bukan UUID: undefined", () => {
+    const payload = packFile(photo);
+    expect(unpackFile({ id: "../../rahasia", kind: "image", payload })).toBeUndefined();
   });
 
   test.each([

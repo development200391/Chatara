@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { net, protocol, session } from "electron";
 import { serverUrl } from "./config.ts";
-import { contentPolicy, fileFor, isForServer, ORIGIN, SCHEME } from "./routes.ts";
+import { answerPolicy, contentPolicy, fileFor, isForServer, ORIGIN, SCHEME } from "./routes.ts";
 
 const FOLDER = join(__dirname, "web");
 const PERMISSIONS = ["media", "notifications", "clipboard-sanitized-write"];
@@ -24,7 +24,12 @@ export function servePage() {
       const { method, headers, body, signal } = request;
       // Diteruskan dari sini, jadi server tidak perlu mengizinkan alamat asal lain.
       const init = { method, headers, body, signal, duplex: "half" };
-      return net.fetch(serverUrl + pathname + search, init as RequestInit);
+      const answer = await net.fetch(serverUrl + pathname + search, init as RequestInit);
+      const { status, statusText } = answer;
+      const answerHeaders = new Headers(answer.headers);
+      answerHeaders.set("content-security-policy", answerPolicy);
+      answerHeaders.set("x-content-type-options", "nosniff");
+      return new Response(answer.body, { status, statusText, headers: answerHeaders });
     }
     const file = fileFor(FOLDER, pathname);
     if (!file) return new Response(null, { status: 404 });

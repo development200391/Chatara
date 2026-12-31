@@ -11,6 +11,7 @@ import {
 import type { Socket } from "socket.io-client";
 import { z } from "zod";
 import { ShownError } from "./api.ts";
+import { listen } from "./events.ts";
 import { createId } from "./id.ts";
 import type { Signals } from "./signals.ts";
 
@@ -395,16 +396,16 @@ export function createCalls(
     limitRinging(begin({ id, conversationId, kind, phase: "incoming" }));
   }
 
-  socket.on("call:incoming", (incoming, reply) => {
+  listen(socket, "call:incoming", (incoming, reply) => {
     reply({ visible: isVisible() });
     receive(incoming);
   });
 
-  socket.on("call:answered", (id) => {
+  listen(socket, "call:answered", (id) => {
     if (session && call?.id === id && call.phase === "ringing") connect(session);
   });
 
-  socket.on("call:signal", ({ callId, data }) => {
+  listen(socket, "call:signal", ({ callId, data }) => {
     if (!session || call?.id !== callId) return;
     const { conversationId } = call;
     const current = session;
@@ -421,7 +422,7 @@ export function createCalls(
     });
   });
 
-  socket.on("call:ended", ({ callId, outcome }) => {
+  listen(socket, "call:ended", ({ callId, outcome }) => {
     if (waiting?.id === callId) waiting = undefined;
     if (call?.id !== callId) return;
     // Juga saat diangkat di perangkat lain.

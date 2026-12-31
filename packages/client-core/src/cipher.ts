@@ -22,7 +22,7 @@ import {
 } from "@chatara/shared";
 import { z } from "zod";
 import type { DeviceKeys, Keyring, KeyStore } from "./keyring.ts";
-import { knownAccountKey, rememberPerson } from "./trust.ts";
+import { knownAccountKey, OLD_KEY, rememberPerson } from "./trust.ts";
 
 /** Kunci percakapan diganti setelah sebanyak ini pesan, atau selama ini. */
 const GROUP_MESSAGES = 100;
@@ -60,8 +60,13 @@ const openedSchema = z.object({
 
 /** Isi kiriman antar perangkat. */
 const parcelContentSchema = z.discriminatedUnion("type", [
-  /** Kunci untuk membuka pesan dari `senderId`. */
-  z.object({ type: z.literal("key"), senderId: z.string(), key: z.string() }),
+  /** Kunci untuk membuka pesan dari `senderId`, yang saat itu memakai kunci akun `accountKey`. */
+  z.object({
+    type: z.literal("key"),
+    senderId: z.string(),
+    accountKey: z.string(),
+    key: z.string(),
+  }),
   /** Meminta kunci yang tidak pernah sampai. */
   z.object({
     type: z.literal("request"),
@@ -76,6 +81,9 @@ const parcelSchema = z.intersection(
   parcelContentSchema,
 );
 type ParcelContent = z.infer<typeof parcelContentSchema>;
+
+/** Isi satu cadangan. */
+const backupSchema = z.object({ accountKey: z.string(), key: z.string() });
 
 /** Kunci percakapan milik perangkat ini, untuk satu percakapan. */
 interface OwnGroup {
@@ -95,6 +103,8 @@ interface Inbound {
   inbound: SealedInbound;
   /** Pesan sebelum nomor ini tidak bisa dibuka. */
   firstIndex: number;
+  /** Kunci akun pengirimnya saat kunci ini dibuat. */
+  accountKey: string;
 }
 
 /** Kunci yang belum dititipkan ke server. */
@@ -118,6 +128,8 @@ interface KeyRequest {
 const inboundName = ({ senderId, groupId }: GroupKey) => `inbound:${senderId}:${groupId}`;
 const audienceName = (groupId: string) => `audience:${groupId}`;
 const sessionName = (identityKey: string) => `session:${identityKey}`;
+/** Ada kiriman dari perangkat itu yang tidak bisa dibuka, jadi perlu sesi baru. */
+const brokenName = (identityKey: string) => `broken:${identityKey}`;
 
 /** `undefined` kalau isinya tidak bisa dibuka. Kesalahan lain tetap dilempar. */
 function attempt<T>(run: () => T): T | undefined {
@@ -238,6 +250,10 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     return { userId: owner.userId, accountKey: owner.accountKey };
   }
 
+  /** `undefined` kalau orang ini belum pernah terlihat. */
+  const accountKeyOf = async (id: string) =>
+    id === userId ? (await keyring.ownAccount()).accountKey : knownAccountKey(store, id);
+
   /** Daftar perangkat dari server, tanpa yang tanda tangannya tidak cocok. */
   async function findRoster(conversationId: string): Promise<CheckedRoster> {
     const known = rosters.get(conversationId);
@@ -267,7 +283,7 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     throw new Error("Anggotanya belum sama dengan yang ada di server");
   }
 
-  /** Memulai sesi dengan perangkat yang belum pernah dikirimi. */
+  /** Memulai sesi baru. Hasilnya hanya untuk perangkat yang masih punya kunci sekali pakai. */
   async function startSessions(conversationId: string, targets: Target[]) {
     const { device } = await keyring.openDevice();
     const sessions = new Map<string, SealedSession>();
@@ -295,12 +311,18 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     content: ParcelContent,
   ): Promise<Target[]> {
     const sessions = new Map<string, SealedSession[]>();
-    for (const { identityKey } of targets) {
-      sessions.set(identityKey, (await draft.read(sessionName(identityKey))) ?? []);
+    const strangers: Target[] = [];
+    for (const target of targets) {
+      const { identityKey } = target;
+      const known = (await draft.read<SealedSession[]>(sessionName(identityKey))) ?? [];
+      sessions.set(identityKey, known);
+      const isBroken = await draft.read<boolean>(brokenName(identityKey));
+      if (known.length === 0 || isBroken) strangers.push(target);
     }
-    const strangers = targets.filter(({ identityKey }) => !sessions.get(identityKey)?.length);
     for (const [identityKey, session] of await startSessions(conversationId, strangers)) {
-      sessions.set(identityKey, [session]);
+      const known = sessions.get(identityKey) ?? [];
+      sessions.set(identityKey, [session, ...known].slice(0, SESSIONS_MAX));
+      draft.set(brokenName(identityKey), false);
     }
 
     const reached: Target[] = [];
@@ -325,13 +347,13 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
   async function keepInbound(
     draft: Draft,
     group: GroupKey,
-    { inbound, firstIndex }: Inbound,
+    { inbound, firstIndex, accountKey }: Inbound,
     isBackedUp = false,
   ) {
     const name = inboundName(group);
     const known = await draft.read<Inbound>(name);
     if (known && known.firstIndex <= firstIndex) return;
-    draft.set(name, { inbound, firstIndex });
+    draft.set(name, { inbound, firstIndex, accountKey });
     if (isBackedUp) return;
     const waiting = (await draft.read<UnsavedKey[]>("unsaved")) ?? [];
     const others = waiting.filter((each) => inboundName(each) !== name);
@@ -354,7 +376,12 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
       if (isCurrent) return { own: known, audience };
     }
     const { group, id, inbound, firstIndex } = crypto("newGroup", {});
-    await keepInbound(draft, { senderId: userId, groupId: id }, { inbound, firstIndex });
+    const { accountKey } = await keyring.ownAccount();
+    await keepInbound(
+      draft,
+      { senderId: userId, groupId: id },
+      { inbound, firstIndex, accountKey },
+    );
     const own: OwnGroup = { group, id, createdAt: Date.now(), count: 0, devices: [] };
     return { own, audience: {} };
   }
@@ -383,8 +410,9 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     const group = { senderId: userId, groupId: own.id };
     const known = await draft.read<Inbound>(inboundName(group));
     if (!known) throw new Error("Kunci percakapan sendiri tidak ada");
-    const { key } = crypto("exportGroup", { inbound: known.inbound, from: own.count });
-    const content = { type: "key", senderId: userId, key } as const;
+    const { inbound, accountKey } = known;
+    const { key } = crypto("exportGroup", { inbound, from: own.count });
+    const content = { type: "key", senderId: userId, accountKey, key } as const;
     const reached = await post(draft, conversationId, missing, content);
     return { ...own, devices: [...own.devices, ...reached.map((each) => each.identityKey)] };
   }
@@ -405,7 +433,8 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
 
   /** `undefined` kalau belum bisa dibuka, atau isinya tidak cocok dengan yang dikatakan server. */
   async function openMessage<Each extends AnyMessage>(message: Each): Promise<Each | undefined> {
-    // Isinya sudah dihapus pengirimnya. Perintah hapusnya sendiri tidak pernah kosong.
+    // Dikosongkan server, biasanya karena sudah dihapus. Perintah hapusnya sendiri tidak pernah
+    // kosong, dan dari situlah diketahui apakah pengirimnya memang menghapusnya.
     if (message.payload === "" && message.kind !== "delete") return { ...message, enc: 0 };
     // Hanya catatan dari server sendiri yang boleh tidak terkunci.
     if (message.enc === 0) return ["system", "call"].includes(message.kind) ? message : undefined;
@@ -414,7 +443,7 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     const { senderId } = message;
     const known = await read<Inbound>(inboundName({ senderId, groupId: sealed.group }));
     if (!known) return undefined;
-    const { inbound } = known;
+    const { inbound, accountKey } = known;
     const text = attempt(() => crypto("decryptGroup", { inbound, body: sealed.body }))?.text;
     const opened = text === undefined ? undefined : parseJson(openedSchema, text);
     const isGenuine =
@@ -426,7 +455,13 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
       opened.targetId === message.targetId &&
       (opened.content === null) === (message.kind === "delete");
     if (!isGenuine) return undefined;
-    const payload = opened.content === null ? "" : JSON.stringify(opened.content);
+    const latest = await accountKeyOf(senderId);
+    const isOld = latest !== undefined && latest !== accountKey;
+    if (opened.content === null) {
+      // Tidak ada tempat untuk menandainya, dan HP lama tidak boleh bisa menghapus pesan.
+      return isOld ? undefined : { ...message, enc: 0, payload: "" };
+    }
+    const payload = JSON.stringify({ ...opened.content, ...(isOld && OLD_KEY) });
     return { ...message, enc: 0, payload };
   }
 
@@ -447,11 +482,13 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
         ? attempt(() => crypto("acceptSession", { device: own.device, identityKey, message }))
         : undefined;
     if (!accepted) {
-      // Sesinya rusak. Kiriman berikutnya ke perangkat itu memulai sesi baru.
-      draft.set(name, []);
+      // Kiriman berikutnya ke perangkat itu memulai sesi baru. Yang lama tetap disimpan, karena
+      // bisa jadi hanya kiriman ini yang rusak.
+      draft.set(brokenName(identityKey), true);
       return undefined;
     }
     draft.setDevice({ ...own, device: accepted.device });
+    draft.set(brokenName(identityKey), false);
     draft.set(name, [accepted.session, ...sessions].slice(0, SESSIONS_MAX));
     return accepted.text;
   }
@@ -471,8 +508,11 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     // Kunci milik orang lain hanya diterima dari perangkat sendiri.
     const { senderId, key } = parcel;
     if (senderId !== target.userId && target.userId !== userId) return undefined;
+    const { accountKey } = senderId === target.userId ? target : parcel;
     const imported = attempt(() => crypto("importGroup", { key }));
-    if (imported) await keepInbound(draft, { senderId, groupId: imported.id }, imported);
+    if (imported) {
+      await keepInbound(draft, { senderId, groupId: imported.id }, { ...imported, accountKey });
+    }
     return undefined;
   }
 
@@ -491,8 +531,10 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
     }
     const known = await read<Inbound>(inboundName({ senderId, groupId }));
     if (!known) return;
-    const { key } = crypto("exportGroup", { inbound: known.inbound, from });
-    await post(createDraft(), conversationId, [target], { type: "key", senderId, key });
+    const { inbound, accountKey } = known;
+    const { key } = crypto("exportGroup", { inbound, from });
+    const content = { type: "key", senderId, accountKey, key } as const;
+    await post(createDraft(), conversationId, [target], content);
   }
 
   async function emptyInbox() {
@@ -537,9 +579,13 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
         for (const { senderId, groupId, body } of backups) {
           const group = { senderId, groupId };
           const id = inboundName(group);
-          const backup = attempt(() => crypto("openBackup", { account, id, body }));
-          const imported = backup && attempt(() => crypto("importGroup", { key: backup.text }));
-          if (imported?.id === groupId) await keepInbound(draft, group, imported, true);
+          const text = attempt(() => crypto("openBackup", { account, id, body }))?.text;
+          const backup = text === undefined ? undefined : parseJson(backupSchema, text);
+          if (!backup) continue;
+          const { accountKey, key } = backup;
+          const imported = attempt(() => crypto("importGroup", { key }));
+          if (imported?.id !== groupId) continue;
+          await keepInbound(draft, group, { ...imported, accountKey }, true);
         }
         await draft.save();
       });
@@ -613,10 +659,13 @@ export function createCipher({ userId, api, store, crypto, keyring }: CipherOpti
       const backups: KeyBackup[] = [];
       for (const { firstIndex, ...group } of some) {
         const id = inboundName(group);
-        const { inbound } = (await read<Inbound>(id)) ?? {};
-        const exported = inbound && attempt(() => crypto("exportGroup", { inbound }));
+        const known = await read<Inbound>(id);
+        if (!known) continue;
+        const { inbound, accountKey } = known;
+        const exported = attempt(() => crypto("exportGroup", { inbound }));
         if (!exported) continue;
-        const { body } = crypto("sealBackup", { account, id, text: exported.key });
+        const text = JSON.stringify({ accountKey, key: exported.key });
+        const { body } = crypto("sealBackup", { account, id, text });
         backups.push({ ...group, firstIndex, body });
       }
       if (backups.length > 0) await api.saveBackups(backups);

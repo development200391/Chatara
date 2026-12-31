@@ -233,6 +233,91 @@ describe.skipIf(!hasServices)("grup", () => {
     expect((await send(sb.socket, id)).ok).toBe(true);
   });
 
+  test("bagi yang sudah keluar, anggota yang masuk lagi tetap left", async () => {
+    const { a, b, c, id } = await group();
+    const d = await login();
+    ok(await remove(b, id));
+    ok(await remove(a, id, c));
+    ok(await add(a, id, c, d));
+    ok(await setRole(a, id, c, "admin"));
+
+    const old = await find(b, id);
+    expect(roleOf(old, a)).toBe("admin");
+    expect(roleOf(old, c)).toBe("left");
+    // Yang baru pertama kali masuk setelah `b` keluar tidak terlihat.
+    expect(roleOf(old, d)).toBeUndefined();
+
+    // Keluar lalu masuk sekali lagi tidak membuatnya terlihat.
+    ok(await remove(d, id));
+    ok(await add(a, id, d));
+    expect(roleOf(await find(b, id), d)).toBeUndefined();
+
+    const now = await find(a, id);
+    expect([c, d].map((who) => roleOf(now, who))).toEqual(["admin", "member"]);
+    expect(roleOf(now, b)).toBe("left");
+  });
+
+  test("yang tidak pernah bersama tidak terlihat, walau lalu masuk lagi", async () => {
+    const { a, b: budi, id } = await group();
+    const ani = await login();
+    ok(await remove(budi, id));
+    ok(await add(a, id, ani));
+    ok(await remove(ani, id));
+    ok(await add(a, id, budi));
+
+    const view = await find(ani, id);
+    expect(roleOf(view, a)).toBe("admin");
+    expect(roleOf(view, budi)).toBeUndefined();
+    expect(JSON.stringify(view)).not.toContain(budi.user.phone);
+  });
+
+  test.each([
+    ["Ani keluar dulu", ["ani", "budi"]],
+    ["Budi keluar dulu", ["budi", "ani"]],
+  ])("pernah bersama, %s, Budi masuk lagi: bagi Ani tetap left", async (_name, order) => {
+    const { a, b: budi, c: ani, id } = await group();
+    for (const who of order) ok(await remove(who === "ani" ? ani : budi, id));
+    ok(await add(a, id, budi));
+
+    expect(roleOf(await find(ani, id), budi)).toBe("left");
+  });
+
+  test("keluar lalu masuk lagi: bagi yang tetap anggota, ia member", async () => {
+    const { a, b: budi, c: ani, id } = await group();
+    ok(await remove(budi, id));
+    ok(await add(a, id, budi));
+
+    expect(roleOf(await find(ani, id), budi)).toBe("member");
+  });
+
+  test("masuk dua kali lagi setelah Ani keluar: Ani tetap tidak melihatnya", async () => {
+    const { a, b: budi, id } = await group();
+    const ani = await login();
+    ok(await remove(budi, id));
+    ok(await add(a, id, ani));
+    ok(await remove(ani, id));
+    ok(await add(a, id, budi));
+    ok(await remove(budi, id));
+    ok(await add(a, id, budi));
+
+    const view = await find(ani, id);
+    expect(roleOf(view, budi)).toBeUndefined();
+    expect(JSON.stringify(view)).not.toContain(budi.user.phone);
+  });
+
+  test("hanya bersama di masa tengah: bagi Ani tetap left", async () => {
+    const { a, b: budi, id } = await group();
+    const ani = await login();
+    ok(await remove(budi, id));
+    ok(await add(a, id, ani));
+    ok(await add(a, id, budi));
+    ok(await remove(budi, id));
+    ok(await remove(ani, id));
+    ok(await add(a, id, budi));
+
+    expect(roleOf(await find(ani, id), budi)).toBe("left");
+  });
+
   test("bukan admin 403, orang luar 404", async () => {
     const { b, c, id } = await group();
     const d = await login();

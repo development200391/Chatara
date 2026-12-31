@@ -1,6 +1,6 @@
 import { ApiFailure, type FileTransport } from "@chatara/client-core";
 import type { OpenedCrypto } from "./crypto.ts";
-import type { StoredFiles } from "./store.ts";
+import type { WebStore } from "./store.ts";
 
 type Options = Parameters<FileTransport["upload"]>[2];
 
@@ -28,11 +28,11 @@ function request(method: "GET" | "PUT", url: string, body: Blob | null, options:
 }
 
 export const createTransport = (
-  files: StoredFiles,
+  { files, photos }: Pick<WebStore, "files" | "photos">,
   { sealFile, openFile }: OpenedCrypto["files"],
 ): FileTransport => ({
   async upload({ id, secret }, url, options) {
-    const blob = await files.get(id);
+    const blob = await (secret ? files : photos).get(id);
     if (!blob) throw new ApiFailure("not_found", "File ini sudah tidak ada di browser.");
     const { sealed, digest } = secret
       ? await sealFile(blob, secret.key)
@@ -42,7 +42,9 @@ export const createTransport = (
   },
   async download({ id, secret }, url, options) {
     const received = await request("GET", url, null, options);
-    await files.save(id, secret ? await openFile(received, secret) : received);
+    if (secret) await files.save(id, await openFile(received, secret));
+    else await photos.save(id, received);
   },
-  remove: (id) => files.remove(id),
+  remove: files.remove,
+  removePhoto: photos.remove,
 });

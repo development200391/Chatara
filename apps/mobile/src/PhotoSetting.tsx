@@ -22,7 +22,7 @@ export function PhotoSetting({ name, photo, onChange }: PhotoSettingProps) {
     submit(async () => {
       const picked = await pickAvatar();
       if (!picked || !chat) return;
-      await chat.files.adopt(picked.id, picked.uri);
+      await chat.files.adoptPhoto(picked.id, picked.uri);
       await chat.client.uploadPhoto(picked, onChange);
     });
 

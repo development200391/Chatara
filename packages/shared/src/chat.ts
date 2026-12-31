@@ -1,6 +1,15 @@
 import { z } from "zod";
-import type { Presence, Typing } from "./activity.ts";
-import type { CallOutcome, CallReply, CallSignal, IncomingCall, StartCall } from "./call.ts";
+import { type Presence, presenceSchema, type Typing, typingSchema } from "./activity.ts";
+import {
+  type CallEnd,
+  type CallReply,
+  type CallSignal,
+  callEndSchema,
+  callSignalSchema,
+  type IncomingCall,
+  incomingCallSchema,
+  type StartCall,
+} from "./call.ts";
 import { errorSchema } from "./error.ts";
 import { clientIdSchema, idSchema } from "./id.ts";
 import { phoneSchema } from "./phone.ts";
@@ -59,7 +68,7 @@ export const conversationSchema = z.object({
   id: z.uuid(),
   type: z.enum(["direct", "group"]),
   title: z.string().nullable(),
-  avatarKey: z.string().nullable(),
+  avatarKey: idSchema.nullable(),
   /** Nomor urut pesan terakhir di server. */
   lastSeq: seqSchema,
   /** Pesan sampai nomor ini dikirim sebelum pengguna bergabung, jadi tidak bisa dilihat. */
@@ -158,6 +167,15 @@ export const receiptSchema = z.object({
   seq: seqSchema,
 });
 
+/** Dari anggota `userId`. */
+export const memberReceiptSchema = receiptSchema.extend({ userId: idSchema });
+
+/** `messages` adalah catatan perubahan grup di dalam chat. */
+export const conversationUpdateSchema = z.object({
+  conversation: conversationSchema,
+  messages: z.array(messageSchema),
+});
+
 export type Conversation = z.infer<typeof conversationSchema>;
 export type Member = z.infer<typeof memberSchema>;
 export type Role = z.infer<typeof roleSchema>;
@@ -170,8 +188,8 @@ export type MessagesQuery = z.infer<typeof messagesQuerySchema>;
 export type MessagePage = z.infer<typeof messagePageSchema>;
 export type SendReply = z.infer<typeof sendReplySchema>;
 export type Receipt = z.infer<typeof receiptSchema>;
-/** Dari anggota `userId`. */
-export type MemberReceipt = Receipt & { userId: string };
+export type MemberReceipt = z.infer<typeof memberReceiptSchema>;
+export type ConversationUpdate = z.infer<typeof conversationUpdateSchema>;
 
 /** Event Socket.IO dari aplikasi ke server. */
 export interface ClientEvents {
@@ -198,8 +216,8 @@ export interface ServerEvents {
   "message:new": (message: Message, reply: (status: { visible: boolean }) => void) => void;
   /** Ada kiriman kunci untuk perangkat ini, yang bisa diambil lewat API. */
   "envelopes:new": () => void;
-  /** Grup atau blokirnya berubah. `messages` adalah catatan perubahan grup di dalam chat. */
-  "conversation:updated": (update: { conversation: Conversation; messages: Message[] }) => void;
+  /** Grup atau blokirnya berubah. */
+  "conversation:updated": (update: ConversationUpdate) => void;
   /** Hanya ke pengirim pesannya, dan ke perangkat lain milik pembacanya. */
   "receipt:new": (receipt: MemberReceipt) => void;
   /** Status orang yang sedang dilihat, sekali di awal lalu setiap berubah. */
@@ -213,5 +231,19 @@ export interface ServerEvents {
   "call:answered": (callId: string) => void;
   "call:signal": (signal: CallSignal) => void;
   /** Panggilannya selesai, atau sudah diangkat di perangkat lain. */
-  "call:ended": (end: { callId: string; outcome: CallOutcome }) => void;
+  "call:ended": (end: CallEnd) => void;
 }
+
+/** Bentuk isi setiap event dari server, untuk diperiksa aplikasi. */
+export const serverEventSchemas = {
+  "message:new": messageSchema,
+  "conversation:updated": conversationUpdateSchema,
+  "receipt:new": memberReceiptSchema,
+  presence: presenceSchema,
+  typing: typingSchema,
+  "user:updated": userSchema,
+  "call:incoming": incomingCallSchema,
+  "call:answered": idSchema,
+  "call:signal": callSignalSchema,
+  "call:ended": callEndSchema,
+};

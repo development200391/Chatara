@@ -11,6 +11,7 @@ import {
   type Receipt,
   type SendReply,
   type ServerEvents,
+  sendReplySchema,
   type User,
 } from "@chatara/shared";
 import { io, type Socket } from "socket.io-client";
@@ -18,15 +19,16 @@ import { createActivity } from "./activity.ts";
 import { ApiFailure } from "./api.ts";
 import { type CallMedia, createCalls } from "./calls.ts";
 import type { Cipher } from "./cipher.ts";
+import { listen } from "./events.ts";
 import { createFileSecret, keepsOrder, type NewAttachment, packFile, unpackFile } from "./file.ts";
-import { createId } from "./id.ts";
+import { createId, createIdAfter } from "./id.ts";
 import type { Keyring } from "./keyring.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
-import { countsAsUnread, isOpened } from "./rules.ts";
+import { countsAsUnread, isFromMember, isOpened, isPlausible, unannouncedIn } from "./rules.ts";
 import { createSignals } from "./signals.ts";
-import type { ChatStore, LocalMessage, UnsentStatus } from "./store.ts";
+import type { ChatStore, LocalConversation, LocalMessage, UnsentStatus } from "./store.ts";
 import { packText } from "./text.ts";
-import { createTransfers, type FileApi, type FileTransport } from "./transfers.ts";
+import { createTransfers, type FileApi, type FileTransport, transferName } from "./transfers.ts";
 import { createWorker } from "./worker.ts";
 
 const SYNC_AT_ONCE = 5;
@@ -43,10 +45,15 @@ const permanentErrors: ErrorCode[] = ["invalid_request", "not_found", "forbidden
 /** Batas harian file baru pulih besok, jadi pengguna yang menentukan kapan diulang. */
 const permanentUploadErrors: ApiFailure["code"][] = [...permanentErrors, "rate_limited"];
 
-/** Kegagalan dari API sebelum pesannya terkirim, dalam bentuk jawaban yang sama. */
+/**
+ * Kegagalan sebelum pesannya terkirim, dalam bentuk jawaban yang sama. Kalau jaringannya yang mati,
+ * percakapan lain juga tidak akan terkirim.
+ */
 function toReply(error: unknown): SendReply {
-  if (!(error instanceof ApiFailure) || error.code === "offline") throw error;
-  return { ok: false, error: error.code, message: error.message };
+  const { code, message } =
+    error instanceof ApiFailure ? error : { code: "internal" as const, message: String(error) };
+  if (code === "offline") throw error;
+  return { ok: false, error: code, message };
 }
 
 /** Edit dan hapus tidak menambah apa pun di layar. */
@@ -144,6 +151,13 @@ export function createChatClient({
         return files.remove(id);
       }),
     );
+  const removePhotos = (ids: string[]) =>
+    Promise.allSettled(
+      ids.map((id) => {
+        transfers.cancel(transferName({ id }));
+        return files.removePhoto(id);
+      }),
+    );
 
   /**
    * Isi pesan yang dihapus juga hilang dari perangkat ini. Dipanggil sebelum pesan `delete`-nya
@@ -157,10 +171,26 @@ export function createChatClient({
   /** Tersambung, dan kunci akunnya sudah ada di perangkat ini. */
   const isReady = () => socket.connected && keyring.state() === "ready";
 
+  /**
+   * Membuka pesan dari satu percakapan. Yang tidak dari anggotanya dibiarkan terkunci. Catatan grup
+   * ditulis server, jadi tidak perlu dicocokkan.
+   */
+  async function openMessages<Each extends Omit<Message, "seq"> & { seq?: number }>(
+    conversationId: string,
+    messages: Each[],
+  ): Promise<Each[]> {
+    const conversation = await store.getConversation(conversationId);
+    const genuine = messages.filter(
+      (each) => each.kind === "system" || (conversation && isFromMember(conversation, each)),
+    );
+    const opened = new Map((await cipher.open(genuine)).map((each) => [each.id, each]));
+    return messages.map((each) => opened.get(each.id) ?? { ...each, enc: 1 });
+  }
+
   /** Mengambil satu halaman pesan, dengan isi yang sudah dibuka. */
   async function fetchPage(conversationId: string, query: MessagesQuery): Promise<MessagePage> {
     const page = await api.listMessages(conversationId, query);
-    return { ...page, messages: await cipher.open(page.messages) };
+    return { ...page, messages: await openMessages(conversationId, page.messages) };
   }
 
   /** Mengambil pesan yang lebih lama, sampai ada yang bisa ditampilkan. */
@@ -187,6 +217,11 @@ export function createChatClient({
       hasMore = after !== undefined && page.hasMore;
       if (after === undefined && hasOnlyChanges(page)) await fetchOlder(conversationId);
     }
+  }
+
+  async function catchUpTo({ id, lastSeq }: Conversation) {
+    const syncedSeq = (await store.getConversation(id))?.syncedSeq;
+    if (syncedSeq === undefined || syncedSeq < lastSeq) await catchUp(id);
   }
 
   // Ditampung sebentar, supaya beberapa pesan di grup yang ramai cukup dikabarkan sekali. Pesan
@@ -229,14 +264,15 @@ export function createChatClient({
 
   const receive = (message: Message) =>
     inOrder(message.conversationId, async () => {
-      for (const opened of await cipher.open([message])) await accept(opened);
+      for (const opened of await openMessages(message.conversationId, [message])) {
+        await accept(opened);
+      }
     });
 
   const syncConversation = (conversation: Conversation) =>
     inOrder(conversation.id, async () => {
-      const { id, lastSeq } = conversation;
-      const syncedSeq = (await store.getConversation(id))?.syncedSeq;
-      if (syncedSeq === undefined || syncedSeq < lastSeq) await catchUp(id);
+      const { id } = conversation;
+      await catchUpTo(conversation);
 
       // Dibandingkan dengan catatan server, karena kabar sebelumnya bisa hilang di jalan.
       const reported = memberOf(conversation, userId);
@@ -251,19 +287,26 @@ export function createChatClient({
       }
     });
 
+  /** Dua perubahan yang hampir bersamaan bisa sampai terbalik. */
+  async function isOutdated({ id, lastSeq }: Conversation) {
+    const known = await store.getConversation(id);
+    return known !== undefined && lastSeq < known.lastSeq;
+  }
+
   /** Ada profil atau percakapan yang berubah sejak daftar percakapan mulai diambil. */
   let isListOutdated = false;
 
-  const saveConversations = async (conversations: Conversation[]) => {
+  const saveConversations = async (conversations: Conversation[], notes: Message[] = []) => {
     isListOutdated = true;
-    await removeFiles(await store.saveConversations(conversations));
+    await removePhotos(await store.saveConversations(conversations, notes));
   };
 
   /** Diambil ulang kalau isinya bisa lebih lama daripada yang baru saja disimpan. */
   async function listConversations(): Promise<Conversation[]> {
     isListOutdated = false;
     const conversations = await api.listConversations();
-    return isListOutdated ? listConversations() : conversations;
+    if (isListOutdated) return listConversations();
+    return conversations.filter((each) => isPlausible(each, userId));
   }
 
   /** Pesan dari chat baru, yang percakapannya masih diambil dari server. */
@@ -288,13 +331,19 @@ export function createChatClient({
     for (const id of new Set(locked.map(({ conversationId }) => conversationId))) {
       await inOrder(id, async () => {
         const messages = locked.filter(({ conversationId }) => conversationId === id);
-        const opened = (await cipher.open(messages)).filter(isOpened);
+        const opened = (await openMessages(id, messages)).filter(isOpened);
         await eraseTargets(opened);
         await store.unlock(opened);
       });
     }
     backup.run();
   });
+
+  /** Dijalankan setelah ada anggota baru yang diakui: pesannya dibuka, dan antreannya jalan lagi. */
+  function handleMembers() {
+    unlocker.run();
+    outbox.run();
+  }
 
   const sync = createWorker(async () => {
     if (!isReady()) return;
@@ -312,24 +361,28 @@ export function createChatClient({
     // Ditunggu semuanya, supaya percobaan ulang tidak berjalan bersama yang belum selesai.
     const failure = (await Promise.allSettled(workers)).find(({ status }) => status === "rejected");
     if (failure) throw new Error("Sebagian percakapan gagal disinkronkan", { cause: failure });
+    handleMembers();
   });
 
   async function emitMessage(message: NewMessage): Promise<SendReply> {
     try {
-      return await socket.timeout(REPLY_TIMEOUT_MS).emitWithAck("message:send", message);
+      const reply = await socket.timeout(REPLY_TIMEOUT_MS).emitWithAck("message:send", message);
+      return sendReplySchema.parse(reply);
     } catch (error) {
       // Tidak dijawab berarti jaringannya mati tanpa ketahuan. Diputus supaya langsung
       // menyambung ulang, karena Socket.IO sendiri baru sadar setelah puluhan detik.
       socket.io.engine?.close();
-      throw error;
+      throw new ApiFailure("offline", String(error));
     }
   }
 
   /** Mengunci dan mengirim satu pesan. */
-  async function deliver(message: Omit<Message, "seq">): Promise<SendReply> {
+  async function deliver(
+    message: Omit<Message, "seq">,
+    conversation: LocalConversation | undefined,
+  ): Promise<SendReply> {
     const { id, conversationId, kind, targetId } = message;
     const file = unpackFile(message);
-    const conversation = await store.getConversation(conversationId);
     const members = conversation?.members.filter(({ role }) => role !== "left") ?? [];
     const memberIds = members.map((member) => member.id);
     for (let attempt = 1; ; attempt++) {
@@ -388,9 +441,18 @@ export function createChatClient({
   const outbox = createWorker(async () => {
     /** Percakapan yang masih punya foto atau pesan suara untuk diunggah. */
     const uploading = new Set<string>();
+    /** Percakapan yang pesannya belum bisa dikirim. Yang lain tidak ikut menunggu. */
+    const stuck = new Set<string>();
+    let failure: Error | undefined;
+    const reject = async ({ id, kind }: Pick<LocalMessage, "id" | "kind">) => {
+      await store.setStatus(id, "failed");
+      // Edit atau hapus yang ditolak dibatalkan, jadi pesannya kembali seperti semula.
+      if (isChangeKind(kind)) await store.removeUnsent(id);
+    };
     for (const { seq: _, status, ...message } of await store.listOutbox()) {
       if (!isReady()) return;
-      const { id, conversationId, kind } = message;
+      const { conversationId } = message;
+      if (stuck.has(conversationId)) continue;
       const file = unpackFile(message);
       if (status === "uploading") {
         if (file && keepsOrder(file)) uploading.add(conversationId);
@@ -398,21 +460,33 @@ export function createChatClient({
       }
       // Foto yang dipilih bersama tetap berurutan. Teks tidak perlu menunggu foto.
       if (file && uploading.has(conversationId)) continue;
-      const reply = await deliver(message).catch(toReply);
+      const conversation = await store.getConversation(conversationId);
+      // Menunggu catatan masuknya sampai, atau pengguna menyetujuinya.
+      if (conversation && unannouncedIn(conversation).length > 0) {
+        stuck.add(conversationId);
+        continue;
+      }
+      const reply = await deliver(message, conversation).catch(toReply);
 
       if (reply.ok) {
         const { seq, createdAt } = reply;
-        await inOrder(conversationId, () => accept({ ...message, seq, createdAt }));
+        await inOrder(conversationId, async () => {
+          const { syncedSeq = 0 } = (await store.getConversation(conversationId)) ?? {};
+          await accept({ ...message, seq, createdAt });
+          // Biasanya sudah ikut tersinkron, dan ini tidak mengubah apa pun. Kalau belum, nomornya
+          // milik pesan lain, jadi pesan ini tidak bisa ditempatkan di chat.
+          if (seq <= syncedSeq) await reject(message);
+        });
       } else if (permanentErrors.includes(reply.error)) {
-        await store.setStatus(id, "failed");
-        // Edit atau hapus yang ditolak dibatalkan, jadi pesannya kembali seperti semula.
-        if (isChangeKind(kind)) await store.removeUnsent(id);
+        await reject(message);
       } else {
-        throw new Error(reply.message);
+        stuck.add(conversationId);
+        failure ??= new Error(reply.message);
       }
     }
     // Pesannya bisa memakai kunci percakapan yang baru dibuat.
     backup.run();
+    if (failure) throw failure;
   });
 
   // Socket.IO menyambung lagi sendiri kalau jaringan putus, tetapi tidak kalau server menolak
@@ -453,7 +527,7 @@ export function createChatClient({
   });
   socket.on("connect_error", retryIfRejected);
   // Kalau gagal mengambil pesan yang terlewat, sinkron mengulanginya sampai berhasil.
-  socket.on("message:new", (message, reply) => {
+  listen(socket, "message:new", (message, reply) => {
     const visible = isVisible();
     reply({ visible });
     if (!isReady()) return;
@@ -467,23 +541,26 @@ export function createChatClient({
 
   socket.on("envelopes:new", unlocker.run);
 
-  socket.on("conversation:updated", ({ conversation, messages }) => {
-    if (!isReady()) return;
+  listen(socket, "conversation:updated", ({ conversation, messages }) => {
+    if (!isReady() || !isPlausible(conversation, userId)) return;
     inOrder(conversation.id, async () => {
-      await saveConversations([conversation]);
-      for (const message of await cipher.open(messages)) {
-        await eraseTargets([message]);
-        if (!(await store.receive(message))) return catchUp(conversation.id);
+      if (await isOutdated(conversation)) {
+        // Tidak ditunggu, karena sinkronnya memakai antrean yang sama.
+        sync.run();
+        return;
       }
+      await saveConversations([conversation], messages);
+      await catchUpTo(conversation);
+      handleMembers();
     }).catch(() => sync.run());
   });
 
-  socket.on("user:updated", (user) => {
+  listen(socket, "user:updated", (user) => {
     if (user.id === userId) onProfileChange?.(user);
     isListOutdated = true;
     store
       .saveUser(user)
-      .then(removeFiles)
+      .then(removePhotos)
       .catch(() => sync.run());
   });
 
@@ -498,7 +575,7 @@ export function createChatClient({
     // Kalau gagal disimpan, nomornya ikut di sinkron berikutnya.
     store.saveReceipts(received).catch(() => {});
   }
-  socket.on("receipt:new", (receipt) => {
+  listen(socket, "receipt:new", (receipt) => {
     receipts.push(receipt);
     receiptTimer ??= setTimeout(saveReceipts, RECEIPT_DELAY_MS);
   });
@@ -507,10 +584,11 @@ export function createChatClient({
   const addMessage = (
     conversationId: string,
     content: Pick<LocalMessage, "kind" | "targetId" | "payload" | "status">,
+    id = createId(),
   ) =>
     store.addPending({
       ...content,
-      id: createId(),
+      id,
       conversationId,
       senderId: userId,
       enc: 0,
@@ -560,8 +638,17 @@ export function createChatClient({
 
     /** Untuk percakapan yang baru dibuka, dibuat, atau diubah dari perangkat ini. */
     async addConversation(conversation: Conversation) {
+      const known = await store.getConversation(conversation.id);
+      if (!isPlausible(conversation, userId, known)) throw new Error("Anggotanya tidak wajar");
+      if (await isOutdated(conversation)) return sync.run();
       await saveConversations([conversation]);
-      syncConversation(conversation).catch(() => sync.run());
+      syncConversation(conversation).then(handleMembers, () => sync.run());
+    },
+
+    /** Pengguna menyetujui anggota grup yang muncul tanpa catatan, sebatas yang terlihat olehnya. */
+    async acceptMembers(conversationId: string, ids: string[]) {
+      await store.acceptMembers(conversationId, ids);
+      handleMembers();
     },
 
     /**
@@ -581,23 +668,18 @@ export function createChatClient({
 
     /** Filenya harus sudah tersimpan di perangkat ini. */
     async sendFile(conversationId: string, file: NewAttachment, targetId: string | null = null) {
-      await addMessage(conversationId, {
-        kind: file.kind,
-        targetId,
-        payload: packFile({ ...file, secret: createFileSecret() }),
-        status: "uploading",
-      });
+      const payload = packFile({ ...file, secret: createFileSecret() });
+      const content = { kind: file.kind, targetId, payload, status: "uploading" } as const;
+      await addMessage(conversationId, content, file.id);
       uploader.run();
     },
 
     /** Hanya untuk teks yang sudah terkirim. */
-    async edit({ id, conversationId }: LocalMessage, text: string) {
-      await addMessage(conversationId, {
-        kind: "edit",
-        targetId: id,
-        payload: packText(text),
-        status: "pending",
-      });
+    async edit({ id, conversationId, editId }: LocalMessage, text: string) {
+      const payload = packText(text);
+      const content = { kind: "edit", targetId: id, payload, status: "pending" } as const;
+      // Yang berlaku adalah edit dengan ID terbesar.
+      await addMessage(conversationId, content, editId && createIdAfter(editId));
       activity.resetTyping();
       outbox.run();
     },
@@ -653,7 +735,7 @@ export function createChatClient({
         await transfers.upload({ id, size });
         await attach(id);
       } catch (error) {
-        await files.remove(id);
+        await files.removePhoto(id);
         throw error;
       }
     },

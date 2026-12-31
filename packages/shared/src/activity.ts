@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idSchema } from "./id.ts";
 
 /** Status online seseorang. */
 export const presenceSchema = z.object({
@@ -20,7 +21,5 @@ export type Presence = z.infer<typeof presenceSchema>;
 export type Privacy = z.infer<typeof privacySchema>;
 
 /** Seorang anggota sedang mengetik. */
-export interface Typing {
-  conversationId: string;
-  userId: string;
-}
+export const typingSchema = z.object({ conversationId: idSchema, userId: idSchema });
+export type Typing = z.infer<typeof typingSchema>;

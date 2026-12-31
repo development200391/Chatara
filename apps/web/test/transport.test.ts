@@ -40,11 +40,25 @@ class FakeRequest {
   }
 }
 
-const files: StoredFiles = {
-  get: async () => new Blob(["isi"]),
-  save: async () => {},
-  remove: async () => {},
-};
+/** Tempat simpan di memori, dengan isi awal. */
+function folder(initial: Record<string, Blob> = {}) {
+  const items = new Map(Object.entries(initial));
+  return {
+    items,
+    get: vi.fn(async (id: string) => items.get(id)),
+    save: vi.fn(async (id: string, blob: Blob) => {
+      items.set(id, blob);
+    }),
+    remove: vi.fn(async (id: string) => {
+      items.delete(id);
+    }),
+  } satisfies StoredFiles & { items: Map<string, Blob> };
+}
+
+const stores = () => ({
+  files: folder({ f1: new Blob(["isi"]) }),
+  photos: folder({ f1: new Blob(["isi"]) }),
+});
 
 let library: WebCrypto;
 beforeAll(async () => {
@@ -71,7 +85,7 @@ describe("transport web", () => {
     FakeRequest.silent = true;
     const controller = new AbortController();
     const options = { signal: controller.signal, onProgress: () => {} };
-    const done = createTransport(files, library)[name](file, "/alamat", options);
+    const done = createTransport(stores(), library)[name](file, "/alamat", options);
     const failed = expect(done).rejects.toThrow("Transfer file gagal");
     await vi.waitFor(() => expect(FakeRequest.sent).toHaveLength(1));
     controller.abort();
@@ -82,15 +96,15 @@ describe("transport web", () => {
   test.each(["upload", "download"] as const)("%s: sudah dibatalkan sebelum mulai", async (name) => {
     vi.stubGlobal("XMLHttpRequest", FakeRequest);
     const options = { signal: AbortSignal.abort(), onProgress: () => {} };
-    const done = createTransport(files, library)[name](file, "/alamat", options);
+    const done = createTransport(stores(), library)[name](file, "/alamat", options);
     await expect(done).rejects.toThrow("Transfer file gagal");
   });
 
   const original = "isi rahasia yang tidak boleh terbaca server";
-  const stored = (text: string): StoredFiles => ({
-    ...files,
-    get: async () => new Blob([text], { type: "application/pdf" }),
-  });
+  const stored = (text: string) => {
+    const blob = new Blob([text], { type: "application/pdf" });
+    return { files: folder({ f1: blob }), photos: folder({ f1: blob }) };
+  };
 
   test("yang diunggah terkunci, tanpa MIME, dan digest-nya cocok", async () => {
     vi.stubGlobal("XMLHttpRequest", FakeRequest);
@@ -118,10 +132,11 @@ describe("transport web", () => {
     vi.stubGlobal("XMLHttpRequest", FakeRequest);
     const { sealed, digest } = await library.sealFile(new Blob([original]), key);
     FakeRequest.download = sealed;
-    const save = vi.fn(async (_id: string, _blob: Blob) => {});
-    const transport = createTransport({ ...files, save }, library);
+    const { files, photos } = stores();
+    const transport = createTransport({ files, photos }, library);
     await transport.download({ ...file, secret: { key, digest } }, "/alamat", options());
-    expect(await textOf(save.mock.calls[0]?.[1])).toBe(original);
+    expect(await textOf(files.items.get("f1"))).toBe(original);
+    expect(photos.save).not.toHaveBeenCalled();
   });
 
   test("isi yang diubah server ditolak dan tidak disimpan", async () => {
@@ -130,10 +145,49 @@ describe("transport web", () => {
     const changed = new Uint8Array(await sealed.arrayBuffer());
     changed[0] = (changed[0] ?? 0) ^ 1;
     FakeRequest.download = new Blob([changed]);
-    const save = vi.fn(async () => {});
-    const transport = createTransport({ ...files, save }, library);
+    const { files, photos } = stores();
+    const transport = createTransport({ files, photos }, library);
     const done = transport.download({ ...file, secret: { key, digest } }, "/alamat", options());
     await expect(done).rejects.toMatchObject({ code: "undecryptable" });
-    expect(save).not.toHaveBeenCalled();
+    expect(files.save).not.toHaveBeenCalled();
+    expect(photos.save).not.toHaveBeenCalled();
+  });
+
+  test("dengan secret, unggahan hanya membaca files", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeRequest);
+    const { files, photos } = stores();
+    await createTransport({ files, photos }, library).upload(file, "/alamat", options());
+    expect(files.get).toHaveBeenCalledWith("f1");
+    expect(photos.get).not.toHaveBeenCalled();
+  });
+
+  test("tanpa secret, unggahan hanya membaca photos", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeRequest);
+    const { files, photos } = stores();
+    const transport = createTransport({ files, photos }, library);
+    await transport.upload({ id: "f1", size: 3 }, "/alamat", options());
+    expect(photos.get).toHaveBeenCalledWith("f1");
+    expect(files.get).not.toHaveBeenCalled();
+  });
+
+  test("foto dengan ID yang sama tidak menimpa file pesan", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeRequest);
+    FakeRequest.download = new Blob(["foto"]);
+    const { files, photos } = stores();
+    const transport = createTransport({ files, photos }, library);
+    await transport.download({ id: "f1", size: 4 }, "/alamat", options());
+    expect(await textOf(photos.items.get("f1"))).toBe("foto");
+    expect(await textOf(files.items.get("f1"))).toBe("isi");
+    expect(files.save).not.toHaveBeenCalled();
+  });
+
+  test("remove dan removePhoto menghapus di tempatnya masing-masing", async () => {
+    const { files, photos } = stores();
+    const transport = createTransport({ files, photos }, library);
+    await transport.remove("f1");
+    expect([files.items.has("f1"), photos.items.has("f1")]).toEqual([false, true]);
+    await transport.removePhoto("f1");
+    expect(photos.items.has("f1")).toBe(false);
+    expect(files.remove).toHaveBeenCalledTimes(1);
   });
 });

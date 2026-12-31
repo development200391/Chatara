@@ -1,10 +1,13 @@
 import type { ReportReason } from "@chatara/shared";
 import { callRecordOf } from "./callRecord.ts";
+import { formatDay, formatTime } from "./dates.ts";
 import { type Attachment, unpackFile } from "./file.ts";
 import { describeEvent, nameOf, senderNameOf } from "./group.ts";
+import { timeOfId } from "./id.ts";
 import { isDeleted, isLocked } from "./rules.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 import { unpackText } from "./text.ts";
+import { hasOldKey } from "./trust.ts";
 
 /** Lawan bicara di chat 1-on-1. */
 export const partnerOf = ({ type, members }: LocalConversation, ownId: string) =>
@@ -32,8 +35,35 @@ function describeFile(file: Attachment): string {
 
 /** Ditampilkan sebagai ganti isi pesannya. `undefined` kalau isinya memang bisa dibaca. */
 export function describeMissing(message: LocalMessage): string | undefined {
+  if (message.isMissing) return "Isi pesan ini tidak tersedia";
   if (isDeleted(message)) return "Pesan ini dihapus";
   return isLocked(message) ? "Pesan ini belum bisa dibuka" : undefined;
+}
+
+/** Jarak wajar antara waktu menulis dan waktu diterima server. Jam di HP bisa sedikit meleset. */
+const DELAY_MS = 5 * 60 * 1000;
+
+/**
+ * Kapan pesan ini ditulis, kalau jauh dari waktu yang dikatakan server. Diambil dari ID-nya, yang
+ * ikut dikunci. Pesan lama yang diputar ulang server jadi kelihatan.
+ */
+function describeWritten({ id, createdAt }: LocalMessage): string | undefined {
+  const time = timeOfId(id);
+  if (Number.isNaN(time) || Math.abs(Date.parse(createdAt) - time) < DELAY_MS) return undefined;
+  const written = new Date(time).toISOString();
+  const day = formatDay(written);
+  if (day === formatDay(createdAt)) return `Ditulis ${formatTime(written)}`;
+  return `Ditulis ${/^\d/.test(day) ? day : day.toLowerCase()}, ${formatTime(written)}`;
+}
+
+/** Keterangan di sebelah jam pesannya. */
+export function describeDetails(message: LocalMessage): string[] {
+  const isReadable = describeMissing(message) === undefined;
+  return [
+    isReadable && describeWritten(message),
+    message.isEdited && "Diedit",
+    hasOldKey(message) && "Kunci lama",
+  ].filter((each) => typeof each === "string");
 }
 
 /** Kode pemulihan dalam dua baris. */
@@ -50,6 +80,12 @@ export const securityCodeHint = (name: string) =>
 export function describeChangedKeys(conversation: LocalConversation, changedIds: string[]) {
   const names = changedIds.map((id) => senderNameOf(conversation, id)).join(", ");
   return `Kode keamanan ${names} berubah. Biasanya karena ganti HP tanpa kode pemulihan.`;
+}
+
+/** Pemberitahuan di layar chat, untuk orang-orang di `unannouncedIds`. */
+export function describeUnannounced(conversation: LocalConversation, unannouncedIds: string[]) {
+  const names = unannouncedIds.map((id) => senderNameOf(conversation, id)).join(", ");
+  return `${names} ada di grup ini, tetapi tidak tercatat siapa yang menambahkannya. Itu wajar kalau masuknya saat kamu di luar grup. Kalau bukan, pastikan dulu ke anggota lain. Pesanmu baru dikirim setelah kamu menekan Mengerti.`;
 }
 
 function describeContent(message: LocalMessage): string {

@@ -219,7 +219,7 @@ Chatara/
 | `push_token` | Alamat notifikasi FCM atau langganan Web Push |
 | `last_seen_at`, `revoked_at` | Terakhir aktif, dan kapan dikeluarkan |
 
-**device_keys**: bagian publik dari kunci enkripsi setiap perangkat (`device_id`, `account_key`, `identity_key`, `signing_key`, `certificate`, `fallback`). Bagian rahasianya tidak pernah sampai ke server
+**device_keys**: bagian publik dari kunci enkripsi setiap perangkat (`device_id`, `account_key`, `identity_key`, `signing_key`, `certificate`, `fallback`). `identity_key` tidak boleh sama di dua perangkat. Bagian rahasianya tidak pernah sampai ke server
 
 **prekeys**: kunci sekali pakai untuk memulai sesi dengan perangkat yang sedang offline (`device_id`, `key`, `signature`). Barisnya dihapus begitu diberikan
 
@@ -243,6 +243,7 @@ Chatara/
 | `conversation_id`, `user_id` | Kunci utama gabungan |
 | `role` | `member` atau `admin` |
 | `joined_seq`, `left_seq` | Batas pesan yang boleh dilihat anggota |
+| `former_terms` | Batas yang sama dari masa keanggotaan sebelumnya, untuk yang pernah keluar lalu masuk lagi |
 | `left_title` | Judul grup saat anggota keluar. Judul sesudahnya tidak ia ketahui |
 | `last_delivered_seq`, `last_read_seq` | Dasar centang dua dan centang terbaca |
 | `muted_until` | Bisukan notifikasi |
@@ -362,7 +363,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 
 Isi pesan, file, dan sinyal telepon sudah terkunci, di chat 1-on-1 dan grup. Tetapi **belum ditinjau orang yang paham kriptografi**. Sampai itu dilakukan, jangan mengiklankan Chatara sebagai "terenkripsi end-to-end", dan jangan mengandalkannya untuk hal yang berisiko.
 
-Untuk memastikan server tidak menyelipkan diri, cocokkan 60 angka **Kode keamanan** di halaman info kontak dengan yang tampil di HP lawan bicara. Kalau kodenya berubah, chatnya menampilkan pemberitahuan.
+Untuk memastikan server tidak menyelipkan diri, cocokkan 60 angka **Kode keamanan** di halaman info kontak dengan yang tampil di HP lawan bicara. Kalau kodenya berubah, chatnya menampilkan pemberitahuan. Pemberitahuan juga muncul kalau ada anggota grup yang tidak tercatat siapa yang menambahkannya, dan pesanmu ke grup itu menunggu sampai kamu menyetujuinya.
 
 Karena server tidak bisa membaca pesan, pencariannya nanti dilakukan di perangkat, bukan di server.
 

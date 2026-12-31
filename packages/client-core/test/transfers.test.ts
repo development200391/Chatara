@@ -5,6 +5,7 @@ import {
   type FileApi,
   type FileTransport,
   type TransferFile,
+  transferName,
 } from "../src/transfers.ts";
 
 beforeEach(() => {
@@ -17,6 +18,8 @@ afterEach(() => {
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const secret = { key: "A".repeat(43), digest: "" };
 const file = (id: string, size = 1): TransferFile => ({ id, size });
+/** File tanpa `secret` adalah foto. */
+const nameOf = (id: string) => transferName({ id });
 
 interface Running {
   url: string | null;
@@ -50,7 +53,12 @@ function setup(uploadUrl: (id: string) => string | null = (id) => `unggah/${id}`
   const download: FileTransport["download"] = async (file, url, options) => {
     await move(file, url, options);
   };
-  const transfers = createTransfers(api, { upload: move, download, async remove() {} });
+  const transfers = createTransfers(api, {
+    upload: move,
+    download,
+    async remove() {},
+    async removePhoto() {},
+  });
   const of = (id: string) => {
     const found = running.get(id);
     if (!found) throw new Error(`${id} tidak berjalan`);
@@ -69,7 +77,7 @@ describe("createTransfers", () => {
     of("a").finish();
     await first;
     expect(calls).toEqual(["minta unggah a 10", "pindah a"]);
-    expect(transfers.progressOf("a")).toBeUndefined();
+    expect(transfers.progressOf(nameOf("a"))).toBeUndefined();
 
     transfers.upload(file("a", 10));
     await flush();
@@ -133,7 +141,7 @@ describe("createTransfers", () => {
     const started = [...running.keys()].sort();
     expect(started).toEqual(["n1", "n2", "n3", "t1", "t2", "t3", "t4"]);
     // Yang menunggu giliran sudah dianggap berjalan.
-    expect(transfers.progressOf("n4")).toBe(0);
+    expect(transfers.progressOf(nameOf("n4"))).toBe(0);
     of("n1").finish();
     await flush();
     expect(running.has("n4")).toBe(true);
@@ -180,7 +188,7 @@ describe("createTransfers", () => {
       [1, 99],
     ] as const) {
       of("a").progress(fraction);
-      expect(transfers.progressOf("a")).toBe(percent);
+      expect(transfers.progressOf(nameOf("a"))).toBe(percent);
     }
   });
 
@@ -214,7 +222,7 @@ describe("createTransfers", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(of("a").signal.aborted).toBe(true);
     await failed;
-    expect(transfers.progressOf("a")).toBeUndefined();
+    expect(transfers.progressOf(nameOf("a"))).toBeUndefined();
   });
 
   test("waktu menunggu giliran tidak dihitung", async () => {
@@ -239,8 +247,8 @@ describe("createTransfers", () => {
       ),
     );
     await flush();
-    transfers.cancel("d");
-    transfers.cancel("a");
+    transfers.cancel(nameOf("d"));
+    transfers.cancel(nameOf("a"));
     transfers.cancel("tidak-ada");
     await flush();
     expect(of("b").signal.aborted).toBe(false);
@@ -256,9 +264,9 @@ describe("createTransfers", () => {
     for (const id of ["a", "b", "c"]) transfers.upload(file(id)).catch(() => {});
     const queued = expect(transfers.upload(file("d"))).rejects.toThrow("Dibatalkan");
     await flush();
-    transfers.cancel("d");
+    transfers.cancel(nameOf("d"));
     await queued;
-    expect(transfers.progressOf("d")).toBeUndefined();
+    expect(transfers.progressOf(nameOf("d"))).toBeUndefined();
     expect(running.size).toBe(3);
     expect(calls.join()).not.toContain(" d");
   });
@@ -274,7 +282,12 @@ describe("createTransfers", () => {
       const move = vi.fn(async () => "");
       const transfers = createTransfers(
         { requestUpload: address, requestDownload: address },
-        { upload: move, download: async () => void (await move()), async remove() {} },
+        {
+          upload: move,
+          download: async () => void (await move()),
+          async remove() {},
+          async removePhoto() {},
+        },
       );
       const sealed = { id: "a", size: 1, secret };
       const done = name === "upload" ? transfers.upload(sealed) : transfers.download(sealed);
@@ -298,4 +311,35 @@ describe("createTransfers", () => {
     expect((await done).map((each) => each.status)).toEqual(["rejected", "rejected"]);
     expect([...running.values()].every(({ signal }) => signal.aborted)).toBe(true);
   });
+});
+
+test("transferName: foto profil punya nama sendiri", () => {
+  expect(transferName({ id: "a" })).toBe("foto:a");
+  expect(transferName({ id: "a", secret })).toBe("a");
+});
+
+test("foto dan file dengan ID sama tidak saling memakai atau membatalkan", async () => {
+  const signals: AbortSignal[] = [];
+  const move = (_file: TransferFile, _url: string, { signal }: { signal: AbortSignal }) => {
+    signals.push(signal);
+    return new Promise<void>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("dibatalkan")));
+    });
+  };
+  const transfers = createTransfers(
+    { requestUpload: async () => null, requestDownload: async () => "unduh" },
+    { upload: async () => "", download: move, async remove() {}, async removePhoto() {} },
+  );
+  const photo = transfers.download({ id: "a", size: 1 });
+  const file = transfers.download({ id: "a", size: 1, secret });
+  const cancelled = expect(photo).rejects.toThrow("Dibatalkan");
+  await flush();
+  expect(signals).toHaveLength(2);
+  transfers.cancel(transferName({ id: "a" }));
+  await cancelled;
+  expect(signals.map((each) => each.aborted)).toEqual([true, false]);
+  expect(transfers.progressOf("a")).toBe(0);
+  const rest = expect(file).rejects.toThrow("Dibatalkan");
+  transfers.cancelAll();
+  await rest;
 });

@@ -22,6 +22,7 @@ const memberColumns = {
   conversationId: conversationMembers.conversationId,
   role: conversationMembers.role,
   joinedSeq: conversationMembers.joinedSeq,
+  formerTerms: conversationMembers.formerTerms,
   leftSeq: conversationMembers.leftSeq,
   leftTitle: conversationMembers.leftTitle,
   deliveredSeq: conversationMembers.lastDeliveredSeq,
@@ -39,6 +40,13 @@ export const findMembers = (db: Database | Transaction, conversationIds: string[
 
 export type MemberRow = Awaited<ReturnType<typeof findMembers>>[number];
 
+/** Apakah `member` pernah menjadi anggota di antara kedua nomor ini. */
+function wasThere({ formerTerms, ...latest }: MemberRow, from: number, until: number) {
+  return [...formerTerms, latest].some(
+    ({ joinedSeq, leftSeq }) => joinedSeq < until && (leftSeq ?? until) > from,
+  );
+}
+
 /** Percakapan seperti yang boleh dilihat `viewer`. Setelah keluar, isinya berhenti di sana. */
 export function viewOf(
   conversation: Omit<Conversation, "joinedSeq" | "members" | "isBlocked">,
@@ -48,6 +56,7 @@ export function viewOf(
 ): Conversation {
   const hasLeft = leftSeq !== null;
   const lastSeq = leftSeq ?? conversation.lastSeq;
+  const until = leftSeq ?? Number.POSITIVE_INFINITY;
   return {
     ...conversation,
     ...(hasLeft && { title: leftTitle, avatarKey: null }),
@@ -55,11 +64,11 @@ export function viewOf(
     joinedSeq,
     members: members
       // Yang tidak pernah menjadi anggota di waktu yang sama tidak ikut.
-      .filter((member) => (member.leftSeq ?? Number.POSITIVE_INFINITY) > joinedSeq)
-      .filter((member) => !hasLeft || member.joinedSeq < leftSeq)
-      .map(({ user, role, leftSeq, deliveredSeq, readSeq }) => ({
+      .filter((member) => wasThere(member, joinedSeq, until))
+      .map(({ user, role, deliveredSeq, readSeq, ...member }) => ({
         ...user,
-        role: leftSeq === null ? role : "left",
+        // Yang masuk lagi setelah `viewer` keluar, baginya tetap mantan anggota.
+        role: member.leftSeq !== null || member.joinedSeq >= until ? "left" : role,
         // Yang sudah keluar tidak perlu tahu kegiatan anggota lain sesudahnya.
         deliveredSeq: Math.min(deliveredSeq, lastSeq),
         readSeq: Math.min(readSeq, lastSeq),

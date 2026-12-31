@@ -2,6 +2,22 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Perbaikan dari tinjauan keamanan
+
+Kodenya ditinjau dengan menganggap server sepenuhnya jahat. Kriptografinya tidak bermasalah. Celahnya ada di sekitarnya: aplikasi masih terlalu percaya pada daftar anggota, urutan, dan ID dari server.
+
+- **Chat berdua dipatok pada dua orang yang sama.** Tidak ada alasan jujur untuk mengubahnya, jadi yang berbeda langsung ditolak tanpa bertanya ke pengguna.
+- **Anggota grup diakui dari catatan yang tersimpan di chat, bukan dari daftar kiriman server.** Dua percobaan pertama masih melihat daftar itu, dan ternyata bisa diakali dengan catatan yang tidak pernah tampil, atau dengan memasang orang hanya sekejap. Sekarang yang dihitung sama persis dengan yang bisa dibaca pengguna.
+- **Kalau ada anggota tanpa catatan, pesan ke grup itu menunggu persetujuan pengguna.** Pemberitahuan saja tidak cukup, karena baru dibaca setelah pesannya terkirim. Menolak orangnya selamanya juga tidak bisa, karena satu catatan yang hilang membuat grupnya macet.
+- **Orang yang kembali ke grup melihat pemberitahuan untuk anggota yang masuk selama ia pergi.** Perangkatnya memang tidak punya catatannya. Mengesahkan semuanya otomatis lebih rapi, tetapi membuka jalan bagi server untuk menyelipkan orang. Harganya satu ketukan sebelum bisa menulis lagi.
+- **Kunci perangkat harus unik di server.** Kalau tidak, seseorang bisa mendaftarkan kunci milik orang lain, dan pengirim yang melihat kunci ganda menolak mengirim ke keduanya.
+- **Percakapan yang gagal dikirim tidak menahan yang lain.** Sebelumnya satu chat yang bermasalah menghentikan seluruh antrean.
+- **Pesan yang sudah tersimpan tidak pernah diganti oleh server.** Edit dan hapus selalu datang sebagai pesan tersendiri yang terkunci, jadi tidak ada alasan lain untuk menimpanya.
+- **Waktu dan urutan diambil dari ID pesan, yang ikut dikunci**, bukan dari kolom tambahan. ID-nya memang sudah memuat waktu.
+- **Pesan dengan kunci akun lama tetap dibuka, dengan tanda "Kunci lama".** Kalau ditolak, riwayat chat dengan teman yang ganti HP ikut hilang. Untuk sinyal telepon tidak ada riwayat yang perlu dijaga, jadi ditolak.
+- **ID file sama dengan ID pesannya, dan foto profil disimpan terpisah.** Dua hal ini menutup semua cara menukar file, jadi file tidak perlu diperiksa ulang setiap kali dibuka.
+- **Ini belum menggantikan tinjauan orang yang paham kriptografi.** Batasnya di [rancangan enkripsi](enkripsi.md#yang-tidak-dilindungi) tetap berlaku.
+
 ## 31 Desember 2026: Sinyal telepon terkunci dan kode keamanan
 
 - **Sinyal memakai kunci percakapan yang sudah ada**, bukan sesi tersendiri antara dua perangkat. Cara membagikan, mengganti, dan memeriksa kuncinya sudah dipakai semua pesan, jadi tidak ada cara kedua yang juga harus benar.

@@ -59,7 +59,13 @@ function OpenedApp({ user, crypto, onChange, onLogout }: ChatAppProps & { crypto
   const { chat, online } = useChat(user.id, crypto, onChange);
   const push = usePush(online);
   const source = useMemo(
-    () => chat && { files: chat.store.files, transfers: chat.client.transfers, online },
+    () =>
+      chat && {
+        files: chat.store.files,
+        photos: chat.store.photos,
+        transfers: chat.client.transfers,
+        online,
+      },
     [chat, online],
   );
   if (!chat || !source) return null;
@@ -174,7 +180,7 @@ function useChat(userId: string, crypto: OpenedCrypto, onProfileChange: (user: U
       store,
       keyring,
       cipher: createCipher({ ...own, api: api.cipher, keyring }),
-      files: createTransport(store.files, crypto.files),
+      files: createTransport(store, crypto.files),
       onOnlineChange: setOnline,
       onProfileChange,
       isVisible: () => document.visibilityState === "visible",

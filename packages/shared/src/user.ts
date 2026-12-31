@@ -13,7 +13,7 @@ export const userSchema = z.object({
   name: z.string().nullable(),
   about: z.string().nullable(),
   /** ID file foto profilnya. */
-  avatarKey: z.string().nullable(),
+  avatarKey: idSchema.nullable(),
 });
 
 /** Hanya kolom yang dikirim yang diubah. */

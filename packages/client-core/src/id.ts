@@ -6,7 +6,20 @@ let lastTime = 0;
  */
 export function createId(now = Date.now()): string {
   lastTime = Math.max(now, lastTime + 1);
-  const time = lastTime.toString(16).padStart(12, "0");
+  return idAt(lastTime);
+}
+
+/** Lebih besar dari `earlier`, walau jam di perangkat pembuatnya terlalu cepat. */
+export function createIdAfter(earlier: string): string {
+  const id = createId();
+  return id > earlier ? id : idAt(timeOfId(earlier) + 1);
+}
+
+/** Kapan ID ini dibuat, dalam milidetik. */
+export const timeOfId = (id: string) => Number.parseInt(id.replace("-", "").slice(0, 12), 16);
+
+function idAt(milliseconds: number): string {
+  const time = milliseconds.toString(16).padStart(12, "0");
   const random = Array.from(crypto.getRandomValues(new Uint8Array(10)), (byte, index) => {
     // Penanda versi 7 dan varian, sesuai RFC 9562.
     if (index === 0) return (byte & 0x0f) | 0x70;

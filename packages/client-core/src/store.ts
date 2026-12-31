@@ -9,13 +9,24 @@ export interface LocalMessage extends Omit<Message, "seq"> {
   status: "uploading" | "pending" | "sent" | "failed";
   /** Isinya hasil edit. Diisi saat pesannya dibaca, dan tidak ikut disimpan. */
   isEdited?: boolean;
+  /** Edit yang sedang tampil. Juga tidak ikut disimpan. */
+  editId?: string;
   /** Edit atau hapusnya belum sampai ke server. Juga tidak ikut disimpan. */
   isChanging?: boolean;
+  /** Isinya kosong, padahal pengirimnya tidak menghapusnya. Juga tidak ikut disimpan. */
+  isMissing?: boolean;
 }
 
 export type UnsentStatus = Exclude<LocalMessage["status"], "sent">;
 
 export interface LocalConversation extends Conversation {
+  /**
+   * Anggota yang diketahui pengguna: sudah ada sejak percakapan ini pertama terlihat, atau catatan
+   * masuknya tersimpan di chat. Hanya mereka yang pesannya dibuka.
+   */
+  announcedIds?: string[];
+  /** Yang sudah keluar. Pesannya masih dibuka sampai nomor ini. */
+  leftSeqs?: Record<string, number>;
   /**
    * Semua pesan dari `firstSeq` sampai `syncedSeq` ada di perangkat, tanpa ada yang terlewat.
    * Kosong kalau belum pernah sinkron.
@@ -35,9 +46,12 @@ export interface ChatStore {
   /**
    * Menambah atau memperbarui percakapan. Batas pesan yang sudah ada tidak berubah.
    * Percakapan baru dengan `lastSeq` 0 langsung dianggap sinkron, jadi `syncedSeq`-nya 0.
+   * `notes` adalah catatan perubahan grupnya. Ikut disimpan selama menyambung dengan `syncedSeq`.
    * Hasilnya ID foto profil dan foto grup yang sudah diganti, untuk dihapus dari perangkat.
    */
-  saveConversations(conversations: Conversation[]): Promise<string[]>;
+  saveConversations(conversations: Conversation[], notes?: Message[]): Promise<string[]>;
+  /** Pengguna sudah tahu bahwa `ids` ada di grup ini. */
+  acceptMembers(conversationId: string, ids: string[]): Promise<void>;
   /** Memperbarui profil orang ini di semua percakapannya. Hasilnya sama dengan di atas. */
   saveUser(user: User): Promise<string[]>;
   /** Mencatat sampai mana para anggota sudah menerima atau membaca. */
@@ -45,8 +59,9 @@ export interface ChatStore {
   getConversation(id: string): Promise<LocalConversation | undefined>;
 
   /**
-   * Menyimpan satu pesan dari server. Hasilnya `false` dan tidak ada yang disimpan kalau
-   * nomornya melompat dari `syncedSeq`, artinya ada pesan sebelumnya yang belum diterima.
+   * Menyimpan satu pesan dari server. Pesan yang sudah ada tidak pernah diganti. Hasilnya `false`
+   * dan tidak ada yang disimpan kalau nomornya melompat dari `syncedSeq`, artinya ada pesan
+   * sebelumnya yang belum diterima.
    */
   receive(message: Message): Promise<boolean>;
 

@@ -16,9 +16,13 @@ const member = (userId: string): Member => ({
 });
 
 function signalsOf(device: Device, ...members: Device[]) {
+  return signalsIn("direct", device, ...members);
+}
+
+function signalsIn(type: "direct" | "group", device: Device, ...members: Device[]) {
   const getConversation = async (id: string): Promise<Conversation & { hasOlder: boolean }> => ({
     id,
-    type: "direct",
+    type,
     title: null,
     avatarKey: null,
     lastSeq: 0,
@@ -137,5 +141,24 @@ describe("sinyal panggilan", () => {
     const opened = await signalsOf(budiLain, ani, budi).open(call, data);
     await settled(budiLain);
     expect(opened?.content).toEqual(offer);
+  });
+
+  test("grup: tidak bisa dikunci maupun dibuka", async () => {
+    const { ani, budi, fromAni, call } = await setup();
+    const data = await fromAni.seal(call, 1, offer);
+    await expect(signalsIn("group", ani, ani, budi).seal(call, 1, offer)).rejects.toThrow(
+      "chat berdua",
+    );
+    expect(await signalsIn("group", budi, ani, budi).open(call, data)).toBeUndefined();
+    await settled(budi);
+  });
+
+  test("dikunci dengan kunci akun yang sudah diganti: ditolak", async () => {
+    const { ani, budi, chat, fromAni, call, open } = await setup();
+    const data = await fromAni.seal(call, 1, offer);
+    expect(await open(data)).toBeDefined();
+    await ani.keyring.reset();
+    await budi.cipher.securityCode(chat, ani.userId);
+    expect(await open(data)).toBeUndefined();
   });
 });

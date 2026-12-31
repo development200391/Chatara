@@ -2,7 +2,7 @@ import type { InboxItem, KeyBackup, Message, Prekey } from "@chatara/shared";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiFailure } from "../src/api.ts";
 import { packText } from "../src/text.ts";
-import { acceptChangedPeople, listChangedPeople } from "../src/trust.ts";
+import { acceptChangedPeople, hasOldKey, listChangedPeople } from "../src/trust.ts";
 import {
   another,
   couple,
@@ -597,5 +597,98 @@ describe("kode keamanan", () => {
     const seenByBudi = await codeOf(budi, chat, ani);
     expect(seenByAni).toMatch(/^\d{60}$/);
     expect(seenByBudi).not.toBe(seenByAni);
+  });
+});
+
+describe("kunci akun lama", () => {
+  async function isOld(device: Device, message: Message) {
+    const [opened] = await device.cipher.open([message]);
+    await settled(device);
+    expect(opened?.enc).toBe(0);
+    return hasOldKey(opened as Message);
+  }
+  /** `ani` mengganti kunci akunnya, dan `viewer` sudah melihat yang baru. */
+  async function resetAni(viewer: Device, chat: string, ani: Device) {
+    await ani.keyring.reset();
+    await viewer.cipher.securityCode(chat, ani.userId);
+  }
+
+  test("pesan lama ditandai, pesan baru tidak", async () => {
+    const { server, ani, budi, chat } = await couple();
+    const one = await send(server, ani, chat, "lama");
+    expect(await isOld(budi, one)).toBe(false);
+    await resetAni(budi, chat, ani);
+    expect(await isOld(budi, one)).toBe(true);
+    ani.cipher.forgetRoster(chat);
+    const two = await send(server, ani, chat, "baru");
+    expect(await isOld(budi, two)).toBe(false);
+  });
+
+  test("juga setelah kuncinya dipulihkan dari cadangan", async () => {
+    const { server, ani, budi, chat } = await couple();
+    const one = await send(server, ani, chat, "lama");
+    expect(await isOld(budi, one)).toBe(false);
+    await budi.cipher.saveBackups();
+    const other = await another(server, budi);
+    await resetAni(other, chat, ani);
+    expect(await isOld(other, one)).toBe(true);
+    expect(sentBy(server, other)).toBe(0);
+  });
+
+  test("perintah hapus dengan kunci lama tetap terkunci", async () => {
+    const { server, ani, budi, chat } = await couple();
+    const one = await send(server, ani, chat, "satu");
+    const gone = await send(server, ani, chat, "", { kind: "delete", targetId: one.id });
+    const encOf = async () => {
+      const [opened] = await budi.cipher.open([gone]);
+      await settled(budi);
+      return opened?.enc;
+    };
+    expect(await encOf()).toBe(0);
+    await resetAni(budi, chat, ani);
+    expect(await encOf()).toBe(1);
+  });
+
+  test.each([false, true])(
+    "diteruskan perangkat sendiri, pengirim ganti kunci %s",
+    async (isReset) => {
+      const { server, ani, budi, chat } = await couple();
+      const other = await another(server, budi);
+      // Kiriman dari ani ke perangkat kedua hilang, jadi hanya perangkat sendiri yang membantu.
+      server.state.delivers = (from, to) => !(from === ani.deviceId && to === other.deviceId);
+      const one = await send(server, ani, chat, "lama");
+      expect(await isOld(budi, one)).toBe(false);
+      if (isReset) await resetAni(budi, chat, ani);
+      expect(await read(other, one)).toEqual([null]);
+      await budi.cipher.receiveKeys();
+      await other.cipher.receiveKeys();
+      expect(await isOld(other, one)).toBe(isReset);
+    },
+  );
+});
+
+describe("kiriman Olm rusak", () => {
+  test("sesi lama tetap dipakai, dan kiriman berikutnya memulai sesi baru", async () => {
+    const { server, ani, budi, chat } = await couple();
+    const one = await send(server, ani, chat, "satu");
+    expect(await read(budi, one)).toEqual(["satu"]);
+    const reply = await send(server, budi, chat, "balasan");
+    expect(await read(ani, reply)).toEqual(["balasan"]);
+
+    // Kunci untuk percakapan kedua tertahan di kotak masuk, didahului kiriman rusak.
+    const second = server.open(ani, budi);
+    const two = await send(server, ani, second, "dua");
+    const [held] = server.state.inbox.get(budi.deviceId) as [InboxItem];
+    expect(held.type).toBe(1);
+    const broken = { ...held, id: crypto.randomUUID(), body: "A".repeat(held.body.length) };
+    server.state.inbox.set(budi.deviceId, [broken, held]);
+    await budi.cipher.receiveKeys();
+    expect(await read(budi, two)).toEqual(["dua"]);
+
+    const before = server.state.envelopes.length;
+    const third = server.open(ani, budi);
+    const three = await send(server, budi, third, "tiga");
+    expect(server.state.envelopes.slice(before).map((each) => each.type)).toEqual([0]);
+    expect(await read(ani, three)).toEqual(["tiga"]);
   });
 });

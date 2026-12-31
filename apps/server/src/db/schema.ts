@@ -62,7 +62,8 @@ export const deviceKeys = pgTable("device_keys", {
     .references(() => devices.id, { onDelete: "cascade" }),
   /** Kunci akun yang menandatangani perangkat ini. Bisa beda dengan yang berlaku sekarang. */
   accountKey: text("account_key").notNull(),
-  identityKey: text("identity_key").notNull(),
+  /** Tidak boleh sama dengan perangkat lain, supaya tidak bisa didaftarkan ulang oleh orang lain. */
+  identityKey: text("identity_key").notNull().unique(),
   signingKey: text("signing_key").notNull(),
   certificate: text("certificate").notNull(),
   /** Dipakai berulang kali saat kunci sekali pakainya habis. */
@@ -142,6 +143,11 @@ export const conversationMembers = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: text("role").$type<"member" | "admin">().notNull().default("member"),
     joinedSeq: integer("joined_seq").notNull().default(0),
+    /** Masa keanggotaan sebelumnya, kalau ia pernah keluar lalu masuk lagi. */
+    formerTerms: jsonb("former_terms")
+      .$type<{ joinedSeq: number; leftSeq: number }[]>()
+      .notNull()
+      .default([]),
     /** Terisi kalau sudah keluar dari percakapan. */
     leftSeq: integer("left_seq"),
     /** Judul grup saat keluar, karena judul setelahnya tidak boleh dilihat lagi. */

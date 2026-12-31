@@ -1,6 +1,7 @@
 import type { Api } from "./api.ts";
 import type { ChatClient } from "./client.ts";
 import { partnerOf } from "./labels.ts";
+import { memberOf } from "./receipts.ts";
 import type { LocalStore } from "./store.ts";
 
 interface DirectOptions {
@@ -21,7 +22,11 @@ export async function openDirect({ api, client, store, ownId, phone, userId }: D
   );
   if (known) return known.conversation.id;
 
-  const conversation = await api.openChat(userId ?? (await api.findUser(phone)).id);
+  const partnerId = userId ?? (await api.findUser(phone)).id;
+  const conversation = await api.openChat(partnerId);
+  if (conversation.type !== "direct" || !memberOf(conversation, partnerId)) {
+    throw new Error("Server membuka chat dengan orang lain");
+  }
   await client.addConversation(conversation);
   return conversation.id;
 }

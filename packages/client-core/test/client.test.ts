@@ -22,15 +22,27 @@ import { type ChatApi, createChatClient } from "../src/client.ts";
 import { type Attachment, type NewAttachment, packFile, unpackFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import type { Keyring } from "../src/keyring.ts";
+import { unannouncedIn } from "../src/rules.ts";
 import type { LocalMessage } from "../src/store.ts";
 import { packText, unpackText } from "../src/text.ts";
 import type { FileTransport } from "../src/transfers.ts";
 import { fakeCipher, unwrap, wrap } from "./fakeCipher.ts";
 import { memoryStore } from "./memoryStore.ts";
+import { uid } from "./uid.ts";
 
 const ME = crypto.randomUUID();
 const OTHER = crypto.randomUUID();
 /** Cukup untuk jeda sambung ulang Socket.IO dan jeda percobaan ulang klien. */
+const memberOf = (id: string, avatarKey: string | null = null) => ({
+  id,
+  phone: "+6281200000001",
+  name: "Budi",
+  about: null,
+  avatarKey,
+  role: "member" as "member" | "left",
+  deliveredSeq: 0,
+  readSeq: 0,
+});
 const WAIT = { timeout: 6000, interval: 10 };
 const until = (check: () => void | Promise<void>) => vi.waitFor(check, WAIT);
 
@@ -71,7 +83,10 @@ async function fakeServer(pageSize = 50) {
   };
   const answer = (status: { visible: boolean }) => state.answers.push(status);
 
-  const open = (lastMessages = 0, members: Conversation["members"] = []) => {
+  const open = (
+    lastMessages = 0,
+    members: Conversation["members"] = [memberOf(ME), memberOf(OTHER)],
+  ) => {
     const info: Conversation = {
       id: crypto.randomUUID(),
       type: "direct",
@@ -98,7 +113,7 @@ async function fakeServer(pageSize = 50) {
   const add = (
     conversationId: string,
     input: Partial<NewMessage> = {},
-    senderId = OTHER,
+    senderId: string = OTHER,
   ): Message => {
     const chat = chatOf(conversationId);
     const id = input.id ?? createId();
@@ -241,6 +256,7 @@ function fakeFiles() {
   const files = {
     uploaded: [] as string[],
     removed: [] as string[],
+    removedPhotos: [] as string[],
     /** Kunci yang dipakai tiap kali mengunci, termasuk yang lalu gagal. */
     keys: [] as string[],
     upload: async (_id: string, _signal: AbortSignal): Promise<void> => {},
@@ -258,6 +274,9 @@ function fakeFiles() {
     async download() {},
     async remove(id) {
       files.removed.push(id);
+    },
+    async removePhoto(id) {
+      files.removedPhotos.push(id);
     },
   };
   return { files, transport };
@@ -729,8 +748,9 @@ describe("conversation:updated", () => {
 
   test("teks tidak terkunci dari server tidak diterima", async () => {
     const { server, chat, me, renamed } = await joined();
-    const forged = { ...server.add(chat.id), enc: 0, payload: packText("palsu") };
-    server.update(renamed(2), [forged]);
+    // Diubah di server, karena pesan biasa diambil lewat sinkron.
+    Object.assign(server.add(chat.id), { enc: 0, payload: packText("palsu") });
+    server.update(renamed(2), []);
     await me.synced(chat.id, 2);
     // Tersimpan sebagai pesan terkunci, jadi isinya tidak ditampilkan.
     expect(me.store.view(chat.id).map((m) => m.enc)).toEqual([0, 1]);
@@ -743,7 +763,8 @@ describe("conversation:updated", () => {
     const { server, chat, me, renamed } = await joined();
     const targetId = server.messages(chat.id)[0]?.id as string;
     const added = server.add(chat.id, { kind, targetId });
-    server.update(renamed(2), [{ ...added, enc: 0, payload }]);
+    Object.assign(added, { enc: 0, payload });
+    server.update(renamed(2), []);
     await me.synced(chat.id, 2);
     expect(me.texts(chat.id)).toEqual(["pesan 1"]);
     expect(me.store.view(chat.id)[0]?.isEdited).toBeFalsy();
@@ -757,7 +778,7 @@ describe("conversation:updated", () => {
     await me.synced(chat.id, 2);
     expect(erase).toHaveBeenCalledTimes(1);
     expect(me.store.view(chat.id).map((m) => m.payload)).toEqual([""]);
-    expect(server.state.queries).toEqual([]);
+    expect(server.state.queries).toEqual([{ after: 1 }]);
   });
 
   test("pesan melompat: yang terlewat diambil dari server", async () => {
@@ -1203,7 +1224,7 @@ describe("foto", () => {
   });
   const member = (id: string, avatarKey: string | null) => ({
     ...person(id, avatarKey),
-    role: "member" as const,
+    role: "member" as "member" | "left",
     deliveredSeq: 0,
     readSeq: 0,
   });
@@ -1214,7 +1235,10 @@ describe("foto", () => {
 
   test("user:updated: profil tersimpan, foto lama dihapus dari perangkat", async () => {
     const server = await fakeServer();
-    const chat = { ...server.open(), members: [member(ME, "saya-1"), member(OTHER, "budi-1")] };
+    const chat = {
+      ...server.open(),
+      members: [member(ME, uid("saya-1")), member(OTHER, uid("budi-1"))],
+    };
     const me = setup(server);
     await me.store.saveConversations([chat]);
     // Server palsu tidak punya daftar anggota, jadi sinkron awal tidak boleh menimpanya.
@@ -1222,21 +1246,25 @@ describe("foto", () => {
     const offline = setup({ ...server, api: { ...server.api } }, () => true, me.store);
     await offline.connect();
 
-    server.updateUser(person(OTHER, "budi-2"));
-    await until(() => expect(offline.files.removed).toEqual(["budi-1"]));
-    expect(await photosOf(me.store, chat.id)).toEqual([null, "saya-1", "budi-2"]);
+    server.updateUser(person(OTHER, uid("budi-2")));
+    await until(() => expect(offline.files.removedPhotos).toEqual([uid("budi-1")]));
+    expect(await photosOf(me.store, chat.id)).toEqual([null, uid("saya-1"), uid("budi-2")]);
     // Profil orang lain tidak mengubah profil sendiri.
     expect(offline.profiles).toEqual([]);
 
     server.updateUser(person(ME, null));
-    await until(() => expect(offline.files.removed).toEqual(["budi-1", "saya-1"]));
+    await until(() => expect(offline.files.removedPhotos).toEqual([uid("budi-1"), uid("saya-1")]));
     expect(offline.profiles).toEqual([person(ME, null)]);
   });
 
   test("user:updated saat daftar sedang diambil: diambil ulang, foto baru tetap", async () => {
     const server = await fakeServer();
-    const chat = { ...server.open(), members: [member(OTHER, "budi-1")] };
-    const newer = { ...chat, title: "Terbaru", members: [member(OTHER, "budi-2")] };
+    const chat = { ...server.open(), members: [member(ME, null), member(OTHER, uid("budi-1"))] };
+    const newer = {
+      ...chat,
+      title: "Terbaru",
+      members: [member(ME, null), member(OTHER, uid("budi-2"))],
+    };
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -1252,49 +1280,49 @@ describe("foto", () => {
     await me.connect();
     await until(() => expect(calls).toBe(1));
 
-    server.updateUser(person(OTHER, "budi-2"));
-    await until(() => expect(me.files.removed).toEqual(["budi-1"]));
+    server.updateUser(person(OTHER, uid("budi-2")));
+    await until(() => expect(me.files.removedPhotos).toEqual([uid("budi-1")]));
     release();
     // Menunggu daftarnya tersimpan, yang mana pun yang dipakai.
     await until(async () => expect((await me.store.getConversation(chat.id))?.title).toBeTruthy());
-    expect(await photosOf(me.store, chat.id)).toEqual([null, "budi-2"]);
+    expect(await photosOf(me.store, chat.id)).toEqual([null, null, uid("budi-2")]);
     expect(calls).toBe(2);
-    expect(me.files.removed).toEqual(["budi-1"]);
+    expect(me.files.removedPhotos).toEqual([uid("budi-1")]);
   });
 
   test("foto grup diganti lewat conversation:updated: yang lama dihapus", async () => {
     const server = await fakeServer();
-    const chat = { ...server.open(), avatarKey: "grup-1" };
+    const chat = { ...server.open(), avatarKey: uid("grup-1") };
     server.api.listConversations = async () => [];
     const me = setup(server);
     await me.store.saveConversations([chat]);
     await me.connect();
 
-    server.update({ ...chat, avatarKey: "grup-2" }, []);
-    await until(() => expect(me.files.removed).toEqual(["grup-1"]));
+    server.update({ ...chat, avatarKey: uid("grup-2") }, []);
+    await until(() => expect(me.files.removedPhotos).toEqual([uid("grup-1")]));
     await me.client.addConversation({ ...chat, avatarKey: null });
-    expect(me.files.removed).toEqual(["grup-1", "grup-2"]);
+    expect(me.files.removedPhotos).toEqual([uid("grup-1"), uid("grup-2")]);
   });
 
   test("foto yang diganti selama terputus dihapus saat sinkron", async () => {
     const server = await fakeServer();
-    const chat = { ...server.open(), avatarKey: "grup-1" };
-    server.api.listConversations = async () => [{ ...chat, avatarKey: "grup-2" }];
+    const chat = { ...server.open(), avatarKey: uid("grup-1") };
+    server.api.listConversations = async () => [{ ...chat, avatarKey: uid("grup-2") }];
     const me = setup(server);
     await me.store.saveConversations([chat]);
     await me.connect();
-    await until(() => expect(me.files.removed).toEqual(["grup-1"]));
+    await until(() => expect(me.files.removedPhotos).toEqual([uid("grup-1")]));
   });
 
   test("uploadPhoto: diunggah dulu, baru dipasang", async () => {
     const server = await fakeServer();
     const me = setup(server);
     const attached: string[][] = [];
-    await me.client.uploadPhoto({ id: "f1", size: 10 }, async (id) => {
+    await me.client.uploadPhoto({ id: uid("f1"), size: 10 }, async (id) => {
       attached.push([id, ...me.files.uploaded]);
     });
-    expect(attached).toEqual([["f1", "f1"]]);
-    expect(me.files.removed).toEqual([]);
+    expect(attached).toEqual([[uid("f1"), uid("f1")]]);
+    expect(me.files.removedPhotos).toEqual([]);
   });
 
   test("uploadPhoto gagal diunggah: tidak dipasang, filenya dihapus", async () => {
@@ -1304,11 +1332,11 @@ describe("foto", () => {
       throw new Error("jaringan putus");
     };
     const attach = vi.fn(async () => {});
-    await expect(me.client.uploadPhoto({ id: "f1", size: 10 }, attach)).rejects.toThrow(
+    await expect(me.client.uploadPhoto({ id: uid("f1"), size: 10 }, attach)).rejects.toThrow(
       "jaringan putus",
     );
     expect(attach).not.toHaveBeenCalled();
-    expect(me.files.removed).toEqual(["f1"]);
+    expect(me.files.removedPhotos).toEqual([uid("f1")]);
   });
 
   test("uploadPhoto gagal dipasang: filenya dihapus", async () => {
@@ -1317,10 +1345,10 @@ describe("foto", () => {
     const attach = async () => {
       throw new ApiFailure("rate_limited", "Terlalu sering");
     };
-    await expect(me.client.uploadPhoto({ id: "f1", size: 10 }, attach)).rejects.toThrow(
+    await expect(me.client.uploadPhoto({ id: uid("f1"), size: 10 }, attach)).rejects.toThrow(
       "Terlalu sering",
     );
-    expect(me.files.removed).toEqual(["f1"]);
+    expect(me.files.removedPhotos).toEqual([uid("f1")]);
   });
 });
 
@@ -1687,6 +1715,7 @@ describe("balas, edit, dan hapus", () => {
   test("remove: langsung kosong, filenya dibuang setelah server menerima", async () => {
     const one = file();
     const { server, chat, me, target } = await ready({
+      id: one.id,
       kind: "file",
       fileId: one.id,
       payload: packFile(one),
@@ -1722,6 +1751,7 @@ describe("balas, edit, dan hapus", () => {
   test.each(["langsung", "sinkron"])("delete yang datang %s mengosongkan pesan", async (way) => {
     const one = file();
     const { server, chat, first, me, target } = await ready({
+      id: one.id,
       kind: "file",
       fileId: one.id,
       payload: packFile(one),
@@ -1860,7 +1890,7 @@ describe("kunci enkripsi", () => {
 
 describe("penguncian", () => {
   /** Satu chat kosong, dan klien yang belum tersambung. */
-  async function ready(members: Conversation["members"] = []) {
+  async function ready(members?: Conversation["members"]) {
     const server = await fakeServer();
     const chat = server.open(0, members);
     const me = setup(server);
@@ -1975,7 +2005,7 @@ describe("penguncian", () => {
     const server = await fakeServer();
     const chat = server.open();
     const one: Attachment = { id: createId(), size: 1, kind: "file", name: "a.pdf", secret };
-    const first = server.add(chat.id, { kind: "file", payload: packFile(one) });
+    const first = server.add(chat.id, { id: one.id, kind: "file", payload: packFile(one) });
     const me = setup(server);
     me.sealing.isMissing = ({ kind }) => kind === "delete";
     await me.connect();
@@ -2012,5 +2042,385 @@ describe("penguncian", () => {
     await me.connect();
     await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
     expect(server.state.received).toHaveLength(1);
+  });
+});
+
+describe("anggota dari server", () => {
+  const EVE = uid("eve");
+  const plain = [memberOf(ME), memberOf(OTHER)];
+  const withEve = [...plain, memberOf(EVE)];
+  const added = (server: FakeServer, chatId: string, userId: string) =>
+    Object.assign(server.add(chatId), {
+      kind: "system",
+      enc: 0,
+      payload: JSON.stringify({ type: "added", userIds: [userId] }),
+    });
+
+  test("chat berdua berisi tiga orang: diabaikan dari daftar dan conversation:updated", async () => {
+    const server = await fakeServer();
+    const listed = server.open(0, withEve);
+    const good = server.open();
+    const me = setup(server);
+    await me.connect();
+    await me.synced(good.id, 0);
+    expect(await me.store.getConversation(listed.id)).toBeUndefined();
+
+    const pushed = { ...listed, id: crypto.randomUUID() };
+    server.update(pushed, []);
+    // Kabar sesudahnya sebagai penanda bahwa yang sebelumnya sudah diproses.
+    server.update({ ...good, title: "penanda" }, []);
+    await until(async () =>
+      expect((await me.store.getConversation(good.id))?.title).toBe("penanda"),
+    );
+    expect(await me.store.getConversation(pushed.id)).toBeUndefined();
+  });
+
+  test("addConversation menolak chat berdua yang tidak wajar", async () => {
+    const server = await fakeServer();
+    const me = setup(server);
+    const chat = server.open(0, withEve);
+    await expect(me.client.addConversation(chat)).rejects.toThrow("tidak wajar");
+    expect(await me.store.getConversation(chat.id)).toBeUndefined();
+  });
+
+  test("pesan dari bukan anggota tetap terkunci sampai ia ditambahkan", async () => {
+    const server = await fakeServer();
+    const chat = { ...server.open(), type: "group" as const };
+    server.api.listConversations = async () => [];
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+
+    server.emit(server.add(chat.id, {}, EVE));
+    await me.synced(chat.id, 1);
+    expect(me.store.view(chat.id).map((m) => m.enc)).toEqual([1]);
+
+    // Muncul di daftar anggota saja belum cukup.
+    server.update({ ...chat, members: withEve, lastSeq: 1 }, []);
+    await until(async () =>
+      expect((await me.store.getConversation(chat.id))?.members).toHaveLength(3),
+    );
+    expect(me.store.view(chat.id).map((m) => m.enc)).toEqual([1]);
+    await me.client.acceptMembers(chat.id, [EVE]);
+    await until(() => expect(me.texts(chat.id)).toEqual(["pesan 1"]));
+  });
+
+  test.each([
+    ["diri sendiri ditambahkan lagi", ME, [EVE]],
+    ["orang lain yang ditambahkan", OTHER, [EVE]],
+  ])("%s: yang belum diberitahukan sesuai", async (_name, target, expected) => {
+    const server = await fakeServer();
+    const chat = { ...server.open(), type: "group" as const };
+    server.api.listConversations = async () => [];
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+
+    server.update({ ...chat, members: withEve, lastSeq: 1 }, [added(server, chat.id, target)]);
+    await me.synced(chat.id, 1);
+    await until(async () => {
+      const known = await me.store.getConversation(chat.id);
+      expect(known && unannouncedIn(known)).toEqual(expected);
+    });
+  });
+});
+
+describe("nomor dan antrean dari server", () => {
+  const EVE = uid("eve");
+  const system = (server: FakeServer, chatId: string, event: object, senderId: string = OTHER) =>
+    Object.assign(server.add(chatId, {}, senderId), {
+      kind: "system",
+      enc: 0,
+      payload: JSON.stringify(event),
+    });
+
+  test("catatan grup dari yang bukan anggota tetap terbaca", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    system(server, chat.id, { type: "left" }, EVE);
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 1);
+    expect(me.store.view(chat.id).map((m) => m.enc)).toEqual([0]);
+  });
+
+  test("Budi keluar, masuk lagi, menulis, lalu keluar selagi offline: terbuka", async () => {
+    const server = await fakeServer();
+    const chat = { ...server.open(), type: "group" as const };
+    const left = [memberOf(ME), { ...memberOf(OTHER), role: "left" as const }];
+    let listed: Conversation = chat;
+    server.api.listConversations = async () => [{ ...listed }];
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+
+    // Keluar yang pertama sudah diketahui perangkat ini.
+    const first = system(server, chat.id, { type: "left" });
+    await me.store.saveConversations([{ ...chat, members: left, lastSeq: 1 }], [first]);
+
+    system(server, chat.id, { type: "added", userIds: [OTHER] }, ME);
+    server.add(chat.id);
+    server.add(chat.id);
+    system(server, chat.id, { type: "left" });
+    listed = { ...chat, members: left, lastSeq: 5 };
+    await me.connect();
+
+    await me.synced(chat.id, 5);
+    await until(() => expect(me.store.view(chat.id).map((m) => m.enc)).toEqual([0, 0, 0, 0, 0]));
+    expect(me.texts(chat.id).slice(2, 4)).toEqual(["pesan 3", "pesan 4"]);
+  });
+
+  /** Satu chat berisi dua pesan, salah satunya milik sendiri, sudah tersinkron. */
+  async function synced() {
+    const server = await fakeServer();
+    const chat = server.open();
+    server.add(chat.id, { payload: packText("awal") }, ME);
+    server.add(chat.id);
+    const me = setup(server);
+    await me.connect();
+    await me.synced(chat.id, 2);
+    /** Server menjawab dengan nomor yang sudah dipakai pesan lain. */
+    const answerPast = () => {
+      server.state.behave = () => ({
+        stored: (message) => {
+          message.seq = 1;
+          return true;
+        },
+      });
+    };
+    return { server, chat, me, answerPast };
+  }
+
+  test("dijawab nomor yang sudah lewat: pesannya failed", async () => {
+    const { chat, me, answerPast } = await synced();
+    answerPast();
+    await me.client.send(chat.id, "baru");
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent", "failed"]));
+  });
+
+  test("edit dijawab nomor yang sudah lewat: dibatalkan", async () => {
+    const { server, chat, me, answerPast } = await synced();
+    answerPast();
+    await me.client.edit(me.store.view(chat.id)[0] as LocalMessage, "diubah");
+    await until(() => expect(server.state.received).toHaveLength(1));
+    await until(async () => expect(await me.store.countUnsent()).toBe(0));
+    expect(me.texts(chat.id)[0]).toBe("awal");
+  });
+
+  test("edit sesudah edit dari jam yang terlalu cepat tetap berlaku", async () => {
+    const { server, chat, me } = await synced();
+    const tomorrow = (Date.now() + 24 * 60 * 60 * 1000).toString(16).padStart(12, "0");
+    const id = `${tomorrow.slice(0, 8)}-${tomorrow.slice(8)}-7000-8000-000000000000`;
+    const targetId = server.messages(chat.id)[0]?.id as string;
+    const payload = packText("dari HP lain");
+    server.emit(server.add(chat.id, { id, kind: "edit", targetId, payload }, ME));
+    await me.synced(chat.id, 3);
+
+    await me.client.edit(me.store.view(chat.id)[0] as LocalMessage, "diubah");
+    await until(() => expect(server.state.received).toHaveLength(1));
+    expect(me.texts(chat.id)[0]).toBe("diubah");
+    expect((server.state.received[0]?.id ?? "") > id).toBe(true);
+    // Pesan berikutnya tidak ikut maju.
+    await me.client.send(chat.id, "biasa");
+    await until(() => expect(server.state.received).toHaveLength(2));
+    expect((server.state.received[1]?.id ?? "") < id).toBe(true);
+  });
+
+  test("percakapan yang gagal tidak menahan yang lain, urutannya tetap", async () => {
+    const server = await fakeServer();
+    const [stuck, free] = [server.open(), server.open()];
+    let fails = true;
+    server.state.behave = (m) => ({
+      reject: fails && m.conversationId === stuck.id ? "internal" : undefined,
+    });
+    const me = setup(server);
+    await me.store.saveConversations([stuck, free]);
+    await me.client.send(stuck.id, "satu");
+    await me.client.send(stuck.id, "dua");
+    await me.client.send(free.id, "lain");
+    await me.connect();
+
+    await until(() => expect(me.statuses(free.id)).toEqual(["sent"]));
+    expect(me.statuses(stuck.id)).toEqual(["pending", "pending"]);
+    const textsFor = (id: string) =>
+      server.state.received
+        .filter((m) => m.conversationId === id)
+        .map((m) => unpackText(unwrap(m.payload)));
+    expect(textsFor(stuck.id)).not.toContain("dua");
+
+    fails = false;
+    await until(() => expect(me.statuses(stuck.id)).toEqual(["sent", "sent"]));
+    expect(me.texts(stuck.id)).toEqual(["satu", "dua"]);
+  }, 20_000);
+
+  test("addConversation menolak ID chat berdua yang sudah dipakai orang lain", async () => {
+    const { chat, me } = await synced();
+    const other = { ...chat, members: [memberOf(ME), memberOf(EVE)] };
+    await expect(me.client.addConversation(other)).rejects.toThrow("tidak wajar");
+    const known = await me.store.getConversation(chat.id);
+    expect(known?.members.map((each) => each.id)).toEqual([ME, OTHER]);
+  });
+});
+
+describe("anggota tanpa catatan", () => {
+  const [EVE, FAY] = [uid("eve"), uid("fay")];
+  const plain = [memberOf(ME), memberOf(OTHER)];
+  const system = (server: FakeServer, chatId: string, event: object, senderId: string = OTHER) =>
+    Object.assign(server.add(chatId, {}, senderId), {
+      kind: "system",
+      enc: 0,
+      payload: JSON.stringify(event),
+    });
+  const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 300));
+
+  /** Grup yang sudah tersimpan di perangkat. Daftar percakapan diatur tiap tes. */
+  async function grouped() {
+    const server = await fakeServer();
+    const chat = { ...server.open(), type: "group" as const };
+    server.api.listConversations = async () => [];
+    const me = setup(server);
+    await me.store.saveConversations([chat]);
+    const join = (...ids: string[]) =>
+      me.store.saveConversations([
+        { ...chat, members: [...plain, ...ids.map((id) => memberOf(id))] },
+      ]);
+    const roles = async () =>
+      (await me.store.getConversation(chat.id))?.members.map((each) => [each.id, each.role]);
+    return { server, chat, me, join, roles };
+  }
+
+  test("muncul lalu hilang tanpa catatan: pesannya tetap terkunci", async () => {
+    const { server, chat, me } = await grouped();
+    await me.connect();
+    server.update({ ...chat, members: [...plain, memberOf(EVE)] }, []);
+    server.update({ ...chat, members: plain, lastSeq: 1_000_000 }, []);
+    await until(async () =>
+      expect((await me.store.getConversation(chat.id))?.lastSeq).toBe(1_000_000),
+    );
+    server.emit(server.add(chat.id, {}, EVE));
+    await me.synced(chat.id, 1);
+    server.envelopes();
+    await pause();
+    expect(me.store.view(chat.id).map((m) => m.enc)).toEqual([1]);
+  });
+
+  test("pesan ke grup ditahan sampai disetujui, chat lain jalan", async () => {
+    const { server, chat, me, join } = await grouped();
+    const free = server.open();
+    await me.store.saveConversations([free]);
+    await join(EVE);
+    await me.connect();
+    server.emit(server.add(chat.id, {}, EVE));
+    await me.synced(chat.id, 1);
+    await me.client.send(chat.id, "rahasia");
+    await me.client.send(free.id, "lain");
+
+    await until(() => expect(me.statuses(free.id)).toEqual(["sent"]));
+    expect(me.statuses(chat.id)).toEqual(["sent", "pending"]);
+    expect(me.store.view(chat.id)[0]?.enc).toBe(1);
+    expect(server.state.received.map((m) => m.conversationId)).toEqual([free.id]);
+
+    await me.client.acceptMembers(chat.id, [EVE]);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+    await until(() => expect(me.texts(chat.id)).toEqual(["pesan 1", "rahasia"]));
+  });
+
+  test("dua tanpa catatan, disetujui satu: tetap ditahan", async () => {
+    const { server, chat, me, join } = await grouped();
+    await join(EVE, FAY);
+    await me.connect();
+    await me.client.send(chat.id, "rahasia");
+    await me.client.acceptMembers(chat.id, [EVE]);
+    await pause();
+    const known = await me.store.getConversation(chat.id);
+    expect(known && unannouncedIn(known)).toEqual([FAY]);
+    expect(me.statuses(chat.id)).toEqual(["pending"]);
+    expect(server.state.received).toEqual([]);
+  });
+
+  test("catatan tersinkron belakangan: terkirim tanpa persetujuan", async () => {
+    const { server, chat, me, join } = await grouped();
+    await join(EVE);
+    await me.connect();
+    await me.client.send(chat.id, "halo");
+    await pause();
+    expect(me.statuses(chat.id)).toEqual(["pending"]);
+
+    system(server, chat.id, { type: "added", userIds: [EVE] });
+    server.update({ ...chat, members: [...plain, memberOf(EVE)], lastSeq: 1 }, []);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
+  });
+
+  test("pesan menyusul gap sebelum daftar anggota: akhirnya terbuka", async () => {
+    const { server, chat, me } = await grouped();
+    system(server, chat.id, { type: "added", userIds: [EVE] });
+    const fromEve = server.add(chat.id, {}, EVE);
+    system(server, chat.id, { type: "left" }, EVE);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gone = { ...memberOf(EVE), role: "left" as const };
+    server.api.listConversations = async () => {
+      await held;
+      return [{ ...chat, members: [...plain, gone], lastSeq: 3 }];
+    };
+    const late = setup(server, () => true, me.store);
+    await late.connect();
+    server.emit(fromEve);
+    await late.synced(chat.id, 3);
+    release();
+    await until(() => expect(late.store.view(chat.id).map((m) => m.enc)).toEqual([0, 0, 0]));
+    expect(late.texts(chat.id)[1]).toBe("pesan 2");
+  });
+
+  test.each(["conversation:updated", "addConversation"])(
+    "%s yang basi tidak menghapus anggota baru, dan tidak macet",
+    async (way) => {
+      const { server, chat, me, roles } = await grouped();
+      server.add(chat.id);
+      server.add(chat.id);
+      const newer = { ...chat, members: [...plain, memberOf(EVE)], lastSeq: 2 };
+      let lists = 0;
+      server.api.listConversations = async () => {
+        lists++;
+        return [newer];
+      };
+      const late = setup(server, () => true, me.store);
+      await late.connect();
+      await late.synced(chat.id, 2);
+      await until(() => expect(lists).toBe(1));
+
+      const stale = { ...chat, members: plain, lastSeq: 1 };
+      if (way === "addConversation") await late.client.addConversation(stale);
+      else server.update(stale, []);
+      await until(() => expect(lists).toBe(2));
+      expect(await roles()).toEqual([
+        [ME, "member"],
+        [OTHER, "member"],
+        [EVE, "member"],
+      ]);
+      // Antrean percakapannya tetap jalan.
+      server.emit(server.add(chat.id));
+      await late.synced(chat.id, 3);
+    },
+  );
+
+  test.each([
+    ["ApiFailure", new ApiFailure("internal", "rusak")],
+    ["galat biasa", new Error("anggota belum sama")],
+  ])("gagal mengunci (%s) di satu grup tidak menahan chat lain", async (_name, error) => {
+    const { server, chat, me } = await grouped();
+    const free = server.open();
+    await me.store.saveConversations([free]);
+    const seal = me.cipher.seal;
+    me.cipher.seal = async (message, memberIds) => {
+      if (message.conversationId === chat.id) throw error;
+      return seal(message, memberIds);
+    };
+    await me.client.send(chat.id, "tertahan");
+    await me.client.send(free.id, "lain");
+    await me.connect();
+    await until(() => expect(me.statuses(free.id)).toEqual(["sent"]));
+    expect(me.statuses(chat.id)).toEqual(["pending"]);
   });
 });

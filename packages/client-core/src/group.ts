@@ -28,13 +28,18 @@ export function senderNameOf({ members }: LocalConversation, senderId: string) {
   return sender ? nameOf(sender) : "Mantan anggota";
 }
 
+/** Semuanya disebut, supaya tidak ada yang masuk tanpa terlihat. */
 function listNames(names: string[]) {
-  if (names.length > 4) return `${names.slice(0, 3).join(", ")}, dan ${names.length - 3} lainnya`;
   if (names.length < 3) return names.join(" dan ");
   return `${names.slice(0, -1).join(", ")}, dan ${names.at(-1)}`;
 }
 
-function parseEvent(payload: string): GroupEvent | undefined {
+/** Isi pesan `system`. */
+export function groupEventOf({
+  kind,
+  payload,
+}: Pick<LocalMessage, "kind" | "payload">): GroupEvent | undefined {
+  if (kind !== "system") return undefined;
   try {
     return groupEventSchema.parse(JSON.parse(payload));
   } catch {
@@ -44,11 +49,12 @@ function parseEvent(payload: string): GroupEvent | undefined {
 
 /** Kalimat untuk pesan `system`, contoh "Sari menambahkan Budi". */
 export function describeEvent(
-  { payload, senderId }: LocalMessage,
+  message: LocalMessage,
   conversation: LocalConversation,
   ownId: string,
 ): string {
-  const event = parseEvent(payload);
+  const event = groupEventOf(message);
+  const { senderId } = message;
   const nameFor = (id: string) => (id === ownId ? "kamu" : senderNameOf(conversation, id));
   const actor = senderId === ownId ? "Kamu" : senderNameOf(conversation, senderId);
 

@@ -16,7 +16,7 @@ interface PhotoSettingProps {
 /** Foto profil atau foto grup, dengan tombol untuk menggantinya. */
 export function PhotoSetting({ name, photo, client, onChange }: PhotoSettingProps) {
   const input = useRef<HTMLInputElement>(null);
-  const { files } = useFileSource();
+  const { photos } = useFileSource();
   const { busy, error, submit } = useSubmit();
 
   function handlePick({ target }: ChangeEvent<HTMLInputElement>) {
@@ -26,7 +26,7 @@ export function PhotoSetting({ name, photo, client, onChange }: PhotoSettingProp
     if (!picked) return;
     submit(async () => {
       const { id, blob } = await prepareAvatar(picked);
-      await files.save(id, blob);
+      await photos.save(id, blob);
       await client.uploadPhoto({ id, size: blob.size }, onChange);
     });
   }

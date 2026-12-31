@@ -10,16 +10,17 @@ interface FileOptions {
 
 /** File di HP ini, dan cara mengunduhnya kalau belum ada. */
 export function useFile(file: TransferFile, { isAutomatic = false }: FileOptions = {}) {
-  const { id } = file;
+  const { id, secret } = file;
   const chat = useChat();
   if (!chat) throw new Error("useFile dipakai sebelum login");
   const { client, files, online } = chat;
-  const [local, setLocal] = useState(() => files.find(id));
+  const find = secret ? files.find : files.findPhoto;
+  const [local, setLocal] = useState(() => find(id));
   const { download: start, ...state } = useDownload(client.transfers, file);
 
   const download = useCallback(async () => {
-    if (await start()) setLocal(files.find(id));
-  }, [start, files, id]);
+    if (await start()) setLocal(find(id));
+  }, [start, find, id]);
 
   // Yang gagal dicoba lagi setelah tersambung kembali.
   useEffect(() => {
