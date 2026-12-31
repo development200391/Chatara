@@ -249,7 +249,10 @@ describe("kode pemulihan", () => {
   test("kode akun lain ditolak", async () => {
     const { next } = await locked();
     const other = await ready(fakeServer());
-    await shown(next.keyring.restore(await other.keyring.recoveryCode()), /tidak cocok dengan akunmu/);
+    await shown(
+      next.keyring.restore(await other.keyring.recoveryCode()),
+      /tidak cocok dengan akunmu/,
+    );
     expect(next.keyring.state()).toBe("locked");
     expect(next.read("account")).toBeNull();
   });
