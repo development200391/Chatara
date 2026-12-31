@@ -20,6 +20,11 @@ import {
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const randomCode = () => randomBytes(16).toString("base64url");
+const randomKey = () => randomBytes(32).toString("base64").replace("=", "");
+const newAccount = () => ({
+  identityKey: randomKey(),
+  message: { type: 0, body: randomBytes(48).toString("base64") },
+});
 
 describe.skipIf(!hasServices)("masuk di web lewat QR", () => {
   useLogin();
@@ -43,7 +48,9 @@ describe.skipIf(!hasServices)("masuk di web lewat QR", () => {
   const claim = ({ code, secret }: { code: string; secret: string }) =>
     post("link/claim", { code, secret });
   const look = (code: string, token?: string) => call("GET", `/v1/link/${code}`, token);
-  const approve = (code: string, token?: string) => call("POST", `/v1/link/${code}`, token);
+  const account = newAccount();
+  const approve = (code: string, token?: string, body: object = account) =>
+    call("POST", `/v1/link/${code}`, token, body);
   const devicesOf = (userId: string) =>
     database.db.select().from(devices).where(eq(devices.userId, userId));
 
@@ -67,6 +74,7 @@ describe.skipIf(!hasServices)("masuk di web lewat QR", () => {
     const session = loginResultSchema.parse(response.json());
     expect(session.user).toEqual(phone.user);
     expect(session.deviceId).not.toBe(phone.deviceId);
+    expect(response.json().account).toEqual(account);
     const cookie = response.cookies.find((c) => c.name === COOKIE);
     expect(cookie).toMatchObject({
       httpOnly: true,
@@ -211,6 +219,36 @@ describe.skipIf(!hasServices)("masuk di web lewat QR", () => {
       expectError(await approve(link.code, token), 401, "unauthorized");
     }
     expect((await claim(link)).statusCode).toBe(204);
+  });
+
+  test("tanpa kunci akun atau isinya rusak: 400, dan kodenya tetap menunggu", async () => {
+    const phone = await login();
+    const link = await create();
+    const url = `/v1/link/${link.code}`;
+    expectError(await call("POST", url, phone.accessToken), 400, "invalid_request");
+    for (const body of [
+      {},
+      { identityKey: account.identityKey },
+      { message: account.message },
+      { ...account, identityKey: "pendek" },
+      { ...account, message: { type: 2, body: "isi" } },
+      { ...account, message: { type: 0, body: "" } },
+      { ...account, message: { type: 0, body: "x".repeat(8193) } },
+    ]) {
+      expectError(await approve(link.code, phone.accessToken, body), 400, "invalid_request");
+    }
+    expect((await claim(link)).statusCode).toBe(204);
+  });
+
+  test("persetujuan kedua tidak mengganti kunci akun yang dititipkan", async () => {
+    const [first, other] = [await login(), await login()];
+    const link = await create();
+    expect((await approve(link.code, first.accessToken)).statusCode).toBe(204);
+    expect((await approve(link.code, first.accessToken, newAccount())).statusCode).toBe(204);
+    expectError(await approve(link.code, other.accessToken, newAccount()), 404, "not_found");
+    const response = await claim(link);
+    expect(response.json().account).toEqual(account);
+    expect(response.json().user.id).toBe(first.user.id);
   });
 
   test("data yang salah dijawab 400 invalid_request", async () => {

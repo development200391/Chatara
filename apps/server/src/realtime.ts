@@ -45,6 +45,8 @@ const unknownPresence = (userId: string): Presence => ({
 export interface Realtime {
   /** Memutus sambungan perangkat yang dikeluarkan. */
   disconnectDevice: (deviceId: string) => void;
+  /** Memberi tahu perangkat ini bahwa ada kiriman kunci untuk diambil. */
+  announceEnvelopes: (deviceIds: string[]) => void;
   /** Memberi tahu semua perangkat anggota bahwa grupnya berubah. */
   announceGroup: (update: GroupUpdate) => void;
   /** Memberi tahu semua perangkat `userId` setelah ia memblokir `otherId` atau membukanya lagi. */
@@ -249,6 +251,10 @@ export function createRealtime(
   return {
     disconnectDevice: (deviceId) => {
       io.in(deviceRoom(deviceId)).disconnectSockets(true);
+    },
+    announceEnvelopes: (deviceIds) => {
+      // Tanpa tujuan, Socket.IO mengirimnya ke semua orang.
+      if (deviceIds.length > 0) io.to(deviceIds.map(deviceRoom)).emit("envelopes:new");
     },
     announceGroup: ({ views, messages }) => {
       if (messages.length === 0) return;

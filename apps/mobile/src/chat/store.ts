@@ -3,6 +3,8 @@ import {
   addOlderPage,
   addReceipt,
   type Change,
+  createLock,
+  type KeyStore,
   type LocalConversation,
   type LocalMessage,
   type LocalStore,
@@ -29,6 +31,7 @@ export interface Database {
 }
 
 export interface SqliteStore extends LocalStore {
+  keys: KeyStore;
   /** Dipanggil setiap ada yang berubah. Hasilnya fungsi untuk berhenti. */
   subscribe(callback: () => void): () => void;
 }
@@ -55,6 +58,7 @@ const migrations = [
    CREATE INDEX messages_unsent ON messages (id) WHERE status <> 'sent';`,
   `ALTER TABLE messages ADD COLUMN targetId TEXT;
    CREATE INDEX messages_by_target ON messages (targetId) WHERE targetId IS NOT NULL;`,
+  "CREATE TABLE keys (name TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
 /** Pesan yang tampil sendiri. Edit dan hapus hanya mengubah pesan lain. */
@@ -287,6 +291,22 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
 
     async findMessages(ids) {
       return resolve(listMessages(`id IN (${marksFor(ids)})`, ids));
+    },
+
+    // Tidak ada di layar, jadi tampilannya tidak perlu diberi tahu.
+    keys: {
+      exclusive: createLock(),
+      async read(name) {
+        const sql = "SELECT value FROM keys WHERE name = ?";
+        return db.getAllSync<{ value: string }>(sql, [name])[0]?.value;
+      },
+      async write(entries) {
+        db.withTransactionSync(() => {
+          for (const entry of Object.entries(entries)) {
+            db.runSync("INSERT OR REPLACE INTO keys (name, value) VALUES (?, ?)", entry);
+          }
+        });
+      },
     },
 
     close: () => db.closeSync(),

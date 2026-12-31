@@ -1,5 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { type Link, type LinkDevice, linkDeviceSchema } from "@chatara/shared";
+import {
+  type Link,
+  type LinkDevice,
+  linkDeviceSchema,
+  type SharedAccount,
+  sharedAccountSchema,
+} from "@chatara/shared";
 import type { Redis } from "ioredis";
 import { hashToken, type Session } from "./tokens.ts";
 
@@ -12,6 +18,7 @@ const CLAIM_SECONDS = 60;
 const APPROVE = `
 if redis.call("EXISTS", KEYS[1]) == 0 then return 0 end
 if redis.call("HSETNX", KEYS[1], "approvedBy", ARGV[1]) == 1 then
+  redis.call("HSET", KEYS[1], "account", ARGV[3])
   redis.call("EXPIRE", KEYS[1], ARGV[2])
   return 1
 end
@@ -19,11 +26,11 @@ return redis.call("HGET", KEYS[1], "approvedBy") == ARGV[1] and 1 or 0
 `;
 
 const CLAIM = `
-local link = redis.call("HMGET", KEYS[1], "secret", "approvedBy", "device")
+local link = redis.call("HMGET", KEYS[1], "secret", "approvedBy", "device", "account")
 if link[1] ~= ARGV[1] then return "expired" end
 if not link[2] then return "waiting" end
 redis.call("DEL", KEYS[1])
-return {link[2], link[3]}
+return {link[2], link[3], link[4]}
 `;
 
 const keyOf = (code: string) => `link:${code}`;
@@ -49,16 +56,28 @@ export async function findLink(redis: Redis, code: string): Promise<LinkDevice |
   return device ? readDevice(device) : undefined;
 }
 
-/** Mengizinkan layar itu masuk ke akun ini. Hasilnya `false` kalau kodenya sudah tidak berlaku. */
-export async function approveLink(redis: Redis, code: string, session: Session): Promise<boolean> {
-  const { userId, deviceId } = session;
+/**
+ * Mengizinkan layar itu masuk ke akun ini, dan menitipkan kunci akun yang hanya bisa dibuka layar
+ * itu. Hasilnya `false` kalau kodenya sudah tidak berlaku.
+ */
+export async function approveLink(
+  redis: Redis,
+  code: string,
+  { userId, deviceId }: Session,
+  account: SharedAccount,
+): Promise<boolean> {
   const approvedBy = JSON.stringify({ userId, deviceId });
-  return (await redis.eval(APPROVE, 1, keyOf(code), approvedBy, CLAIM_SECONDS)) === 1;
+  const values = [approvedBy, CLAIM_SECONDS, JSON.stringify(account)];
+  return (await redis.eval(APPROVE, 1, keyOf(code), ...values)) === 1;
 }
 
 export async function claimLink(redis: Redis, code: string, secret: string) {
   const result = await redis.eval(CLAIM, 1, keyOf(code), hashToken(secret));
   if (!Array.isArray(result)) return result as "waiting" | "expired";
-  const [approvedBy, device] = result as [string, string];
-  return { approvedBy: JSON.parse(approvedBy) as Session, device: readDevice(device) };
+  const [approvedBy, device, account] = result as [string, string, string];
+  return {
+    approvedBy: JSON.parse(approvedBy) as Session,
+    device: readDevice(device),
+    account: sharedAccountSchema.parse(JSON.parse(account)),
+  };
 }

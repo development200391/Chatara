@@ -27,6 +27,8 @@ const bridge: DesktopBridge = {
   serverUrl,
   readToken: () => ipcRenderer.invoke("token:read"),
   writeToken: (token) => ipcRenderer.invoke("token:write", token),
+  readDeviceKey: () => ipcRenderer.invoke("key:read"),
+  writeDeviceKey: (key) => ipcRenderer.invoke("key:write", key),
   setUnread: (count) => ipcRenderer.send("unread", count, drawBadge(count)),
   show: () => ipcRenderer.send("show"),
   whenUpdateReady: () => ipcRenderer.invoke("update:ready"),

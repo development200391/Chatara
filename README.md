@@ -205,6 +205,7 @@ Chatara/
 | `phone` | Nomor HP format internasional, contoh `+62812...`, unik |
 | `name`, `about` | Profil |
 | `avatar_key` | ID foto profil di tabel `files` |
+| `account_key` | Bagian publik dari kunci akun, untuk mengenali perangkat yang memang miliknya |
 | `shows_activity` | Status online, terakhir dilihat, dan sedang mengetik boleh dilihat orang lain |
 | `created_at`, `deleted_at` | Waktu dibuat dan dihapus |
 
@@ -217,6 +218,12 @@ Chatara/
 | `refresh_token_hash` | Hanya hash, token aslinya tidak disimpan |
 | `push_token` | Alamat notifikasi FCM atau langganan Web Push |
 | `last_seen_at`, `revoked_at` | Terakhir aktif, dan kapan dikeluarkan |
+
+**device_keys**: bagian publik dari kunci enkripsi setiap perangkat (`device_id`, `account_key`, `identity_key`, `signing_key`, `certificate`, `fallback`). Bagian rahasianya tidak pernah sampai ke server
+
+**prekeys**: kunci sekali pakai untuk memulai sesi dengan perangkat yang sedang offline (`device_id`, `key`, `signature`). Barisnya dihapus begitu diberikan
+
+**envelopes**: kiriman terkunci antar perangkat yang belum diambil (`device_id`, `sender_device_id`, `type`, `body`)
 
 **conversations**: chat 1-on-1 atau grup
 
@@ -273,7 +280,10 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | POST | `/v1/auth/logout` | Keluar dari perangkat ini |
 | POST | `/v1/auth/link` | Minta kode QR untuk masuk lewat HP |
 | POST | `/v1/auth/link/claim` | Tukar kode QR yang sudah disetujui dengan token. 204 kalau belum disetujui |
-| GET, POST | `/v1/link/:code` | Lihat perangkat yang menampilkan kode QR, dan izinkan masuk |
+| GET, POST | `/v1/link/:code` | Lihat perangkat yang menampilkan kode QR, dan izinkan masuk. Kunci akunnya ikut dikirim, terkunci untuk perangkat itu |
+| GET, PUT | `/v1/keys` | Lihat keadaan kunci di server, dan daftarkan kunci perangkat ini |
+| POST | `/v1/keys/prekeys` | Titip kunci sekali pakai |
+| GET, POST | `/v1/keys/inbox`, `/v1/keys/inbox/clear` | Ambil kiriman untuk perangkat ini, lalu hapus yang sudah disimpan |
 | GET, PATCH | `/v1/me` | Lihat dan ubah profil |
 | GET, PATCH | `/v1/me/privacy` | Lihat dan ubah siapa yang boleh melihat status online |
 | DELETE | `/v1/me` | Hapus akun |
@@ -288,6 +298,9 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | GET | `/v1/conversations/:id/messages?after=42` | Ambil pesan setelah nomor urut tertentu. `before` untuk pesan lama, tanpa keduanya untuk pesan terbaru |
 | POST | `/v1/conversations/:id/members` | Tambah anggota grup |
 | PATCH, DELETE | `/v1/conversations/:id/members/:userId` | Atur admin, dan keluarkan anggota. Dengan ID sendiri berarti keluar dari grup |
+| GET | `/v1/conversations/:id/devices` | Perangkat semua anggota, beserta kunci publiknya |
+| POST | `/v1/conversations/:id/prekeys` | Minta satu kunci sekali pakai untuk setiap perangkat |
+| POST | `/v1/conversations/:id/envelopes` | Kirim kunci percakapan ke perangkat anggota lain |
 | PUT, DELETE | `/v1/blocks/:userId` | Blokir seseorang, dan buka lagi. Dijawab dengan chat 1-on-1-nya |
 | POST | `/v1/reports` | Laporkan seseorang, maksimal 20 kali sehari |
 | POST | `/v1/uploads` | Minta alamat untuk mengunggah file, berlaku 1 jam. `null` kalau filenya sudah sampai |
@@ -305,6 +318,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `presence:active` | Aplikasi ke server | Chatara mulai atau berhenti terlihat di layar |
 | `presence:watch` | Aplikasi ke server | Mulai melihat status satu orang, atau berhenti |
 | `presence` | Server ke aplikasi | Online atau terakhir dilihat, untuk orang yang sedang dilihat |
+| `envelopes:new` | Server ke aplikasi | Ada kiriman kunci untuk perangkat ini, yang bisa diambil lewat `/v1/keys/inbox` |
 | `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system`. Juga dikirim ke perangkat sendiri setelah memblokir seseorang atau membukanya lagi |
 | `user:updated` | Server ke aplikasi | Profil sendiri atau teman chat berubah. Berisi profil terbarunya |
 | `call:start` | Aplikasi ke server | Mulai menelepon. Dibalas dengan izin memakai server TURN, atau alasan penolakannya |
@@ -323,6 +337,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **OTP:** berlaku 5 menit, maksimal 5 kali salah, dan permintaannya dibatasi per nomor dan per IP.
 - **Token:** token akses berlaku 15 menit. Token refresh diganti setiap dipakai dan bisa dicabut per perangkat.
 - **Penyimpanan token:** SecureStore di mobile, cookie `httpOnly` di web, dan berkas yang dienkripsi dengan kunci akun sistem operasi di desktop.
+- **Kunci enkripsi:** dibuat di perangkat dan disimpan dalam keadaan tersegel. Kunci penyegelnya ada di SecureStore di mobile, dienkripsi sistem operasi di desktop, dan dibungkus kunci yang tidak bisa dikeluarkan dari browser di web. Semuanya dihapus saat keluar.
 - **Kontak:** hanya nomornya yang dikirim ke server, dicocokkan, lalu tidak disimpan. Nama di buku kontak tidak pernah keluar dari HP.
 - **Hak akses:** server selalu mengecek keanggotaan percakapan di setiap permintaan dan event.
 - **File:** diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
@@ -624,7 +639,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 ### Tahap 6: Enkripsi end-to-end
 
 - [x] Percobaan kecil pustaka pilihan di mobile, web, dan desktop
-- [ ] Kunci per perangkat, disimpan aman di perangkat
+- [x] Kunci per perangkat, disimpan aman di perangkat
 - [ ] Enkripsi chat 1-on-1, lalu grup
 - [ ] Enkripsi file sebelum diunggah
 - [ ] Enkripsi sinyal telepon

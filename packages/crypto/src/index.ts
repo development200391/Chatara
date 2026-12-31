@@ -110,6 +110,10 @@ export type DeviceCrypto = <Name extends CommandName>(
   input: CommandInput<Name>,
 ) => CommandAnswer<Name>;
 
+/** Base64 tanpa "=", bentuk semua kunci di sini. */
+export const toBase64 = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes)).replace(/=+$/, "");
+
 /** Emoji yang terpotong separuh ditolak Rust, jadi diganti tanda "�", seperti di TextEncoder. */
 const wellFormed = (_key: string, value: unknown) =>
   typeof value === "string" ? value.replace(/\p{Surrogate}/gu, "\uFFFD") : value;

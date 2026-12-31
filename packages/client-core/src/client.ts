@@ -18,6 +18,7 @@ import { ApiFailure } from "./api.ts";
 import { type CallMedia, createCalls } from "./calls.ts";
 import { type Attachment, keepsOrder, packFile, unpackFile } from "./file.ts";
 import { createId } from "./id.ts";
+import type { Keyring } from "./keyring.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
 import { countsAsUnread } from "./rules.ts";
 import type { ChatStore, LocalMessage, UnsentStatus } from "./store.ts";
@@ -55,6 +56,7 @@ interface ChatClientOptions {
   userId: string;
   api: ChatApi;
   store: ChatStore;
+  keyring: Keyring;
   files: FileTransport;
   onOnlineChange?: (online: boolean) => void;
   /** Profil sendiri diubah, bisa juga dari perangkat lain. */
@@ -79,6 +81,7 @@ export function createChatClient({
   userId,
   api,
   store,
+  keyring,
   files,
   onOnlineChange,
   onProfileChange,
@@ -245,6 +248,8 @@ export function createChatClient({
     else unannounced.add(message);
   }
 
+  const keys = createWorker(keyring.sync);
+
   const sync = createWorker(async () => {
     const conversations = await listConversations();
     await saveConversations(conversations);
@@ -375,6 +380,7 @@ export function createChatClient({
   socket.on("connect", () => {
     retryDelay = FIRST_RETRY_MS;
     onOnlineChange?.(true);
+    keys.runNow();
     sync.runNow();
     outbox.runNow();
     uploader.runNow();
@@ -448,6 +454,7 @@ export function createChatClient({
     transfers,
     activity,
     calls,
+    keyring,
 
     start() {
       socket.connect();
@@ -470,6 +477,7 @@ export function createChatClient({
       clearTimeout(retryTimer);
       clearTimeout(receiptTimer);
       clearTimeout(reportTimer);
+      keys.stop();
       sync.stop();
       outbox.stop();
       uploader.stop();

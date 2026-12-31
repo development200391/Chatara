@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { app, type BrowserWindow, ipcMain, Menu, nativeImage, Tray } from "electron";
 import { APP_ID } from "./config.ts";
 import { registerScheme, servePage } from "./page.ts";
-import { readToken, writeToken } from "./token.ts";
+import { deviceKey, refreshToken } from "./secret.ts";
 import { installUpdate, startUpdates } from "./updates.ts";
 import { createWindow, setMenu } from "./window.ts";
 
@@ -51,8 +51,10 @@ function start() {
   setMenu();
 
   const updateReady = startUpdates();
-  ipcMain.handle("token:read", readToken);
-  ipcMain.handle("token:write", (_event, token: string | null) => writeToken(token));
+  ipcMain.handle("token:read", refreshToken.read);
+  ipcMain.handle("token:write", (_event, token: string | null) => refreshToken.write(token));
+  ipcMain.handle("key:read", deviceKey.read);
+  ipcMain.handle("key:write", (_event, key: string | null) => deviceKey.write(key));
   ipcMain.handle("update:ready", () => updateReady);
   ipcMain.on("update:install", () => {
     isQuitting = true;

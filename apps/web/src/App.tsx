@@ -3,6 +3,7 @@ import type { User } from "@chatara/shared";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.ts";
 import { ChatApp } from "./ChatApp.tsx";
+import { clearDevice } from "./crypto.ts";
 import { LoginPage } from "./LoginPage.tsx";
 import { Page } from "./Page.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
@@ -10,7 +11,6 @@ import { unsubscribe } from "./push.ts";
 import { paths, replaceWith } from "./route.ts";
 import { StatusPage } from "./StatusPage.tsx";
 import { savedUser } from "./savedUser.ts";
-import { deleteStores } from "./store.ts";
 
 export function App() {
   const [ready, setReady] = useState(false);
@@ -40,7 +40,7 @@ function Session() {
     setUser(null);
     savedUser.remove();
     replaceWith(paths.list);
-    deleteStores();
+    clearDevice();
     unsubscribe().catch(() => {});
   }, []);
 

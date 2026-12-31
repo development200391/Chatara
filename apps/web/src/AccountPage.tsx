@@ -7,6 +7,7 @@ import { DevicesPage } from "./DevicesPage.tsx";
 import { PhotoSetting } from "./PhotoSetting.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
 import type { Push } from "./push.ts";
+import { RecoveryPage } from "./RecoveryPage.tsx";
 import { paths } from "./route.ts";
 import { countUnsent } from "./store.ts";
 
@@ -19,10 +20,13 @@ interface AccountPageProps {
 }
 
 export function AccountPage({ user, client, push, onChange, onLogout }: AccountPageProps) {
-  const [page, setPage] = useState<"account" | "profile" | "devices">("account");
+  const [page, setPage] = useState<"account" | "profile" | "devices" | "recovery">("account");
   const { busy, error, submit } = useSubmit();
 
   if (page === "devices") return <DevicesPage onBack={() => setPage("account")} />;
+  if (page === "recovery") {
+    return <RecoveryPage keyring={client.keyring} onBack={() => setPage("account")} />;
+  }
   if (page === "profile") {
     return (
       <ProfilePage
@@ -77,6 +81,14 @@ export function AccountPage({ user, client, push, onChange, onLogout }: AccountP
         disabled={busy}
       >
         Perangkat yang masuk
+      </button>
+      <button
+        type="button"
+        className="button button-quiet"
+        onClick={() => setPage("recovery")}
+        disabled={busy}
+      >
+        Kode pemulihan
       </button>
       <PushSetting {...push} />
       <ActivitySetting />

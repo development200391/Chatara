@@ -1,6 +1,7 @@
 import type { Conversation, Member, Message } from "@chatara/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { packFile } from "../src/file.ts";
+import type { KeyStore } from "../src/keyring.ts";
 import type { LocalMessage, LocalStore } from "../src/store.ts";
 
 export const USER = "ani";
@@ -758,6 +759,39 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       ];
       expect(found).toHaveLength(3);
       for (const each of found) expect(each).not.toHaveProperty("seq");
+    });
+  });
+}
+
+/** Aturan `KeyStore` yang sama untuk IndexedDB dan SQLite. */
+export function testKeys(create: () => KeyStore) {
+  describe("kunci", () => {
+    test("belum ada dibaca undefined, beberapa ditulis sekaligus, lalu ditimpa", async () => {
+      const keys = create();
+      expect(await keys.read("account")).toBeUndefined();
+      await keys.write({ account: "a", device: "d" });
+      expect([await keys.read("account"), await keys.read("device")]).toEqual(["a", "d"]);
+      await keys.write({ account: "baru" });
+      expect([await keys.read("account"), await keys.read("device")]).toEqual(["baru", "d"]);
+    });
+
+    test("exclusive menjalankan tugas satu per satu, juga setelah yang gagal", async () => {
+      const keys = create();
+      const order: string[] = [];
+      const task = (name: string) => async () => {
+        order.push(`mulai ${name}`);
+        await new Promise((resolve) => setImmediate(resolve));
+        order.push(`selesai ${name}`);
+        return name;
+      };
+      const failed = keys.exclusive(async () => {
+        await task("a")();
+        throw new Error("gagal");
+      });
+      const next = keys.exclusive(task("b"));
+      await expect(failed).rejects.toThrow("gagal");
+      await expect(next).resolves.toBe("b");
+      expect(order).toEqual(["mulai a", "selesai a", "mulai b", "selesai b"]);
     });
   });
 }

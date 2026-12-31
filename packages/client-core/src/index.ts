@@ -10,6 +10,7 @@ export * from "./endCall.ts";
 export * from "./file.ts";
 export * from "./group.ts";
 export * from "./id.ts";
+export * from "./keyring.ts";
 export * from "./labels.ts";
 export * from "./mp4.ts";
 export * from "./people.ts";

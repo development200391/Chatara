@@ -10,6 +10,7 @@ import {
   message,
   page,
   pending,
+  testKeys,
   testStore,
   USER,
 } from "../../../packages/client-core/test/storeContract.ts";
@@ -42,6 +43,34 @@ afterEach(() => {
 });
 
 testStore(() => createSqliteStore(open(), USER));
+testKeys(() => createSqliteStore(open(), USER).keys);
+
+describe("penyimpanan kunci", () => {
+  test("tetap ada setelah ditutup dan dibuka lagi", async () => {
+    const path = tempFile();
+    const first = open(path);
+    await createSqliteStore(first, USER).keys.write({ account: "a" });
+    close(first);
+    expect(await createSqliteStore(open(path), USER).keys.read("account")).toBe("a");
+  });
+
+  test("satu gagal: tidak ada yang tersimpan", async () => {
+    const { keys } = createSqliteStore(open(), USER);
+    await keys.write({ account: "lama" });
+    const broken = { account: "baru", device: null as unknown as string };
+    await expect(keys.write(broken)).rejects.toThrow();
+    expect(await keys.read("account")).toBe("lama");
+    expect(await keys.read("device")).toBeUndefined();
+  });
+
+  test("menulis kunci tidak memberi tahu tampilan", async () => {
+    const store = createSqliteStore(open(), USER);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    await store.keys.write({ account: "a" });
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
 
 const version = (db: Database) =>
   db.getAllSync<{ user_version: number }>("PRAGMA user_version", [])[0]?.user_version;
@@ -62,7 +91,7 @@ describe("berkas database", () => {
     expect(await boundsOf(after)).toEqual([1, 1, 1, false]);
   });
 
-  test("versi 1 naik ke versi 2 tanpa kehilangan pesan", async () => {
+  test("versi 1 naik ke versi terbaru tanpa kehilangan pesan", async () => {
     const path = tempFile();
     const first = open(path);
     first.execSync(`CREATE TABLE conversations (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -88,24 +117,43 @@ describe("berkas database", () => {
 
     const second = open(path);
     const store = createSqliteStore(second, USER);
-    expect(version(second)).toBe(2);
+    expect(version(second)).toBe(3);
     expect(await store.listMessages(A, 10)).toEqual([{ ...message(1), status: "sent" }]);
     await store.receive({ ...message(2), kind: "edit", targetId: id, payload: "baru" });
     expect((await store.listMessages(A, 10)).map((each) => each.payload)).toEqual(["baru"]);
+  });
+
+  test("versi 2 naik ke versi 3: chat tetap ada dan kunci bisa disimpan", async () => {
+    const path = tempFile();
+    const first = open(path);
+    const before = createSqliteStore(first, USER);
+    await before.saveConversations([conversation()]);
+    await before.receive(message(1));
+    const list = await before.listMessages(A, 10);
+    // Dikembalikan ke bentuk versi 2, sebelum ada tabel kunci.
+    first.execSync("DROP TABLE keys; PRAGMA user_version = 2;");
+    close(first);
+
+    const second = open(path);
+    const after = createSqliteStore(second, USER);
+    expect(version(second)).toBe(3);
+    expect(await after.listMessages(A, 10)).toEqual(list);
+    await after.keys.write({ account: "a" });
+    expect(await after.keys.read("account")).toBe("a");
   });
 
   test("membuka dua kali tidak mengulang migrasi", async () => {
     const path = tempFile();
     const first = open(path);
     createSqliteStore(first, USER);
-    expect(version(first)).toBe(2);
+    expect(version(first)).toBe(3);
     close(first);
 
     const second = open(path);
     const exec = vi.spyOn(second, "execSync");
     createSqliteStore(second, USER);
     expect(exec.mock.calls).toEqual([["PRAGMA journal_mode = WAL"]]);
-    expect(version(second)).toBe(2);
+    expect(version(second)).toBe(3);
   });
 
   test("migrasi yang gagal tidak menyisakan tabel", () => {

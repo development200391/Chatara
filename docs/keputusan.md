@@ -2,6 +2,14 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Kunci per perangkat
+
+- **Satu kunci akun di semua perangkat, bukan persetujuan antar perangkat.** Perangkat yang memegangnya bisa mendaftarkan dirinya sendiri, jadi perangkat baru tidak perlu menunggu yang lama sedang menyala. Server tidak bisa menambah perangkat, karena tidak punya kuncinya.
+- **Kode pemulihan 32 huruf, bukan PIN.** PIN mudah diingat, tetapi juga mudah ditebak oleh siapa pun yang memegang isi server. Hurufnya tanpa I, L, O, dan U, supaya tidak salah baca saat disalin dari kertas.
+- **QR juga membawa kunci publik layar yang belum masuk.** Kuncinya tidak lewat server, jadi server tidak bisa menyelipkan kunci akun buatannya sendiri ke perangkat baru.
+- **Yang kehilangan semuanya bisa mulai dari awal**, dengan nomor yang sama. Chat lamanya tidak bisa dibuka lagi. Itu akibat wajar dari server yang memang tidak bisa membacanya, dan jauh lebih baik daripada akunnya terkunci selamanya.
+- **Perangkat yang belum punya kunci tidak bisa membuka chat sama sekali.** Kalau dibiarkan masuk, yang terlihat hanya deretan pesan terkunci.
+
 ## 31 Desember 2026: Pustaka enkripsi
 
 - **vodozemac terbukti jalan di Android, web, dan desktop**, dan ketiganya bisa saling membuka pesan. Mengunci atau membuka satu pesan butuh kurang dari 1 milidetik, juga di emulator.

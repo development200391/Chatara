@@ -21,9 +21,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-const file = () => join(system.folder, "session");
-/** Dimuat ulang tiap tes, supaya token di memori tidak terbawa. */
-const load = () => import("../src/token.ts");
+/** Dimuat ulang tiap tes, supaya rahasia di memori tidak terbawa. */
+const load = () => import("../src/secret.ts");
 
 beforeEach(() => {
   system.folder = mkdtempSync(join(tmpdir(), "chatara-token-"));
@@ -32,45 +31,68 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(system.folder, { recursive: true, force: true }));
 
-describe("token", () => {
-  test("simpan lalu baca, berkasnya bukan token polos", async () => {
-    const { readToken, writeToken } = await load();
-    expect(await readToken()).toBeNull();
-    await writeToken("rahasia");
-    expect(await readToken()).toBe("rahasia");
+describe.each([
+  ["refreshToken", "session"],
+  ["deviceKey", "key"],
+] as const)("%s", (name, fileName) => {
+  const file = () => join(system.folder, fileName);
+  const open = async () => (await load())[name];
+
+  test("simpan lalu baca, berkasnya bukan isi polos", async () => {
+    const { read, write } = await open();
+    expect(await read()).toBeNull();
+    await write("rahasia");
+    expect(await read()).toBe("rahasia");
     expect(readFileSync(file(), "utf8")).not.toContain("rahasia");
     expect(existsSync(`${file()}.next`)).toBe(false);
   });
 
   test("null menghapus berkas", async () => {
-    const { readToken, writeToken } = await load();
-    await writeToken("rahasia");
-    await writeToken(null);
+    const { read, write } = await open();
+    await write("rahasia");
+    await write(null);
     expect(existsSync(file())).toBe(false);
-    expect(await readToken()).toBeNull();
-    await expect(writeToken(null)).resolves.toBeUndefined();
+    expect(await read()).toBeNull();
+    await expect(write(null)).resolves.toBeUndefined();
   });
 
   test("berkas rusak terbaca null", async () => {
-    const { readToken } = await load();
+    const { read } = await open();
     writeFileSync(file(), "rusak");
-    expect(await readToken()).toBeNull();
+    expect(await read()).toBeNull();
   });
 
   test("enkripsi gagal: disimpan di memori saja, sampai berhasil lagi", async () => {
-    const { readToken, writeToken } = await load();
-    await writeToken("lama");
+    const { read, write } = await open();
+    await write("lama");
     system.canEncrypt = false;
-    await writeToken("sementara");
+    await write("sementara");
     expect(existsSync(file())).toBe(false);
-    expect(await readToken()).toBe("sementara");
+    expect(await read()).toBe("sementara");
 
     system.canEncrypt = true;
-    await writeToken("baru");
+    await write("baru");
     expect(existsSync(file())).toBe(true);
-    expect(await readToken()).toBe("baru");
+    expect(await read()).toBe("baru");
     // Dibaca dari berkas, bukan dari memori.
     rmSync(file());
-    expect(await readToken()).toBeNull();
+    expect(await read()).toBeNull();
   });
+});
+
+test("token dan kunci perangkat tidak saling memengaruhi", async () => {
+  const { refreshToken, deviceKey } = await load();
+  await refreshToken.write("token");
+  await deviceKey.write("kunci");
+  expect(await refreshToken.read()).toBe("token");
+  expect(await deviceKey.read()).toBe("kunci");
+
+  await refreshToken.write(null);
+  expect(await deviceKey.read()).toBe("kunci");
+
+  // Yang tertahan di memori juga milik masing-masing.
+  system.canEncrypt = false;
+  await refreshToken.write("sementara");
+  expect(await refreshToken.read()).toBe("sementara");
+  expect(await deviceKey.read()).toBe("kunci");
 });

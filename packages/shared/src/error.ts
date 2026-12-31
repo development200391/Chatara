@@ -8,6 +8,8 @@ export const errorCodeSchema = z.enum([
   "unauthorized",
   "forbidden",
   "not_found",
+  /** Sudah diubah dari perangkat lain. Ambil yang terbaru, lalu coba lagi. */
+  "conflict",
   /** Salah satunya masih di panggilan lain. */
   "busy",
   "internal",

@@ -1,10 +1,11 @@
 import { useSubmit } from "@chatara/client-core/react";
-import { type LinkDevice, linkFromQr } from "@chatara/shared";
+import { type LinkDevice, type LinkQr, linkFromQr } from "@chatara/shared";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, StyleSheet, View } from "react-native";
 import { api } from "../api.ts";
+import { useChat } from "../chat/ChatProvider.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Screen } from "../ui/Screen.tsx";
 import { Hint, Text, Title } from "../ui/Text.tsx";
@@ -13,20 +14,22 @@ import { Hint, Text, Title } from "../ui/Text.tsx";
 const REPEAT_MS = 3000;
 
 interface Found {
-  code: string;
+  link: LinkQr;
   device: LinkDevice;
 }
 
 /** Mengizinkan web masuk ke akun ini, dengan memindai kode QR di layarnya. */
 export default function LinkScreen() {
   const router = useRouter();
+  const keyring = useChat()?.client.keyring;
   const [found, setFound] = useState<Found>();
   const [isDone, setDone] = useState(false);
   const { busy, error, submit } = useSubmit();
 
+  if (!keyring) return null;
   if (!found) return <Scanner onFound={setFound} />;
 
-  const { code, device } = found;
+  const { link, device } = found;
   if (isDone) {
     return (
       <Screen>
@@ -48,7 +51,7 @@ export default function LinkScreen() {
         title={busy ? "Memproses" : "Izinkan"}
         onPress={() =>
           submit(async () => {
-            await api.approveLink(code);
+            await api.approveLink(link.code, await keyring.shareWith(link));
             setDone(true);
           })
         }
@@ -87,8 +90,8 @@ function Scanner({ onFound }: { onFound: (found: Found) => void }) {
     if (text === last.current.text && now - last.current.at < REPEAT_MS) return;
     last.current = { text, at: now };
 
-    const code = linkFromQr(text);
-    if (code) submit(async () => onFound({ code, device: await api.findLink(code) }));
+    const link = linkFromQr(text);
+    if (link) submit(async () => onFound({ link, device: await api.findLink(link.code) }));
     else setError("Itu bukan kode QR untuk masuk ke Chatara.");
   }
 

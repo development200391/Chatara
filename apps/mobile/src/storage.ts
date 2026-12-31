@@ -10,6 +10,12 @@ export const refreshTokens: TokenStorage = {
   write: (token) => write("refreshToken", token),
 };
 
+/** Kunci yang menyegel semua kunci enkripsi di HP ini. */
+export const deviceKey = {
+  read: () => getItemAsync("deviceKey"),
+  write: (key: string | null) => write("deviceKey", key),
+};
+
 /** Profil sendiri, supaya aplikasi bisa dibuka tanpa internet. */
 export const savedUser = {
   async read(): Promise<User | null> {

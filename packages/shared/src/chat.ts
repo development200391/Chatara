@@ -194,6 +194,8 @@ export interface ClientEvents {
 export interface ServerEvents {
   /** Dibalas apakah aplikasinya sedang terlihat. Kalau tidak, server mengirim notifikasi. */
   "message:new": (message: Message, reply: (status: { visible: boolean }) => void) => void;
+  /** Ada kiriman kunci untuk perangkat ini, yang bisa diambil lewat API. */
+  "envelopes:new": () => void;
   /** Grup atau blokirnya berubah. `messages` adalah catatan perubahan grup di dalam chat. */
   "conversation:updated": (update: { conversation: Conversation; messages: Message[] }) => void;
   /** Hanya ke pengirim pesannya, dan ke perangkat lain milik pembacanya. */

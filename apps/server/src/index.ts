@@ -7,6 +7,7 @@ import { removeUnusedFiles } from "./files/files.ts";
 import { createLocalStorage } from "./files/localStorage.ts";
 import { createS3Storage } from "./files/s3Storage.ts";
 import type { FileStorage } from "./files/storage.ts";
+import { removeUnusedKeys } from "./keys/keys.ts";
 import { createAndroidPush } from "./push/android.ts";
 import { createWebPush } from "./push/web.ts";
 import { createRedis } from "./redis.ts";
@@ -74,7 +75,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 await app.listen({ host: env.HOST, port: env.PORT });
 
-const removeUnused = () =>
+function removeUnused() {
   removeUnusedFiles(db, storage).catch((error) => app.log.error(error, "Gagal membersihkan file"));
+  removeUnusedKeys(db).catch((error) => app.log.error(error, "Gagal membersihkan kunci"));
+}
 removeUnused();
 setInterval(removeUnused, CLEAN_EVERY_MS).unref();

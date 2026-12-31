@@ -1,12 +1,13 @@
 // Definisi tabel database.
 // Setelah mengubah file ini, jalankan: pnpm db:generate, lalu pnpm db:migrate
-import type { CallKind, Platform, ReportReason } from "@chatara/shared";
+import type { CallKind, Envelope, Platform, Prekey, ReportReason } from "@chatara/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   smallint,
@@ -24,6 +25,8 @@ export const users = pgTable(
     name: text("name"),
     about: text("about"),
     avatarKey: uuid("avatar_key").references((): AnyPgColumn => files.id),
+    /** Bagian publik dari kunci akun, yang menandatangani semua perangkatnya. */
+    accountKey: text("account_key"),
     /** Status online, terakhir dilihat, dan sedang mengetik boleh dilihat orang lain. */
     showsActivity: boolean("shows_activity").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -49,6 +52,53 @@ export const devices = pgTable(
   (table) => [
     index("devices_user_id_idx").on(table.userId),
     index("devices_push_token_idx").on(table.pushToken),
+  ],
+);
+
+/** Bagian publik dari kunci enkripsi setiap perangkat. Bagian rahasianya tidak pernah ke server. */
+export const deviceKeys = pgTable("device_keys", {
+  deviceId: uuid("device_id")
+    .primaryKey()
+    .references(() => devices.id, { onDelete: "cascade" }),
+  /** Kunci akun yang menandatangani perangkat ini. Bisa beda dengan yang berlaku sekarang. */
+  accountKey: text("account_key").notNull(),
+  identityKey: text("identity_key").notNull(),
+  signingKey: text("signing_key").notNull(),
+  certificate: text("certificate").notNull(),
+  /** Dipakai berulang kali saat kunci sekali pakainya habis. */
+  fallback: jsonb("fallback").$type<Prekey>(),
+});
+
+/** Kunci sekali pakai. Barisnya dihapus begitu diberikan ke yang mau memulai sesi. */
+export const prekeys = pgTable(
+  "prekeys",
+  {
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => deviceKeys.deviceId, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    signature: text("signature").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.deviceId, table.key] })],
+);
+
+/** Kiriman terkunci antar perangkat, isinya kunci percakapan. Dihapus setelah diambil. */
+export const envelopes = pgTable(
+  "envelopes",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => deviceKeys.deviceId, { onDelete: "cascade" }),
+    senderDeviceId: uuid("sender_device_id")
+      .notNull()
+      .references(() => deviceKeys.deviceId, { onDelete: "cascade" }),
+    type: smallint("type").$type<Envelope["type"]>().notNull(),
+    body: text("body").notNull(),
+  },
+  (table) => [
+    index("envelopes_device_id_idx").on(table.deviceId, table.id),
+    index("envelopes_sender_device_id_idx").on(table.senderDeviceId),
   ],
 );
 

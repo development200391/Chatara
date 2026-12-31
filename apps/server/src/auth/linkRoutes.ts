@@ -1,4 +1,4 @@
-import { type LinkDevice, linkCodeSchema } from "@chatara/shared";
+import { type LinkDevice, linkCodeSchema, sharedAccountSchema } from "@chatara/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import { z } from "zod";
@@ -31,7 +31,8 @@ export async function linkRoutes(
 
   app.post("/:code", async (request, reply) => {
     const { code } = parseInput(paramsSchema, request.params);
-    if (!(await approveLink(redis, code, request.session))) throw linkExpired();
+    const account = parseInput(sharedAccountSchema, request.body);
+    if (!(await approveLink(redis, code, request.session, account))) throw linkExpired();
     return reply.code(204).send();
   });
 }

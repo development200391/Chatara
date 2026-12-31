@@ -1,5 +1,6 @@
 import {
   CONTACTS_MAX,
+  claimedLinkSchema,
   conversationListSchema,
   conversationSchema,
   type Device,
@@ -7,6 +8,7 @@ import {
   downloadSchema,
   type ErrorCode,
   errorSchema,
+  keyStatusSchema,
   type Link,
   type LinkDevice,
   linkDeviceSchema,
@@ -24,6 +26,7 @@ import {
   privacySchema,
   pushConfigSchema,
   type Role,
+  type SharedAccount,
   tokensSchema,
   type UpdateGroup,
   type UpdateProfile,
@@ -32,6 +35,7 @@ import {
   userSchema,
 } from "@chatara/shared";
 import type { ChatApi } from "./client.ts";
+import type { KeyApi } from "./keyring.ts";
 
 const TIMEOUT_MS = 15_000;
 
@@ -202,8 +206,21 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
     },
   };
 
+  const keys: KeyApi = {
+    async getStatus() {
+      return keyStatusSchema.parse(await sendAsUser("GET", "/keys"));
+    },
+    async register(keys) {
+      await sendAsUser("PUT", "/keys", keys);
+    },
+    async addPrekeys(prekeys) {
+      await sendAsUser("POST", "/keys/prekeys", prekeys);
+    },
+  };
+
   return {
     chat,
+    keys,
 
     /** Dipanggil saat sesi berakhir di tengah jalan, contohnya dikeluarkan dari perangkat lain. */
     onSessionEnd(callback: () => void) {
@@ -233,10 +250,15 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
       return linkSchema.parse(await send("POST", "/auth/link", { device }));
     },
 
-    /** `null` selama belum disetujui di HP. */
-    async claimLink({ code, secret }: Link): Promise<User | null> {
+    /** `null` selama belum disetujui di HP. Kunci akunnya masih terkunci untuk perangkat ini. */
+    async claimLink({
+      code,
+      secret,
+    }: Link): Promise<{ user: User; account: SharedAccount } | null> {
       const result = await send("POST", "/auth/link/claim", { code, secret });
-      return result === undefined ? null : startSession(result);
+      if (result === undefined) return null;
+      const { account } = claimedLinkSchema.parse(result);
+      return { user: await startSession(result), account };
     },
 
     /** Perangkat yang menampilkan kode QR ini. */
@@ -244,9 +266,9 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
       return linkDeviceSchema.parse(await sendAsUser("GET", `/link/${code}`));
     },
 
-    /** Mengizinkan perangkat itu masuk ke akun ini. */
-    async approveLink(code: string) {
-      await sendAsUser("POST", `/link/${code}`);
+    /** Mengizinkan perangkat itu masuk ke akun ini, dan mengirim kunci akunnya. */
+    async approveLink(code: string, account: SharedAccount) {
+      await sendAsUser("POST", `/link/${code}`, account);
     },
 
     async logout() {

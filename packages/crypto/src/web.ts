@@ -1,4 +1,4 @@
-import { CryptoError, type FileSecret, type RunCrypto } from "./index.ts";
+import { CryptoError, type FileSecret, type RunCrypto, toBase64 } from "./index.ts";
 
 type Exports = {
   memory: WebAssembly.Memory;
@@ -21,8 +21,6 @@ const CHUNK = 64 * 1024;
 const TAG = 16;
 /** Banyaknya potongan yang dimuat ke memori sekaligus. */
 const CHUNKS_AT_ONCE = 16;
-
-const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=+$/, "");
 
 /** Kuncinya datang dari pesan orang lain, jadi bentuknya diperiksa. */
 function readKey(text: string) {

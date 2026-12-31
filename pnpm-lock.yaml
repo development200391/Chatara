@@ -437,6 +437,9 @@ importers:
 
   packages/client-core:
     dependencies:
+      '@chatara/crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@chatara/shared':
         specifier: workspace:*
         version: link:../shared

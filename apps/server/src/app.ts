@@ -10,6 +10,7 @@ import { handleError } from "./errors.ts";
 import { LOCAL_FILES_PATH } from "./files/localStorage.ts";
 import { fileRoutes } from "./files/routes.ts";
 import type { FileStorage } from "./files/storage.ts";
+import { keyRoutes } from "./keys/routes.ts";
 import { meRoutes } from "./me.ts";
 import { createNotifier } from "./push/notify.ts";
 import { pushRoutes } from "./push/routes.ts";
@@ -72,6 +73,7 @@ export function buildApp({ checks, auth, push = {}, turn, logger = false }: AppO
     app.register(linkRoutes, { ...options, prefix: "/v1/link" });
     app.register(meRoutes, { ...options, prefix: "/v1/me" });
     app.register(deviceRoutes, { ...options, prefix: "/v1/devices" });
+    app.register(keyRoutes, { ...options, prefix: "/v1" });
     app.register(chatRoutes, { ...options, prefix: "/v1" });
     app.register(fileRoutes, { ...options, prefix: "/v1" });
     if (auth.storage.routes) app.register(auth.storage.routes, { prefix: LOCAL_FILES_PATH });

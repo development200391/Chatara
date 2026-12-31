@@ -56,6 +56,12 @@ export default function AccountScreen() {
         onPress={() => router.push("/devices")}
         disabled={busy}
       />
+      <Button
+        kind="quiet"
+        title="Kode pemulihan"
+        onPress={() => router.push("/recovery")}
+        disabled={busy}
+      />
       <PushSetting />
       <ActivitySetting />
       <Button kind="quiet" title="Keluar" onPress={handleLogout} disabled={busy} />

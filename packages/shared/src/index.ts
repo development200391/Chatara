@@ -9,6 +9,7 @@ export * from "./error.ts";
 export * from "./file.ts";
 export * from "./health.ts";
 export * from "./id.ts";
+export * from "./keys.ts";
 export * from "./link.ts";
 export * from "./phone.ts";
 export * from "./push.ts";

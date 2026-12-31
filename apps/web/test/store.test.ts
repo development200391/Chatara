@@ -9,6 +9,7 @@ import {
   conversation,
   message,
   pending,
+  testKeys,
   testStore,
   USER,
 } from "../../../packages/client-core/test/storeContract.ts";
@@ -31,6 +32,31 @@ afterEach(async () => {
 });
 
 testStore(() => open());
+testKeys(() => open().keys);
+
+test("kunci tetap ada setelah ditutup dan dibuka lagi", async () => {
+  const first = open();
+  await first.keys.write({ account: "a" });
+  first.close();
+  expect(await open().keys.read("account")).toBe("a");
+});
+
+test("database versi 3 naik ke versi 4 tanpa kehilangan chat", async () => {
+  const old = new Dexie("chatara-lama");
+  old.version(1).stores({ conversations: "id", messages: "id, [conversationId+seq], status" });
+  old.version(2).stores({ files: "id" });
+  old.version(3).stores({ messages: "id, [conversationId+seq], status, targetId" });
+  const known = { ...conversation(A, 1), syncedSeq: 1, firstSeq: 1, hasOlder: false };
+  const first = { ...message(1), status: "sent" as const };
+  await old.table("conversations").put(known);
+  await old.table("messages").put(first);
+  old.close();
+
+  const next = open("lama");
+  expect(await next.listMessages(A, 10)).toEqual([first]);
+  await next.keys.write({ account: "a" });
+  expect(await next.keys.read("account")).toBe("a");
+});
 
 const bounds = () => boundsOf(store);
 

@@ -4,6 +4,7 @@ import {
   addReceipt,
   type Change,
   countsAsUnread,
+  type KeyStore,
   type LocalConversation,
   type LocalMessage,
   type LocalStore,
@@ -33,11 +34,13 @@ export interface StoredFiles {
 
 export interface WebStore extends LocalStore {
   files: StoredFiles;
+  keys: KeyStore;
 }
 
 /** Penyimpanan chat di IndexedDB. Perubahan dari tab lain ikut terlihat. */
 export function openStore(userId: string): WebStore {
-  const db = new Dexie(PREFIX + userId);
+  const name = PREFIX + userId;
+  const db = new Dexie(name);
   db.version(1).stores({
     conversations: "id",
     // Pesan yang belum terkirim tidak punya `seq`, jadi tidak ikut di indeks kedua.
@@ -45,9 +48,11 @@ export function openStore(userId: string): WebStore {
   });
   db.version(2).stores({ files: "id" });
   db.version(3).stores({ messages: "id, [conversationId+seq], status, targetId" });
+  db.version(4).stores({ keys: "name" });
   const conversations: Table<LocalConversation, string> = db.table("conversations");
   const messages: Table<LocalMessage, string> = db.table("messages");
   const files: Table<{ id: string; blob: Blob }, string> = db.table("files");
+  const keys: Table<{ name: string; value: string }, string> = db.table("keys");
 
   const transaction = <T>(task: () => Promise<T>) =>
     db.transaction("rw", conversations, messages, task);
@@ -215,6 +220,15 @@ export function openStore(userId: string): WebStore {
         await files.put({ id, blob });
       },
       remove: (id) => files.delete(id),
+    },
+
+    keys: {
+      exclusive: (task) => navigator.locks.request(name, task),
+      read: async (name) => (await keys.get(name))?.value,
+      write: (entries) =>
+        db.transaction("rw", keys, async () => {
+          await keys.bulkPut(Object.entries(entries).map(([name, value]) => ({ name, value })));
+        }),
     },
 
     close: () => db.close(),

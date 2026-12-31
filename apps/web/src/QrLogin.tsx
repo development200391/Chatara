@@ -1,22 +1,50 @@
-import { isOffline } from "@chatara/client-core";
+import { createLinkKeys, isOffline, type LinkKeys } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
-import { type Link, linkToQr, type User } from "@chatara/shared";
+import { type Link, linkToQr, type SharedAccount, type User } from "@chatara/shared";
 import { useEffect, useMemo, useState } from "react";
 import { encode } from "uqr";
 import { api } from "./api.ts";
+import { openCrypto } from "./crypto.ts";
+import { openStore } from "./store.ts";
 
 const ASK_EVERY_MS = 2000;
 
+type Request = Link & { keys: LinkKeys };
+
+async function createRequest(): Promise<Request> {
+  const keys = createLinkKeys(await openCrypto());
+  return { ...(await api.createLink()), keys };
+}
+
+async function saveAccount(userId: string, keys: LinkKeys, account: SharedAccount) {
+  const store = openStore(userId);
+  try {
+    await keys.accept(store.keys, account);
+  } catch {
+    // Sudah terlanjur masuk. Kuncinya nanti diminta lewat kode pemulihan.
+  } finally {
+    store.close();
+  }
+}
+
 /** Menanyakan ke server berulang kali sampai disetujui di HP. Hasilnya fungsi untuk berhenti. */
-function waitForApproval(link: Link, onLogin: (user: User) => void, onFail: (e: unknown) => void) {
+function waitForApproval(
+  { keys, ...link }: Request,
+  onLogin: (user: User) => void,
+  onFail: (error: unknown) => void,
+) {
   let isStopped = false;
   let timer = setTimeout(ask, ASK_EVERY_MS);
 
   async function ask() {
     try {
-      const user = await api.claimLink(link);
+      const claimed = await api.claimLink(link);
       // Tetap masuk walau baru saja berhenti, karena sesinya sudah dibuat di server.
-      if (user) return onLogin(user);
+      if (claimed) {
+        const { user, account } = claimed;
+        await saveAccount(user.id, keys, account);
+        return onLogin(user);
+      }
     } catch (error) {
       if (!isOffline(error)) {
         if (!isStopped) onFail(error);
@@ -38,10 +66,10 @@ interface QrLoginProps {
 }
 
 export function QrLogin({ onLogin, onBack }: QrLoginProps) {
-  const [link, setLink] = useState<Link>();
+  const [link, setLink] = useState<Request>();
   const { busy, error, submit } = useSubmit();
 
-  const show = () => submit(async () => setLink(await api.createLink()));
+  const show = () => submit(async () => setLink(await createRequest()));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: cukup diminta sekali saat dibuka
   useEffect(() => {
@@ -65,7 +93,7 @@ export function QrLogin({ onLogin, onBack }: QrLoginProps) {
         <li>Ketuk Akun, lalu Perangkat yang masuk.</li>
         <li>Ketuk Hubungkan perangkat, lalu arahkan kamera ke kode QR ini.</li>
       </ol>
-      {link && <QrCode text={linkToQr(link.code)} />}
+      {link && <QrCode text={linkToQr({ ...link.keys, code: link.code })} />}
       {error && (
         <p className="hint is-error" role="alert">
           {error}

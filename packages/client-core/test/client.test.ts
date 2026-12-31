@@ -19,6 +19,7 @@ import { ApiFailure } from "../src/api.ts";
 import { type ChatApi, createChatClient } from "../src/client.ts";
 import { type Attachment, type Photo, packFile, unpackFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
+import type { Keyring } from "../src/keyring.ts";
 import type { LocalMessage } from "../src/store.ts";
 import { packText, unpackText } from "../src/text.ts";
 import type { FileTransport } from "../src/transfers.ts";
@@ -222,6 +223,7 @@ function setup(
   isVisible = () => true,
   store = memoryStore(ME),
   onUnseenMessage?: (message: Message) => void,
+  syncKeys: Keyring["sync"] = async () => {},
 ) {
   const { files, transport } = fakeFiles();
   const online: boolean[] = [];
@@ -241,6 +243,8 @@ function setup(
     api,
     store,
     files: transport,
+    // Klien hanya memanggil `sync`. Sisanya diuji di keyring.test.ts.
+    keyring: { sync: syncKeys } as Keyring,
     onOnlineChange: (value) => online.push(value),
     onProfileChange: (user) => profiles.push(user),
     isVisible,
@@ -1638,5 +1642,56 @@ describe("balas, edit, dan hapus", () => {
     );
     expect(server.state.queries).toHaveLength(pages);
     expect(me.seqs(chat.id)).toEqual([]);
+  });
+});
+
+describe("kunci enkripsi", () => {
+  const withKeys = (server: FakeServer, sync: Keyring["sync"]) =>
+    setup(server, undefined, undefined, undefined, sync);
+
+  test("disamakan setiap tersambung", async () => {
+    const server = await fakeServer();
+    const sync = vi.fn(async () => {});
+    const me = withKeys(server, sync);
+    expect(sync).not.toHaveBeenCalled();
+    await me.connect();
+    await until(() => expect(sync).toHaveBeenCalledTimes(1));
+    server.drop();
+    await until(() => expect(sync).toHaveBeenCalledTimes(2));
+  });
+
+  test("gagal: dicoba lagi sampai berhasil", async () => {
+    const server = await fakeServer();
+    const sync = vi.fn(async () => {}).mockRejectedValueOnce(new Error("putus"));
+    const me = withKeys(server, sync);
+    await me.connect();
+    await until(() => expect(sync).toHaveBeenCalledTimes(2));
+  });
+
+  test("setelah stop tidak dicoba lagi", async () => {
+    const server = await fakeServer();
+    const sync = vi.fn(async () => {
+      throw new Error("putus");
+    });
+    const me = withKeys(server, sync);
+    await me.connect();
+    await until(() => expect(sync).toHaveBeenCalledTimes(1));
+    me.client.stop();
+    await passRetryDelay();
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  test("kunci yang gagal tidak menahan pesan", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    server.add(chat.id);
+    const me = withKeys(server, async () => {
+      throw new Error("putus");
+    });
+    await me.store.saveConversations([chat]);
+    await me.client.send(chat.id, "halo");
+    await me.connect();
+    await me.synced(chat.id, 2);
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent", "sent"]));
   });
 });

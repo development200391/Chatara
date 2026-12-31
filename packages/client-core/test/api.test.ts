@@ -428,8 +428,16 @@ describe("notifikasi", () => {
 
 describe("masuk lewat QR", () => {
   const link = { code: "c".repeat(22), secret: "s".repeat(43), expiresIn: 180 };
+  /** Kunci akun dari HP. Di sini isinya tidak dibuka, hanya bentuknya yang diperiksa. */
+  const account = { identityKey: "k".repeat(43), message: { type: 0 as const, body: "isi" } };
   const claimed = (refreshToken?: string) =>
-    json({ accessToken: "akses-qr", refreshToken, user: USER, deviceId: crypto.randomUUID() });
+    json({
+      accessToken: "akses-qr",
+      refreshToken,
+      user: USER,
+      deviceId: crypto.randomUUID(),
+      account,
+    });
 
   test("createLink mengirim perangkat ini", async () => {
     const { api, server } = setup();
@@ -463,7 +471,7 @@ describe("masuk lewat QR", () => {
     server.state.override = ({ path }) =>
       path === "/auth/link/claim" ? claimed(refreshToken) : undefined;
 
-    await expect(api.claimLink(link)).resolves.toEqual(USER);
+    await expect(api.claimLink(link)).resolves.toEqual({ user: USER, account });
     expect(tokens?.saved.token).toBe(refreshToken);
     await api.listDevices();
     expect(server.last("/devices")?.token).toBe("akses-qr");
@@ -478,11 +486,11 @@ describe("masuk lewat QR", () => {
       method === "GET" ? json(device) : new Response(null, { status: 204 });
 
     await expect(api.findLink(link.code)).resolves.toEqual(device);
-    await api.approveLink(link.code);
+    await api.approveLink(link.code, account);
     const sent = server.state.requests.slice(1);
     expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
       ["GET", `/link/${link.code}`, undefined],
-      ["POST", `/link/${link.code}`, undefined],
+      ["POST", `/link/${link.code}`, account],
     ]);
     expect(sent.every((request) => request.token === server.state.token)).toBe(true);
   });
@@ -498,5 +506,42 @@ describe("masuk lewat QR", () => {
     expect(isOffline(gone)).toBe(false);
     expect(messageOf(gone)).toBe("Hangus.");
     expect(isOffline(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("kunci enkripsi", () => {
+  const key = "k".repeat(43);
+  const signature = "s".repeat(86);
+
+  test("getStatus, register, dan addPrekeys memakai alamat dan isi yang benar", async () => {
+    const { api, server } = setup();
+    await login(api);
+    const status = {
+      deviceId: crypto.randomUUID(),
+      accountKey: null,
+      identityKey: null,
+      prekeyCount: 0,
+    };
+    server.state.override = ({ method }) =>
+      method === "GET" ? json(status) : new Response(null, { status: 204 });
+    const registered = {
+      accountKey: key,
+      identityKey: key,
+      signingKey: key,
+      certificate: signature,
+      isReset: true,
+    };
+    const added = { prekeys: [{ key, signature }], fallback: { key, signature } };
+
+    await expect(api.keys.getStatus()).resolves.toEqual(status);
+    await api.keys.register(registered);
+    await api.keys.addPrekeys(added);
+    const sent = server.state.requests.slice(1);
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["GET", "/keys", undefined],
+      ["PUT", "/keys", registered],
+      ["POST", "/keys/prekeys", added],
+    ]);
+    expect(sent.every((request) => request.token === server.state.token)).toBe(true);
   });
 });

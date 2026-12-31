@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@chatara/crypto": "workspace:*",
     "@chatara/shared": "workspace:*",
     "socket.io-client": "^4.8.4",
     "zod": "^4.6.7"

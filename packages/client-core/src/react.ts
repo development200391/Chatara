@@ -7,6 +7,7 @@ import type { ChatClient } from "./client.ts";
 import type { Friend } from "./contacts.ts";
 import { formatDuration } from "./file.ts";
 import { nameOf } from "./group.ts";
+import type { Keyring } from "./keyring.ts";
 import { partnerOf } from "./labels.ts";
 import { parseOtherPhone } from "./people.ts";
 import type { LocalConversation } from "./store.ts";
@@ -78,6 +79,15 @@ export function usePeople(known: Friend[], { api, ownPhone, memberIds = [] }: Pe
 }
 
 export type People = ReturnType<typeof usePeople>;
+
+const noKeyring: Pick<Keyring, "subscribe" | "state"> = {
+  subscribe: () => () => {},
+  state: () => "checking",
+};
+
+/** Apakah kunci akunnya sudah ada di perangkat ini. */
+export const useKeyState = ({ subscribe, state }: typeof noKeyring = noKeyring) =>
+  useSyncExternalStore(subscribe, state);
 
 /** Kemajuan unggah atau unduh dalam persen, atau `undefined` kalau tidak sedang berjalan. */
 export function useProgress({ subscribe, progressOf }: Transfers, fileId: string) {

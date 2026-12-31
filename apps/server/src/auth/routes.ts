@@ -1,4 +1,5 @@
 import {
+  type ClaimedLink,
   claimLinkSchema,
   createLinkSchema,
   type Link,
@@ -130,7 +131,7 @@ export async function authRoutes(
   });
 
   // Ditanyakan berulang oleh layar yang menampilkan QR. 204 berarti belum disetujui.
-  app.post("/link/claim", async (request, reply): Promise<LoginResult | undefined> => {
+  app.post("/link/claim", async (request, reply): Promise<ClaimedLink | undefined> => {
     const { code, secret } = parseInput(claimLinkSchema, request.body);
     const link = await claimLink(redis, code, secret);
     if (link === "waiting") return reply.code(204).send();
@@ -138,7 +139,7 @@ export async function authRoutes(
     if (link === "expired" || !(await isActive(db, link.approvedBy))) throw linkExpired();
     const user = await findUserById(db, link.approvedBy.userId);
     if (!user) throw linkExpired();
-    return startSession(reply, user, link.device);
+    return { ...(await startSession(reply, user, link.device)), account: link.account };
   });
 
   app.post("/refresh", async (request, reply): Promise<Tokens> => {

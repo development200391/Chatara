@@ -1,11 +1,19 @@
 import "./crypto.ts";
-import { type ChatClient, createChatClient } from "@chatara/client-core";
+import {
+  type ChatClient,
+  createChatClient,
+  createKeyring,
+  type KeyState,
+} from "@chatara/client-core";
+import { useKeyState } from "@chatara/client-core/react";
+import type { DeviceCrypto } from "@chatara/crypto";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { api } from "../api.ts";
 import { setLiveCalls } from "../calls/live.ts";
 import { callMedia } from "../calls/media.ts";
 import { API_URL } from "../config.ts";
+import { forgetDeviceKey, openCrypto } from "../crypto.ts";
 import { useSession } from "../session.tsx";
 import { deleteStore, openStore } from "./database.ts";
 import { deleteFiles, type LocalFiles, openFiles } from "./files.ts";
@@ -17,9 +25,15 @@ export interface Chat {
   files: LocalFiles;
 }
 
-const ChatContext = createContext<(Chat & { online: boolean }) | undefined>(undefined);
+interface ChatStatus {
+  online: boolean;
+  /** Chatnya baru boleh dibuka kalau sudah `ready`. */
+  keyState: KeyState;
+}
 
-/** `undefined` selama belum login. */
+const ChatContext = createContext<(Chat & ChatStatus) | undefined>(undefined);
+
+/** `undefined` selama belum login, atau penyimpanannya masih dibuka. */
 export const useChat = () => useContext(ChatContext);
 
 /** Menyimpan dan mengirim pesan selama pengguna login. */
@@ -29,15 +43,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(false);
   const userId = user?.name ? user.id : undefined;
 
+  const crypto = useCrypto(userId);
+  const keyState = useKeyState(chat?.client.keyring);
+
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !crypto) return;
     const store = openStore(userId);
     const files = openFiles(userId);
+    const keyring = createKeyring({ userId, api: api.keys, store: store.keys, crypto });
     const client = createChatClient({
       url: API_URL,
       userId,
       api: api.chat,
       store,
+      keyring,
       files,
       onOnlineChange: setOnline,
       onProfileChange: setUser,
@@ -46,24 +65,55 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     });
     client.start();
     setLiveCalls(client.calls);
-    setChat({ client, store, files });
+    let isStopped = false;
+    // Kalau gagal dibaca, keadaannya tetap ditanyakan ke server.
+    keyring
+      .load()
+      .catch(() => {})
+      .then(() => {
+        if (!isStopped) setChat({ client, store, files });
+      });
     const appState = AppState.addEventListener("change", client.handleVisibility);
     return () => {
+      isStopped = true;
       appState.remove();
       setChat(undefined);
       client.stop();
       setLiveCalls(undefined);
       store.close();
     };
-  }, [userId, setUser]);
+  }, [userId, crypto, setUser]);
 
   // Harus setelah efek di atas, karena penyimpanannya baru bisa dihapus setelah ditutup.
   useEffect(() => {
     if (!signedOutId) return;
+    forgetDeviceKey();
     deleteStore(signedOutId).catch(() => {});
     deleteFiles(signedOutId);
   }, [signedOutId]);
 
-  const value = useMemo(() => chat && { ...chat, online }, [chat, online]);
+  const value = useMemo(() => chat && { ...chat, online, keyState }, [chat, online, keyState]);
   return <ChatContext value={value}>{children}</ChatContext>;
+}
+
+/** Disiapkan setiap ada yang masuk, karena kuncinya dihapus saat keluar. */
+function useCrypto(userId: string | undefined) {
+  const [crypto, setCrypto] = useState<DeviceCrypto>();
+  const [failure, setFailure] = useState<Error>();
+
+  useEffect(() => {
+    if (!userId) return;
+    let isStopped = false;
+    openCrypto().then((ready) => {
+      if (!isStopped) setCrypto(() => ready);
+    }, setFailure);
+    return () => {
+      isStopped = true;
+      setCrypto(undefined);
+    };
+  }, [userId]);
+
+  // Tanpa enkripsi tidak ada yang bisa dibuka. Lebih baik ketahuan daripada layarnya kosong.
+  if (failure) throw failure;
+  return crypto;
 }
