@@ -2,9 +2,9 @@ import type { ReportReason } from "@chatara/shared";
 import { callRecordOf } from "./callRecord.ts";
 import { formatDay, formatTime } from "./dates.ts";
 import { type Attachment, unpackFile } from "./file.ts";
-import { describeEvent, nameOf, senderNameOf } from "./group.ts";
+import { describeEvent, nameOf, roleOf, senderNameOf } from "./group.ts";
 import { timeOfId } from "./id.ts";
-import { isDeleted, isLocked } from "./rules.ts";
+import { isDeleted, isHeld, isLocked } from "./rules.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
 import { unpackText } from "./text.ts";
 import { hasOldKey } from "./trust.ts";
@@ -83,9 +83,14 @@ export function describeChangedKeys(conversation: LocalConversation, changedIds:
 }
 
 /** Pemberitahuan di layar chat, untuk orang-orang di `unannouncedIds`. */
-export function describeUnannounced(conversation: LocalConversation, unannouncedIds: string[]) {
+export function describeUnannounced(
+  conversation: LocalConversation,
+  unannouncedIds: string[],
+  ownId: string,
+) {
   const names = unannouncedIds.map((id) => senderNameOf(conversation, id)).join(", ");
-  return `${names} ada di grup ini, tetapi tidak tercatat siapa yang menambahkannya. Itu wajar kalau masuknya saat kamu di luar grup. Kalau bukan, pastikan dulu ke anggota lain. Pesanmu baru dikirim setelah kamu menekan Mengerti.`;
+  const isWaiting = isHeld(conversation) && roleOf(conversation, ownId) !== "left";
+  return `Tidak tercatat siapa yang menambahkan ${names} ke grup ini. Itu wajar kalau masuknya saat kamu di luar grup. Kalau bukan, pastikan dulu ke anggota lain. Tekan Mengerti untuk membuka pesannya${isWaiting ? " dan mengirim pesanmu" : ""}.`;
 }
 
 function describeContent(message: LocalMessage): string {

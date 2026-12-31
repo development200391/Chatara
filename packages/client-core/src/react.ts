@@ -75,7 +75,8 @@ export function usePeople(known: Friend[], { api, ownPhone, memberIds = [] }: Pe
     });
   }
 
-  return { people, selected, toggle, phone, setPhone, addPhone, busy, error };
+  const chosen = people.map(({ user }) => user).filter(({ id }) => selected.has(id));
+  return { people, chosen, selected, toggle, phone, setPhone, addPhone, busy, error };
 }
 
 export type People = ReturnType<typeof usePeople>;

@@ -59,15 +59,16 @@ describe("sinyal panggilan", () => {
     const { server, ani, fromAni, toBudi, call, open } = await setup();
     const one = await fromAni.seal(call, 1, offer);
     expect(await open(one)).toEqual({ number: 1, content: offer });
-    const two = await toBudi.seal(call, 1, { type: "answer", sdp: "rahasia" });
+    const two = await toBudi.seal(call, 1, { type: "answer", sdp: "jawaban: rahasia" });
     expect(await fromAni.open(call, two)).toEqual({
       number: 1,
-      content: { type: "answer", sdp: "rahasia" },
+      content: { type: "answer", sdp: "jawaban: rahasia" },
     });
     await settled(ani);
 
     const all = [one, two, ...server.state.log].join("\n");
-    for (const secret of ["sdp", "candidate", "rahasia", "fingerprint"]) {
+    // Penandanya memuat huruf di luar base64, supaya tidak muncul kebetulan di sandi.
+    for (const secret of ["v=0", "a=fingerprint:", "rahasia candidate", "jawaban: rahasia"]) {
       expect(all).not.toContain(secret);
     }
   });

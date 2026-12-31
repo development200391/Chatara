@@ -21,11 +21,14 @@ export type UnsentStatus = Exclude<LocalMessage["status"], "sent">;
 
 export interface LocalConversation extends Conversation {
   /**
-   * Anggota yang diketahui pengguna: sudah ada sejak percakapan ini pertama terlihat, atau catatan
-   * masuknya tersimpan di chat. Hanya mereka yang pesannya dibuka.
+   * Yang masuknya diketahui pengguna: sudah ada sejak percakapan ini pertama terlihat, atau
+   * tercatat di chat. Hilang dari sini kalau keluarnya juga tercatat.
    */
   announcedIds?: string[];
-  /** Yang sudah keluar. Pesannya masih dibuka sampai nomor ini. */
+  /**
+   * Yang tidak ada lagi di grup. Pesannya masih dibuka sampai nomor ini. Kalau juga ada di
+   * `announcedIds`, server belum menyampaikan catatan keluarnya.
+   */
   leftSeqs?: Record<string, number>;
   /**
    * Semua pesan dari `firstSeq` sampai `syncedSeq` ada di perangkat, tanpa ada yang terlewat.
@@ -50,8 +53,13 @@ export interface ChatStore {
    * Hasilnya ID foto profil dan foto grup yang sudah diganti, untuk dihapus dari perangkat.
    */
   saveConversations(conversations: Conversation[], notes?: Message[]): Promise<string[]>;
-  /** Pengguna sudah tahu bahwa `ids` ada di grup ini. */
+  /** Pengguna sudah tahu bahwa `ids` ada, atau pernah ada, di grup ini. */
   acceptMembers(conversationId: string, ids: string[]): Promise<void>;
+  /**
+   * Mencatat grup yang akan diminta ke server. Yang diakui hanya anggota di sini. Tidak mengubah
+   * apa pun kalau grupnya sudah ada di server.
+   */
+  startGroup(group: Conversation): Promise<void>;
   /** Memperbarui profil orang ini di semua percakapannya. Hasilnya sama dengan di atas. */
   saveUser(user: User): Promise<string[]>;
   /** Mencatat sampai mana para anggota sudah menerima atau membaca. */
@@ -108,7 +116,7 @@ export interface Chat {
  */
 export interface LocalStore extends ChatStore {
   keys: KeyStore;
-  /** Semua percakapan, yang terbaru di atas. */
+  /** Semua percakapan yang sudah ada di server, yang terbaru di atas. */
   listChats(): Promise<Chat[]>;
   /** Pesan terbaru sebanyak `limit`, lalu yang belum terkirim. Urut dari yang paling lama. */
   listMessages(conversationId: string, limit: number): Promise<LocalMessage[]>;

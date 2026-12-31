@@ -8,6 +8,8 @@ Kodenya ditinjau dengan menganggap server sepenuhnya jahat. Kriptografinya tidak
 
 - **Chat berdua dipatok pada dua orang yang sama.** Tidak ada alasan jujur untuk mengubahnya, jadi yang berbeda langsung ditolak tanpa bertanya ke pengguna.
 - **Anggota grup diakui dari catatan yang tersimpan di chat, bukan dari daftar kiriman server.** Dua percobaan pertama masih melihat daftar itu, dan ternyata bisa diakali dengan catatan yang tidak pernah tampil, atau dengan memasang orang hanya sekejap. Sekarang yang dihitung sama persis dengan yang bisa dibaca pengguna.
+- **Daftar dari server hanya boleh mengurangi siapa yang diakui.** Kalau catatan keluarnya ditahan server, orang yang sudah dikeluarkan tidak boleh tetap menerima kunci. Kalau ia muncul lagi tanpa catatan, ia dianggap orang asing.
+- **Grup baru dicatat di perangkat sebelum diminta ke server.** Aplikasinya sudah tahu siapa yang dipilih, jadi tidak perlu percaya pada jawaban server. Mencatatnya di memori saja tidak cukup, karena hilang saat halamannya dimuat ulang.
 - **Kalau ada anggota tanpa catatan, pesan ke grup itu menunggu persetujuan pengguna.** Pemberitahuan saja tidak cukup, karena baru dibaca setelah pesannya terkirim. Menolak orangnya selamanya juga tidak bisa, karena satu catatan yang hilang membuat grupnya macet.
 - **Orang yang kembali ke grup melihat pemberitahuan untuk anggota yang masuk selama ia pergi.** Perangkatnya memang tidak punya catatannya. Mengesahkan semuanya otomatis lebih rapi, tetapi membuka jalan bagi server untuk menyelipkan orang. Harganya satu ketukan sebelum bisa menulis lagi.
 - **Kunci perangkat harus unik di server.** Kalau tidak, seseorang bisa mendaftarkan kunci milik orang lain, dan pengirim yang melihat kunci ganda menolak mengirim ke keduanya.

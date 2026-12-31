@@ -146,8 +146,8 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
         [USER, "admin"],
         ["budi", "left"],
       ]);
-      // Tanpa catatan keluar, tidak diketahui kapan keluarnya.
-      expect(await leftSeqsOfA()).toEqual({});
+      // Sampai catatannya datang, dianggap keluar pada nomor terakhir saat itu.
+      expect(await leftSeqsOfA()).toEqual({ budi: 4 });
       // Masuk lagi: peran mengikuti server.
       await store.saveConversations([group(4, ...members)]);
       expect(await rolesOf()).toEqual([
@@ -248,12 +248,12 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect(await unannounced()).toEqual([cici]);
     });
 
-    test("hilang dari daftar tanpa catatan: tetap dianggap sudah diumumkan", async () => {
+    test("hilang dari daftar tanpa catatan, muncul lagi: diberitahukan", async () => {
       await start();
       await store.saveConversations([withCici(1)], [added(1, cici)]);
       await store.saveConversations([group(1, member(ani), member(budi))]);
       await store.saveConversations([withCici(1)]);
-      expect(await unannounced()).toEqual([]);
+      expect(await unannounced()).toEqual([cici]);
     });
 
     test("pertama terlihat sudah keluar: kembalinya diberitahukan", async () => {
@@ -302,13 +302,47 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect(await leftSeqsOfA()).toEqual({});
     });
 
-    test("leftSeqs: catatan keluar, walau orangnya belum ada di daftar", async () => {
+    test("leftSeqs: catatan keluar untuk yang tidak diakui diabaikan", async () => {
       await start();
       await store.receive(note(1, { type: "removed", userId: cici }));
-      expect(await leftSeqsOfA()).toEqual({ [cici]: 1 });
+      expect(await leftSeqsOfA()).toEqual({});
     });
 
-    test("leftSeqs: dibatasi syncedSeq hanya di halaman pertama", async () => {
+    const announced = async () => (await store.getConversation(A))?.announcedIds?.toSorted();
+    const listed = async () => (await store.listChats()).map((each) => each.conversation.id);
+
+    test("startGroup: yang diselipkan server jadi asing", async () => {
+      await store.startGroup(group(0, member(ani), member(budi)));
+      await store.saveConversations([withCici(0)]);
+      expect(await announced()).toEqual([ani, budi].toSorted());
+      expect(await unannounced()).toEqual([cici]);
+    });
+
+    test("startGroup diulang saat draf: pilihannya diganti", async () => {
+      await store.startGroup(group(0, member(ani), member(budi)));
+      await store.startGroup(group(0, member(ani), member(cici)));
+      expect(await announced()).toEqual([ani, cici].toSorted());
+      expect(await unannounced()).toEqual([]);
+      expect(await leftSeqsOfA()).toEqual({});
+    });
+
+    test("startGroup untuk grup yang sudah ada di server tidak mengubah apa pun", async () => {
+      await start();
+      await store.saveConversations([group(1, member(ani), member(budi))]);
+      const before = await store.getConversation(A);
+      await store.startGroup(group(0, member(ani), member(cici)));
+      expect(await store.getConversation(A)).toEqual(before);
+    });
+
+    test("draf tidak tampil di daftar chat sampai lastSeq minimal 1", async () => {
+      await store.startGroup(group(0, member(ani)));
+      expect(await listed()).toEqual([]);
+      expect(await store.getConversation(A)).toBeDefined();
+      await store.saveConversations([group(1, member(ani))]);
+      expect(await listed()).toEqual([A]);
+    });
+
+    test("leftSeqs: dibatasi syncedSeq setelah halaman lengkap", async () => {
       await store.saveConversations([group(9, member(ani), gone(budi))]);
       await store.saveNewer(A, page([1, 2, 3], true));
       expect(await leftSeqOf(budi)).toBe(3);

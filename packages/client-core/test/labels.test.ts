@@ -277,10 +277,31 @@ describe("describeDetails", () => {
   });
 });
 
-test("describeUnannounced menyebut nama-namanya", () => {
-  const members = [user("budi", "Budi"), user("eve", "Eve")];
-  const group = { ...conversation(), members, hasOlder: false };
-  expect(describeUnannounced(group, ["budi", "eve"])).toMatch(
-    /^Budi, Eve ada di grup ini, tetapi tidak tercatat/,
-  );
+describe("describeUnannounced", () => {
+  const members = [user("budi", "Budi"), user("eve", "Eve"), user("saya", "Saya")];
+  const group = {
+    ...conversation(),
+    type: "group" as const,
+    members,
+    announcedIds: ["saya"],
+    hasOlder: false,
+  };
+  const as = (ids: string[], role: "member" | "left") => ({
+    ...group,
+    members: members.map((each) => ({ ...each, ...(ids.includes(each.id) && { role }) })),
+  });
+  const text = (known = group) => describeUnannounced(known, ["budi", "eve"], "saya");
+
+  test("menyebut nama, dan pesan yang tertahan ikut disebut", () => {
+    expect(text()).toMatch(/^Tidak tercatat siapa yang menambahkan Budi, Eve ke grup ini\./);
+    expect(text()).toContain("Tekan Mengerti untuk membuka pesannya dan mengirim pesanmu.");
+  });
+
+  test.each([
+    ["pengguna sudah keluar", as(["saya"], "left")],
+    ["tidak ada yang tertahan", as(["budi", "eve"], "left")],
+  ])("%s: tidak menyebut mengirim", (_name, known) => {
+    expect(text(known)).toContain("Tekan Mengerti untuk membuka pesannya.");
+    expect(text(known)).not.toContain("mengirim pesanmu");
+  });
 });

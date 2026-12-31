@@ -1,4 +1,4 @@
-import { type ChatClient, createId, type LocalStore } from "@chatara/client-core";
+import { type ChatClient, createGroup, createId, type LocalStore } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import { TITLE_MAX, type User } from "@chatara/shared";
 import { type SubmitEvent, useState } from "react";
@@ -26,14 +26,13 @@ export function NewGroupPage({ client, store, user }: NewGroupPageProps) {
       setError("Judul grupnya belum diisi.");
       return;
     }
-    if (people.selected.size === 0) {
+    const others = people.chosen;
+    if (others.length === 0) {
       setError("Pilih minimal satu orang.");
       return;
     }
     submit(async () => {
-      await client.addConversation(
-        await api.createGroup({ id, title, memberIds: [...people.selected] }),
-      );
+      await createGroup({ api, client, store, id, title, user, others });
       replaceWith(paths.chat(id));
     });
   }

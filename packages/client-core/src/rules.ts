@@ -31,29 +31,43 @@ const trustOf = ({ members, announcedIds, leftSeqs = {} }: LocalConversation) =>
   leftSeqs,
 });
 
-/** Menambah yang diketahui pengguna. */
-export const acceptMembers = (known: LocalConversation, ids: string[]): LocalConversation => ({
-  ...known,
-  announcedIds: [...new Set([...trustOf(known).announcedIds, ...ids])],
-});
+/** Menjadi orang asing lagi, sampai masuknya tercatat atau disetujui pengguna. */
+function forget(known: LocalConversation, ids: string[]) {
+  const { announcedIds, leftSeqs } = trustOf(known);
+  const others = Object.entries(leftSeqs).filter(([id]) => !ids.includes(id));
+  return {
+    ...known,
+    announcedIds: announcedIds.filter((id) => !ids.includes(id)),
+    leftSeqs: Object.fromEntries(others),
+  };
+}
+
+function announce(known: LocalConversation, ids: string[]) {
+  const others = forget(known, ids);
+  return { ...others, announcedIds: [...others.announcedIds, ...new Set(ids)] };
+}
 
 /**
- * Menerapkan satu catatan grup yang baru saja tersimpan di chat. Hanya dari sinilah masuk dan
- * keluarnya seseorang dianggap diketahui pengguna, bukan dari daftar anggota kiriman server.
+ * Menerapkan satu pesan yang baru saja tersimpan di chat. Hanya dari catatan grup di sinilah masuk
+ * dan keluarnya seseorang dianggap diketahui pengguna, bukan dari daftar kiriman server.
  */
-function withNote(known: LocalConversation, note: LocalMessage): LocalConversation {
-  const event = isOpened(note) ? groupEventOf(note) : undefined;
-  if (event?.type === "added") return acceptMembers(known, event.userIds);
-  if (event?.type === "removed" || event?.type === "left") {
-    const goneId = event.type === "left" ? note.senderId : event.userId;
-    const { announcedIds, leftSeqs } = trustOf(known);
-    return {
-      ...known,
-      announcedIds: announcedIds.filter((id) => id !== goneId),
-      leftSeqs: { ...leftSeqs, [goneId]: note.seq ?? 0 },
-    };
+function withMessage(known: LocalConversation, message: LocalMessage): LocalConversation {
+  const { kind, senderId, seq = 0 } = message;
+  const { announcedIds, leftSeqs } = trustOf(known);
+  if (kind !== "system") {
+    // Yang menulis setelah keluar pasti pernah masuk lagi, tetapi tidak tercatat. Kalau masih ada
+    // di `announcedIds`, catatan keluarnya yang belum sampai.
+    const isBack = !announcedIds.includes(senderId) && seq > (leftSeqs[senderId] ?? seq);
+    return isBack ? forget(known, [senderId]) : known;
   }
-  return known;
+  const event = isOpened(message) ? groupEventOf(message) : undefined;
+  if (event?.type === "added") return announce(known, event.userIds);
+  if (event?.type !== "removed" && event?.type !== "left") return known;
+  const goneId = event.type === "left" ? senderId : event.userId;
+  // Tidak mengesahkan pesan dari orang yang masuknya tidak pernah tercatat.
+  if (!announcedIds.includes(goneId)) return known;
+  const others = forget(known, [goneId]);
+  return { ...others, leftSeqs: { ...others.leftSeqs, [goneId]: seq } };
 }
 
 /** Hanya yang benar-benar perlu disimpan. `existing` adalah pesan yang ID-nya sudah ada. */
@@ -91,6 +105,27 @@ export function isPlausible(
   return members.length === 2 && ids.size === 2 && ids.has(ownId) && isSamePair;
 }
 
+/** Datanya lebih lama daripada pesan yang sudah tersimpan. */
+export const isOutdated = (known: LocalConversation | undefined, { lastSeq }: Conversation) =>
+  lastSeq < (known?.syncedSeq ?? 0);
+
+/**
+ * Daftar anggota yang baru hanya bisa mengurangi siapa yang diakui. Yang hilang dianggap sudah
+ * keluar, walau catatannya belum sampai. Kalau ia ada lagi, masuknya juga harus tercatat.
+ */
+function trustAfter(known: LocalConversation, { members, lastSeq }: Conversation) {
+  const formerIds = Object.keys(trustOf(known).leftSeqs);
+  const currentIds = currentIdsOf(members);
+  const { announcedIds, leftSeqs } = forget(
+    known,
+    currentIds.filter((id) => formerIds.includes(id)),
+  );
+  const missing = announcedIds.filter((id) => !currentIds.includes(id));
+  // Diganti nomor yang tepat kalau catatan keluarnya sampai.
+  const until = Object.fromEntries(missing.map((id) => [id, lastSeq]));
+  return { announcedIds, leftSeqs: { ...until, ...leftSeqs } };
+}
+
 /** Data dari server tidak bisa mengganti lawan bicara di chat berdua. */
 export function mergeConversation(
   known: LocalConversation | undefined,
@@ -107,6 +142,8 @@ export function mergeConversation(
       leftSeqs: Object.fromEntries(former.map(({ id }) => [id, lastSeq])),
     };
   }
+
+  if (isOutdated(known, conversation)) return known;
 
   const current = conversation.members.map((member): Member => {
     const { deliveredSeq = 0, readSeq = 0 } = memberOf(known, member.id) ?? {};
@@ -135,7 +172,7 @@ export function mergeConversation(
     type: known.type,
     lastSeq: Math.max(conversation.lastSeq, known.lastSeq),
     members,
-    ...trustOf(known),
+    ...trustAfter(known, conversation),
   };
 }
 
@@ -158,12 +195,57 @@ export function updateConversation(
   return change;
 }
 
-/** Anggota grup yang muncul tanpa catatan di chat. Server yang jujur selalu mencatatnya. */
+/**
+ * Yang ada di grup tanpa catatan di chat, termasuk yang setelah itu hilang lagi. Dari server yang
+ * jujur, ini hanya terjadi kalau masuknya saat pengguna di luar grup.
+ */
 export function unannouncedIn(conversation: LocalConversation): string[] {
   if (conversation.type === "direct") return [];
-  const { announcedIds } = trustOf(conversation);
-  return currentIdsOf(conversation.members).filter((id) => !announcedIds.includes(id));
+  const { announcedIds, leftSeqs } = trustOf(conversation);
+  return idsOf(conversation.members).filter(
+    (id) => !announcedIds.includes(id) && leftSeqs[id] === undefined,
+  );
 }
+
+/** Yang boleh membaca pesan baru. */
+export function recipientsOf(conversation: LocalConversation): string[] {
+  const { leftSeqs } = trustOf(conversation);
+  const strangers = unannouncedIn(conversation);
+  return currentIdsOf(conversation.members).filter(
+    (id) => leftSeqs[id] === undefined && !strangers.includes(id),
+  );
+}
+
+/** Pesan baru ditahan selama ada yang belum diakui dan masih bisa membacanya. */
+export function isHeld(conversation: LocalConversation): boolean {
+  const strangers = unannouncedIn(conversation);
+  return currentIdsOf(conversation.members).some((id) => strangers.includes(id));
+}
+
+export function acceptMembers(known: LocalConversation, ids: string[]): LocalConversation {
+  const currentIds = currentIdsOf(known.members);
+  const next = announce(
+    known,
+    ids.filter((id) => currentIds.includes(id)),
+  );
+  // Dari yang sudah pergi, yang diakui hanya pesan yang sudah ada.
+  const former = ids.filter((id) => !currentIds.includes(id));
+  const until = known.syncedSeq ?? 0;
+  const leftSeqs = { ...Object.fromEntries(former.map((id) => [id, until])), ...next.leftSeqs };
+  return { ...next, leftSeqs };
+}
+
+/** Belum dibuat server. Kalau sudah, minimal ada satu pesan: catatan siapa yang membuatnya. */
+const isDraft = ({ type, lastSeq }: Conversation) => type === "group" && lastSeq === 0;
+
+/**
+ * Mencatat grup pilihan pengguna, sebelum server diminta membuatnya. Yang tidak dipilih jadi
+ * muncul sebagai orang asing. Selama belum dibuat, pilihannya masih boleh diganti.
+ */
+export const startGroup = (
+  known: LocalConversation | undefined,
+  group: Conversation,
+): LocalConversation => (known && !isDraft(known) ? known : mergeConversation(undefined, group));
 
 /**
  * Pengirimnya hanya kata server, jadi dicocokkan dengan yang diketahui pengguna. Daftar anggota di
@@ -177,8 +259,8 @@ export function isFromMember(
   if (conversation.type === "direct") return memberOf(conversation, senderId) !== undefined;
   const { announcedIds, leftSeqs } = trustOf(conversation);
   const leftSeq = leftSeqs[senderId];
-  const isBeforeLeaving = leftSeq !== undefined && seq !== undefined && seq <= leftSeq;
-  return announcedIds.includes(senderId) || isBeforeLeaving;
+  if (leftSeq === undefined) return announcedIds.includes(senderId);
+  return seq !== undefined && seq <= leftSeq;
 }
 
 /** `undefined` kalau orangnya tidak ada di percakapan ini. */
@@ -314,7 +396,7 @@ export function receiveMessage(
   const messages = pickNew(known, [message], existing);
   return {
     conversation: {
-      ...messages.reduce(withNote, known),
+      ...messages.reduce(withMessage, known),
       firstSeq: known.firstSeq ?? message.seq,
       syncedSeq: message.seq,
       lastSeq: Math.max(known.lastSeq, message.seq),
@@ -337,10 +419,11 @@ export function addNewerPage(
   const newer = page.messages.filter(({ seq }) => seq > (known.syncedSeq ?? 0));
   const messages = pickNew(known, newer, existing);
   const syncedSeq = Math.max(known.syncedSeq ?? 0, newer.at(-1)?.seq ?? 0);
-  const next = messages.reduce(withNote, known);
+  const next = messages.reduce(withMessage, known);
   const isFirst = known.syncedSeq === undefined;
-  // Halaman pertama selalu yang terbaru. Yang sudah keluar sebelum itu tidak mungkin mengirim
-  // lagi, berapa pun nomor terakhir yang dikatakan server.
+  // Halaman pertama selalu yang terbaru. Setelah semuanya didapat, yang sudah keluar tidak mungkin
+  // mengirim lagi, berapa pun nomor terakhir yang dikatakan server.
+  const isComplete = isFirst || !page.hasMore;
   const leftSeqs = Object.entries(trustOf(next).leftSeqs).map(([id, seq]) => [
     id,
     Math.min(seq, syncedSeq),
@@ -348,7 +431,7 @@ export function addNewerPage(
   return {
     conversation: {
       ...next,
-      ...(isFirst && { leftSeqs: Object.fromEntries(leftSeqs) }),
+      ...(isComplete && { leftSeqs: Object.fromEntries(leftSeqs) }),
       firstSeq: known.firstSeq ?? first,
       syncedSeq,
       lastSeq: Math.max(known.lastSeq, syncedSeq),
@@ -386,7 +469,10 @@ export function latestOf(sent: LocalMessage | undefined, unsent: LocalMessage | 
   return unsent.createdAt >= sent.createdAt ? unsent : sent;
 }
 
-export function newestFirst(chats: Chat[]): Chat[] {
+/** Isi daftar chat, yang terbaru di atas. */
+export function arrangeChats(chats: Chat[]): Chat[] {
   const timeOf = (chat: Chat) => (chat.last ? Date.parse(chat.last.createdAt) : 0);
-  return [...chats].sort((a, b) => timeOf(b) - timeOf(a));
+  return chats
+    .filter(({ conversation }) => !isDraft(conversation))
+    .sort((a, b) => timeOf(b) - timeOf(a));
 }

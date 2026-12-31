@@ -17,7 +17,7 @@ Dokumen ini menjelaskan cara Chatara mengunci pesan, apa yang dilindungi, dan ap
 - **Profil dan grup.** Nama, foto profil, judul grup, dan daftar anggota disimpan server tanpa enkripsi. Server yang jahat bisa menambah anggota ke grup, tetapi tidak diam-diam, lihat [Siapa yang ada di percakapan](#siapa-yang-ada-di-percakapan).
 - **Nama orang.** Server bisa mengganti nama siapa pun, contohnya menampilkan orang lain sebagai "Budi". Yang terikat ke orangnya adalah [kode keamanan](#kode-keamanan), bukan namanya.
 - **Kunci yang baru pertama kali terlihat.** Kunci akun orang lain didapat dari server saat pertama kali berbicara dengannya, dan sekali lagi di setiap perangkat baru. Kalau server berbohong tepat saat itu, satu-satunya cara mengetahuinya adalah mencocokkan kode keamanan. Catatan kunci yang sudah dikenal belum ikut dipindahkan ke perangkat baru.
-- **Riwayat yang baru diambil.** Di percakapan yang belum ada di perangkat, urutan pesan dan siapa saja mantan anggotanya masih menurut server.
+- **Percakapan yang baru pertama kali terlihat.** Kalau belum ada di perangkat, urutan pesan, siapa anggotanya, dan siapa saja mantan anggotanya masih menurut server. Kecuali grup yang dibuat di perangkat itu sendiri.
 - **Pesan yang tidak disampaikan.** Server bisa menahan pesan, atau mengirimkannya dalam keadaan kosong. Yang kosong tampil sebagai "Isi pesan ini tidak tersedia", bukan sebagai pesan yang dihapus pengirimnya. Yang tidak bisa dilakukan server adalah mengganti isinya, atau menghapus pesan yang sudah sampai di perangkat.
 - **Perangkat yang sudah dikuasai orang lain.** Pesan di perangkat tersimpan dalam keadaan terbuka, dijaga oleh kunci layar dan sistem operasinya.
 - **Versi web.** Kodenya dikirim server setiap kali dibuka, jadi server yang dibobol bisa mengirim kode yang membocorkan pesan. Aplikasi Android dan desktop membawa kodenya sendiri.
@@ -63,12 +63,14 @@ Daftar anggota datang dari server, jadi perangkat punya aturannya sendiri:
 
 - Pengirim tidak mau mengunci pesan untuk orang yang tidak terlihat di daftar anggotanya.
 - Chat berdua selalu berisi dua orang yang sama sejak pertama dibuka. Orang ketiga atau orang pengganti ditolak.
-- Setiap anggota baru di grup harus punya catatan "Ani menambahkan Budi" yang benar-benar tersimpan di dalam chat, dengan semua nama disebut. Yang muncul tanpa catatan diberitahukan di layar chat. Sampai pengguna menekan "Mengerti", tidak ada pesan yang dikirim ke grup itu, dan pesan orang itu tidak dibuka.
-- Pesan hanya dibuka kalau catatan di chat mengatakan pengirimnya anggota. Yang sudah keluar hanya diakui untuk pesan sebelum ia keluar. Daftar anggota dari server tidak dipakai untuk ini, karena bisa diubah sekejap lalu dikembalikan.
+- Grup baru dicatat di perangkat pembuatnya sebelum server diminta membuatnya. Yang diakui hanya orang yang dipilih di layar.
+- Setiap anggota baru di grup harus punya catatan "Ani menambahkan Budi" yang benar-benar tersimpan di dalam chat, dengan semua nama disebut. Yang muncul tanpa catatan diberitahukan di layar chat, juga kalau setelah itu ia sudah pergi lagi. Sampai pengguna menekan "Mengerti", pesan orang itu tidak dibuka. Selama ia masih di grup, pesan pengguna ke grup itu juga ditahan.
+- Pesan hanya dibuka kalau catatan di chat mengatakan pengirimnya anggota. Yang sudah keluar hanya diakui untuk pesan sebelum ia keluar.
+- Daftar anggota dari server hanya bisa mengurangi siapa yang diakui, tidak pernah menambah. Yang hilang dari daftar langsung berhenti menerima kunci. Kalau ia muncul lagi, masuknya harus tercatat seperti orang baru. Daftar yang lebih lama daripada pesan terakhir di perangkat tidak dipakai.
 - Catatan grup tidak bisa diedit atau dihapus siapa pun, termasuk oleh orang yang namanya ada di sana.
 - Pesan baru selalu ditaruh di akhir chat. Server tidak bisa menyisipkannya di antara pesan yang sudah ada. Akibatnya, pesan yang terkirim tepat sebelum pengirimnya dikeluarkan lalu dimasukkan lagi bisa tampil "Gagal terkirim", walau sebenarnya sampai.
 
-Catatan grup ditulis server, jadi server yang jahat tetap bisa memalsukannya. Yang dijamin hanyalah penambahan itu selalu terlihat.
+Catatan grup ditulis server, jadi server yang jahat tetap bisa memalsukannya. Yang dijamin hanyalah penambahan itu selalu terlihat. Server juga bisa menahan catatan keluarnya seseorang. Orang itu tidak lagi menerima kunci, tetapi pesan yang ditulisnya setelah itu masih bisa tampil terbuka.
 
 ### Kapan kuncinya diganti
 

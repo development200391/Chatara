@@ -24,7 +24,15 @@ import { createFileSecret, keepsOrder, type NewAttachment, packFile, unpackFile 
 import { createId, createIdAfter } from "./id.ts";
 import type { Keyring } from "./keyring.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
-import { countsAsUnread, isFromMember, isOpened, isPlausible, unannouncedIn } from "./rules.ts";
+import {
+  countsAsUnread,
+  isFromMember,
+  isHeld,
+  isOpened,
+  isOutdated,
+  isPlausible,
+  recipientsOf,
+} from "./rules.ts";
 import { createSignals } from "./signals.ts";
 import type { ChatStore, LocalConversation, LocalMessage, UnsentStatus } from "./store.ts";
 import { packText } from "./text.ts";
@@ -287,19 +295,21 @@ export function createChatClient({
       }
     });
 
-  /** Dua perubahan yang hampir bersamaan bisa sampai terbalik. */
-  async function isOutdated({ id, lastSeq }: Conversation) {
-    const known = await store.getConversation(id);
-    return known !== undefined && lastSeq < known.lastSeq;
-  }
-
   /** Ada profil atau percakapan yang berubah sejak daftar percakapan mulai diambil. */
   let isListOutdated = false;
 
-  const saveConversations = async (conversations: Conversation[], notes: Message[] = []) => {
+  /**
+   * Hasilnya `false` kalau ada yang basi, jadi tidak disimpan dan harus diambil ulang. Dua
+   * perubahan yang hampir bersamaan bisa sampai terbalik.
+   */
+  async function saveConversations(conversations: Conversation[], notes: Message[] = []) {
     isListOutdated = true;
     await removePhotos(await store.saveConversations(conversations, notes));
-  };
+    for (const conversation of conversations) {
+      if (isOutdated(await store.getConversation(conversation.id), conversation)) return false;
+    }
+    return true;
+  }
 
   /** Diambil ulang kalau isinya bisa lebih lama daripada yang baru saja disimpan. */
   async function listConversations(): Promise<Conversation[]> {
@@ -348,7 +358,7 @@ export function createChatClient({
   const sync = createWorker(async () => {
     if (!isReady()) return;
     const conversations = await listConversations();
-    await saveConversations(conversations);
+    const isFresh = await saveConversations(conversations);
     for (const message of unannounced) {
       unannounced.delete(message);
       onUnseenMessage?.(message);
@@ -362,6 +372,7 @@ export function createChatClient({
     const failure = (await Promise.allSettled(workers)).find(({ status }) => status === "rejected");
     if (failure) throw new Error("Sebagian percakapan gagal disinkronkan", { cause: failure });
     handleMembers();
+    if (!isFresh) throw new Error("Daftar percakapannya sudah lama");
   });
 
   async function emitMessage(message: NewMessage): Promise<SendReply> {
@@ -383,8 +394,7 @@ export function createChatClient({
   ): Promise<SendReply> {
     const { id, conversationId, kind, targetId } = message;
     const file = unpackFile(message);
-    const members = conversation?.members.filter(({ role }) => role !== "left") ?? [];
-    const memberIds = members.map((member) => member.id);
+    const memberIds = conversation ? recipientsOf(conversation) : [];
     for (let attempt = 1; ; attempt++) {
       const reply = await emitMessage({
         ...(await cipher.seal(message, memberIds)),
@@ -461,8 +471,12 @@ export function createChatClient({
       // Foto yang dipilih bersama tetap berurutan. Teks tidak perlu menunggu foto.
       if (file && uploading.has(conversationId)) continue;
       const conversation = await store.getConversation(conversationId);
+      if (conversation && memberOf(conversation, userId)?.role === "left") {
+        await reject(message);
+        continue;
+      }
       // Menunggu catatan masuknya sampai, atau pengguna menyetujuinya.
-      if (conversation && unannouncedIn(conversation).length > 0) {
+      if (conversation && isHeld(conversation)) {
         stuck.add(conversationId);
         continue;
       }
@@ -544,12 +558,8 @@ export function createChatClient({
   listen(socket, "conversation:updated", ({ conversation, messages }) => {
     if (!isReady() || !isPlausible(conversation, userId)) return;
     inOrder(conversation.id, async () => {
-      if (await isOutdated(conversation)) {
-        // Tidak ditunggu, karena sinkronnya memakai antrean yang sama.
-        sync.run();
-        return;
-      }
-      await saveConversations([conversation], messages);
+      // Tidak ditunggu, karena sinkronnya memakai antrean yang sama.
+      if (!(await saveConversations([conversation], messages))) sync.run();
       await catchUpTo(conversation);
       handleMembers();
     }).catch(() => sync.run());
@@ -640,8 +650,7 @@ export function createChatClient({
     async addConversation(conversation: Conversation) {
       const known = await store.getConversation(conversation.id);
       if (!isPlausible(conversation, userId, known)) throw new Error("Anggotanya tidak wajar");
-      if (await isOutdated(conversation)) return sync.run();
-      await saveConversations([conversation]);
+      if (!(await saveConversations([conversation]))) return sync.run();
       syncConversation(conversation).then(handleMembers, () => sync.run());
     },
 

@@ -229,9 +229,9 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
           </button>
         </section>
       )}
-      {!hasLeft && unannouncedIds.length > 0 && (
+      {unannouncedIds.length > 0 && (
         <section className="banner" aria-label="Anggota tidak dikenal">
-          <p>{describeUnannounced(conversation, unannouncedIds)}</p>
+          <p>{describeUnannounced(conversation, unannouncedIds, user.id)}</p>
           <a className="link" href={paths.group(id)}>
             Lihat anggota
           </a>

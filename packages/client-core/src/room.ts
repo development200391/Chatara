@@ -20,7 +20,7 @@ export async function readRoom(store: LocalStore, id: string, limit: number) {
     conversation,
     /** Anggota yang kode keamanannya berubah, dan pengguna belum tahu. */
     changedIds: await listChangedPeople(store.keys, memberIds),
-    /** Anggota yang muncul tanpa catatan siapa yang menambahkannya. */
+    /** Yang ada atau pernah ada di grup, tanpa catatan siapa yang menambahkannya. */
     unannouncedIds: conversation && isSynced ? unannouncedIn(conversation) : [],
     messages,
     /** Pesan yang dibalas, juga yang lebih lama dari `messages`. */

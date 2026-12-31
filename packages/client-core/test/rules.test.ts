@@ -2,16 +2,23 @@ import type { Conversation, Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
 import {
   acceptMembers,
+  addNewerPage,
   erasedBy,
   isFromMember,
+  isHeld,
+  isOutdated,
   isPlausible,
   mergeConversation,
   mergeMessage,
+  receiveMessage,
+  recipientsOf,
+  startGroup,
   unannouncedIn,
   withChanges,
 } from "../src/rules.ts";
 import type { LocalConversation, LocalMessage } from "../src/store.ts";
 import { conversation, message, pending, USER } from "./storeContract.ts";
+import { uid } from "./uid.ts";
 
 const member = (id: string, role: Member["role"] = "member"): Member => ({
   id,
@@ -166,4 +173,141 @@ test("delete dan edit dari pengirim yang sama tidak mengubah catatan system", ()
 
   expect(erasedBy(changes)(system)).toBe(false);
   expect(withChanges([system], changes)).toEqual([system]);
+});
+
+describe("keanggotaan grup", () => {
+  const [ANI, BUDI, EVE] = [uid("ani"), uid("budi"), uid("eve")];
+  const server = (lastSeq: number, ...ids: string[]) => ({ ...chat("group", ...ids), lastSeq });
+  const begin = (...ids: string[]) => mergeConversation(undefined, server(0, ...ids));
+  const written = (known: LocalConversation, seq: number, senderId: string, event?: object) => {
+    const next = receiveMessage(known, {
+      ...message(seq),
+      id: uid(`pesan-${seq}`),
+      conversationId: known.id,
+      senderId,
+      ...(event && { kind: "system" as const, payload: JSON.stringify(event) }),
+    });
+    if (!next) throw new Error("Nomornya melompat");
+    return next.conversation;
+  };
+  /** Melompati nomor yang tidak penting untuk tesnya. */
+  const at = (known: LocalConversation, seq: number) => ({ ...known, syncedSeq: seq - 1 });
+  const from = (known: LocalConversation, senderId: string, seq: number) =>
+    isFromMember(known, { conversationId: known.id, senderId, seq });
+
+  test.each([
+    ["left", EVE, { type: "left" }],
+    ["removed", ANI, { type: "removed", userId: EVE }],
+  ])("catatan %s untuk yang tidak diakui tidak mengesahkan", (_name, writer, event) => {
+    const known = written(begin(ANI), 1, writer, event);
+    expect(known.leftSeqs).toEqual({});
+    expect(from(known, EVE, 1)).toBe(false);
+  });
+
+  test.each([
+    ["hilang dari daftar", server(6, ANI)],
+    ["role left", { ...server(6, ANI), members: [member(ANI), member(BUDI, "left")] }],
+  ])("diakui lalu %s: hanya pesan sampai saat itu", (_name, next) => {
+    const known = mergeConversation(begin(ANI, BUDI), next);
+    expect(recipientsOf(known)).toEqual([ANI]);
+    expect(from(known, BUDI, 6)).toBe(true);
+    expect(from(known, BUDI, 7)).toBe(false);
+
+    const exact = written(at(known, 4), 4, BUDI, { type: "left" });
+    expect(exact.leftSeqs).toEqual({ [BUDI]: 4 });
+    expect(from(exact, BUDI, 5)).toBe(false);
+  });
+
+  test("muncul lagi tanpa catatan: asing dan menahan; dengan catatan diakui", () => {
+    const gone = mergeConversation(begin(ANI, BUDI), server(0, ANI));
+    const back = mergeConversation(gone, server(0, ANI, BUDI));
+    expect(unannouncedIn(back)).toEqual([BUDI]);
+    expect(isHeld(back)).toBe(true);
+    expect(recipientsOf(back)).toEqual([ANI]);
+
+    const noted = written(back, 1, ANI, { type: "added", userIds: [BUDI] });
+    expect(unannouncedIn(noted)).toEqual([]);
+    expect(isHeld(noted)).toBe(false);
+    expect(from(noted, BUDI, 9)).toBe(true);
+  });
+
+  test("menulis setelah keluar lalu keluar lagi: diberitahukan", () => {
+    const left = written(at(begin(ANI, BUDI), 4), 4, BUDI, { type: "left" });
+    expect(left.leftSeqs).toEqual({ [BUDI]: 4 });
+    expect(written(left, 5, ANI).leftSeqs).toEqual({ [BUDI]: 4 });
+    const old = { ...left, syncedSeq: 2 };
+    expect(written(old, 3, BUDI).leftSeqs).toEqual({ [BUDI]: 4 });
+
+    const wrote = written(at(left, 13), 13, BUDI);
+    const again = written(at(wrote, 15), 15, BUDI, { type: "left" });
+    expect(unannouncedIn(again)).toEqual([BUDI]);
+    expect(from(again, BUDI, 13)).toBe(false);
+    expect(from(acceptMembers(again, [BUDI]), BUDI, 13)).toBe(true);
+  });
+
+  test("orang asing yang sudah pergi: diberitahukan tanpa menahan", () => {
+    const came = mergeConversation(begin(ANI), server(0, ANI, EVE));
+    const gone = { ...mergeConversation(came, server(0, ANI)), syncedSeq: 7 };
+    expect(unannouncedIn(gone)).toEqual([EVE]);
+    expect(isHeld(gone)).toBe(false);
+
+    const accepted = acceptMembers(gone, [EVE]);
+    expect(accepted.leftSeqs).toEqual({ [EVE]: 7 });
+    expect(unannouncedIn(accepted)).toEqual([]);
+    expect(from(accepted, EVE, 7)).toBe(true);
+    expect(from(accepted, EVE, 8)).toBe(false);
+  });
+
+  test("startGroup: hanya pilihan sendiri, dan hanya draf yang bisa diganti", () => {
+    const draft = startGroup(undefined, server(0, ANI, BUDI));
+    expect(draft.announcedIds).toEqual([ANI, BUDI]);
+    expect(startGroup(draft, server(0, ANI, EVE)).announcedIds).toEqual([ANI, EVE]);
+
+    const made = mergeConversation(draft, server(1, ANI, BUDI, EVE));
+    expect(unannouncedIn(made)).toEqual([EVE]);
+    expect(isHeld(made)).toBe(true);
+    expect(startGroup(made, server(0, ANI, EVE))).toBe(made);
+  });
+
+  test("dipilih tetapi tidak dimasukkan server: bukan orang asing, tidak diberi kunci", () => {
+    const made = mergeConversation(begin(ANI, BUDI, EVE), server(1, ANI, BUDI));
+    expect(unannouncedIn(made)).toEqual([]);
+    expect(recipientsOf(made)).toEqual([ANI, BUDI]);
+    expect(isHeld(made)).toBe(false);
+  });
+
+  test("catatan keluar datang setelah batasnya dipotong halaman lama: tidak diperingatkan", () => {
+    const gone = mergeConversation(begin(ANI, BUDI), server(6, ANI));
+    const page = (seqs: number[]) => ({
+      messages: seqs.map((seq) => ({ ...message(seq), conversationId: gone.id, senderId: ANI })),
+      hasMore: false,
+    });
+    const capped = addNewerPage(gone, page([1, 2])).conversation;
+    expect(capped.leftSeqs).toEqual({ [BUDI]: 2 });
+
+    const wrote = written(capped, 3, BUDI);
+    expect(unannouncedIn(wrote)).toEqual([]);
+    expect(from(wrote, BUDI, 3)).toBe(false);
+    const noted = written(wrote, 4, BUDI, { type: "left" });
+    expect(unannouncedIn(noted)).toEqual([]);
+    expect(from(noted, BUDI, 3)).toBe(true);
+    expect(from(noted, BUDI, 5)).toBe(false);
+  });
+
+  test("data yang lebih lama dari yang tersinkron diabaikan", () => {
+    const known = { ...begin(ANI), syncedSeq: 5, lastSeq: 5 };
+    expect(isOutdated(known, server(4, ANI, EVE))).toBe(true);
+    expect(isOutdated(known, server(5, ANI))).toBe(false);
+    expect(isOutdated(undefined, server(0))).toBe(false);
+    expect(mergeConversation(known, server(4, ANI, EVE))).toBe(known);
+  });
+
+  test.each([
+    [false, 3],
+    [true, 100],
+  ])("halaman susulan hasMore %s: leftSeqs menjadi %i", (hasMore, expected) => {
+    const known = { ...begin(ANI), syncedSeq: 2, leftSeqs: { [BUDI]: 100 } };
+    const page = { messages: [{ ...message(3), conversationId: known.id }], hasMore };
+    expect(addNewerPage(known, page).conversation.leftSeqs).toEqual({ [BUDI]: expected });
+  });
 });

@@ -6,15 +6,16 @@ import {
   addNewerPage,
   addOlderPage,
   addReceipt,
+  arrangeChats,
   type Change,
   countsAsUnread,
   erasedBy,
   isLocked,
   latestOf,
-  newestFirst,
   readSeqOf,
   receiveMessage,
   replacedPhotos,
+  startGroup,
   updateConversation,
   updateMember,
   withChanges,
@@ -73,6 +74,9 @@ export function memoryStore(ownId = "") {
         save(change);
         return replacedPhotos(known, change.conversation);
       });
+    },
+    async startGroup(group) {
+      conversations.set(group.id, startGroup(conversations.get(group.id), group));
     },
     async acceptMembers(id, ids) {
       const known = conversations.get(id);
@@ -140,7 +144,7 @@ export function memoryStore(ownId = "") {
       return list((message) => message.status !== "sent").length;
     },
     async listChats() {
-      return newestFirst(
+      return arrangeChats(
         [...conversations.values()].map((conversation) => ({
           conversation: { ...conversation },
           last: latestOf(sent(conversation.id).at(-1), unsent(conversation.id).at(-1)),

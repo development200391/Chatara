@@ -1,4 +1,5 @@
 import { currentMembers } from "@chatara/client-core";
+import type { User } from "@chatara/shared";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { api } from "../../../api.ts";
 import { PeoplePicker } from "../../../groups/PeoplePicker.tsx";
@@ -11,13 +12,17 @@ export default function AddPeopleScreen() {
   const router = useRouter();
   const { group, change, busy, error, setError } = useGroup(id);
 
-  function add(userIds: string[]) {
-    if (userIds.length === 0) {
+  function add(chosen: User[]) {
+    if (chosen.length === 0) {
       setError("Pilih minimal satu orang.");
       return;
     }
     change(
-      () => api.addMembers(id, userIds),
+      () =>
+        api.addMembers(
+          id,
+          chosen.map((person) => person.id),
+        ),
       () => router.back(),
     );
   }

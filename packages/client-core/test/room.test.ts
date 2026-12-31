@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { readRoom } from "../src/room.ts";
 import { rememberPerson } from "../src/trust.ts";
 import { memoryStore } from "./memoryStore.ts";
-import { A, conversation, message, page, pending } from "./storeContract.ts";
+import { A, conversation, message, page, pending, USER } from "./storeContract.ts";
 
 let store: ReturnType<typeof memoryStore>;
 beforeEach(async () => {
@@ -99,6 +99,23 @@ describe("readRoom", () => {
     await store.saveConversations([{ ...group, members, lastSeq: 2 }]);
     expect((await readRoom(store, "grup", 10)).unannouncedIds).toEqual([]);
     await store.saveNewer("grup", page([1, 2], false, "grup"));
+    expect((await readRoom(store, "grup", 10)).unannouncedIds).toEqual(["eve"]);
+  });
+
+  test("unannouncedIds tetap ada setelah pengguna keluar", async () => {
+    const member = (id: string, role: "member" | "left" = "member") => ({
+      id,
+      phone: "+62812",
+      name: id,
+      about: null,
+      avatarKey: null,
+      deliveredSeq: 0,
+      readSeq: 0,
+      role,
+    });
+    const group = { ...conversation("grup"), type: "group" as const };
+    await store.saveConversations([{ ...group, members: [member(USER)] }]);
+    await store.saveConversations([{ ...group, members: [member(USER, "left"), member("eve")] }]);
     expect((await readRoom(store, "grup", 10)).unannouncedIds).toEqual(["eve"]);
   });
 

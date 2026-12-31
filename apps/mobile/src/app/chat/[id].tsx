@@ -292,10 +292,10 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
           </View>
         </View>
       )}
-      {!hasLeft && unannouncedIds.length > 0 && (
+      {unannouncedIds.length > 0 && (
         <View style={[styles.notice, { backgroundColor: pending }]}>
           <Text accessibilityLiveRegion="polite">
-            {describeUnannounced(conversation, unannouncedIds)}
+            {describeUnannounced(conversation, unannouncedIds, user.id)}
           </Text>
           <View style={styles.noticeButtons}>
             <Button kind="link" title="Lihat anggota" onPress={() => router.push(`/group/${id}`)} />

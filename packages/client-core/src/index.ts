@@ -14,6 +14,7 @@ export * from "./id.ts";
 export * from "./keyring.ts";
 export * from "./labels.ts";
 export * from "./mp4.ts";
+export * from "./newGroup.ts";
 export * from "./people.ts";
 export * from "./receipts.ts";
 export * from "./room.ts";

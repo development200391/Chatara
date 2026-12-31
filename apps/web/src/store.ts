@@ -3,6 +3,7 @@ import {
   addNewerPage,
   addOlderPage,
   addReceipt,
+  arrangeChats,
   type Change,
   countsAsUnread,
   erasedBy,
@@ -11,10 +12,10 @@ import {
   type LocalMessage,
   type LocalStore,
   latestOf,
-  newestFirst,
   readSeqOf,
   receiveMessage,
   replacedPhotos,
+  startGroup,
   type UnsentStatus,
   unpackFile,
   updateConversation,
@@ -148,6 +149,11 @@ export function openStore(userId: string): WebStore {
         if (known) await conversations.put(acceptMembers(known, ids));
       }),
 
+    startGroup: (group) =>
+      transaction(async () => {
+        await conversations.put(startGroup(await conversations.get(group.id), group));
+      }),
+
     saveUser: (user) =>
       transaction(async () => {
         const replaced: string[] = [];
@@ -246,7 +252,7 @@ export function openStore(userId: string): WebStore {
           };
         }),
       );
-      return newestFirst(chats);
+      return arrangeChats(chats);
     },
 
     async listMessages(conversationId, limit) {

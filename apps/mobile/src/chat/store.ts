@@ -3,6 +3,7 @@ import {
   addNewerPage,
   addOlderPage,
   addReceipt,
+  arrangeChats,
   type Change,
   createLock,
   erasedBy,
@@ -11,10 +12,10 @@ import {
   type LocalMessage,
   type LocalStore,
   latestOf,
-  newestFirst,
   readSeqOf,
   receiveMessage,
   replacedPhotos,
+  startGroup,
   unpackFile,
   updateConversation,
   updateMember,
@@ -179,6 +180,11 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
       if (known) write(() => putConversation(acceptMembers(known, ids)));
     },
 
+    async startGroup(group) {
+      const known = findConversation(group.id);
+      write(() => putConversation(startGroup(known, group)));
+    },
+
     async saveUser(user) {
       const replaced: string[] = [];
       write(() => {
@@ -297,7 +303,7 @@ export function createSqliteStore(db: Database, userId: string): SqliteStore {
       const latest = byConversation(
         resolve(conversations.flatMap(({ id }) => latestOf(sent.get(id), unsent.get(id)) ?? [])),
       );
-      return newestFirst(
+      return arrangeChats(
         conversations.map((conversation) => ({
           conversation,
           last: latest.get(conversation.id),

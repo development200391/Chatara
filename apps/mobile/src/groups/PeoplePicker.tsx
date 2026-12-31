@@ -24,7 +24,7 @@ interface PeoplePickerProps {
   submitTitle: string;
   busy: boolean;
   error: string | undefined;
-  onSubmit: (userIds: string[]) => void;
+  onSubmit: (chosen: User[]) => void;
 }
 
 /** Memilih orang untuk grup, dari kontak, dari chat yang ada, atau lewat nomor HP. */
@@ -41,7 +41,7 @@ export function PeoplePicker({
   const contentTop = useContentTop();
   const contacts = useFriends(user);
   const chats = useStored(useChat()?.store, listChats);
-  const { people, selected, toggle, ...search } = usePeople(
+  const { people, chosen, selected, toggle, ...search } = usePeople(
     peopleFrom(chats ?? [], contacts.friends ?? [], user.id),
     { api, ownPhone: user.phone, ...(memberIds && { memberIds }) },
   );
@@ -105,7 +105,7 @@ export function PeoplePicker({
         {error && <Hint isError>{error}</Hint>}
         <Button
           title={selected.size > 0 ? `${submitTitle} (${selected.size} orang)` : submitTitle}
-          onPress={() => onSubmit([...selected])}
+          onPress={() => onSubmit(chosen)}
           disabled={busy}
         />
       </View>

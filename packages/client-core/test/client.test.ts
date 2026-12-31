@@ -22,6 +22,7 @@ import { type ChatApi, createChatClient } from "../src/client.ts";
 import { type Attachment, type NewAttachment, packFile, unpackFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import type { Keyring } from "../src/keyring.ts";
+import { createGroup } from "../src/newGroup.ts";
 import { unannouncedIn } from "../src/rules.ts";
 import type { LocalMessage } from "../src/store.ts";
 import { packText, unpackText } from "../src/text.ts";
@@ -2423,4 +2424,184 @@ describe("anggota tanpa catatan", () => {
     await until(() => expect(me.statuses(free.id)).toEqual(["sent"]));
     expect(me.statuses(chat.id)).toEqual(["pending"]);
   });
+});
+
+describe("grup: siapa yang diakui", () => {
+  const EVE = uid("eve");
+  const plain = [memberOf(ME), memberOf(OTHER)];
+  const withEve = [...plain, memberOf(EVE)];
+  const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 300));
+
+  async function prepared() {
+    const server = await fakeServer();
+    const chat = { ...server.open(), type: "group" as const, members: plain };
+    server.api.listConversations = async () => [];
+    const me = setup(server);
+    const sealedFor: string[][] = [];
+    const seal = me.cipher.seal;
+    me.cipher.seal = async (message, memberIds) => {
+      sealedFor.push([...memberIds].toSorted());
+      return seal(message, memberIds);
+    };
+    const unannounced = async () => {
+      const known = await me.store.getConversation(chat.id);
+      return known && unannouncedIn(known);
+    };
+    return { server, chat, me, sealedFor, unannounced };
+  }
+
+  const toUser = (id: string) => {
+    const { role: _, deliveredSeq: __, readSeq: ___, ...user } = memberOf(id);
+    return user;
+  };
+  type Prepared = Awaited<ReturnType<typeof prepared>>;
+  /** Membuat grup berdua dengan OTHER, lalu server menjawab dengan `answer`. */
+  const create = ({ chat, me }: Prepared, answer: Conversation) =>
+    createGroup({
+      api: { createGroup: async () => answer },
+      client: me.client,
+      store: me.store,
+      id: chat.id,
+      title: "Arisan",
+      user: toUser(ME),
+      others: [toUser(OTHER)],
+    });
+
+  async function expectHeld({ server, chat, me, unannounced }: Prepared, client = me.client) {
+    await client.send(chat.id, "rahasia");
+    await pause();
+    expect((await me.store.getConversation(chat.id))?.type).toBe("group");
+    expect(await unannounced()).toEqual([EVE]);
+    expect(me.statuses(chat.id)).toEqual(["pending"]);
+    expect(server.state.received).toEqual([]);
+  }
+
+  test("disisipi lewat jawaban server: pesan tertahan", async () => {
+    const all = await prepared();
+    await all.me.connect();
+    await create(all, { ...all.chat, members: withEve });
+    await expectHeld(all);
+  });
+
+  test("disisipi lewat conversation:updated sebelum server menjawab: pesan tertahan", async () => {
+    const all = await prepared();
+    await all.me.connect();
+    await createGroup({
+      api: {
+        createGroup: async () => {
+          all.server.update({ ...all.chat, members: withEve }, []);
+          await until(async () => expect(await all.unannounced()).toEqual([EVE]));
+          return { ...all.chat, members: withEve };
+        },
+      },
+      client: all.me.client,
+      store: all.me.store,
+      id: all.chat.id,
+      title: "Arisan",
+      user: toUser(ME),
+      others: [toUser(OTHER)],
+    });
+    await expectHeld(all);
+  });
+
+  test("disisipi lewat sinkron setelah dimuat ulang: pesan tertahan", async () => {
+    const all = await prepared();
+    const lost = new Error("aplikasinya ditutup");
+    const failing = createGroup({
+      api: { createGroup: () => Promise.reject(lost) },
+      client: all.me.client,
+      store: all.me.store,
+      id: all.chat.id,
+      title: "Arisan",
+      user: toUser(ME),
+      others: [toUser(OTHER)],
+    });
+    await expect(failing).rejects.toBe(lost);
+    all.server.api.listConversations = async () => [{ ...all.chat, members: withEve }];
+    const reloaded = setup(all.server, () => true, all.me.store);
+    await reloaded.connect();
+    await until(async () => expect(await all.unannounced()).toEqual([EVE]));
+    await expectHeld(all, reloaded.client);
+  });
+
+  const asDirect = (chat: Conversation) => ({
+    ...chat,
+    type: "direct" as const,
+    title: null,
+    members: [memberOf(ME), memberOf(EVE)],
+  });
+
+  test("server menjawab chat berdua: ditolak", async () => {
+    const all = await prepared();
+    await all.me.connect();
+    await expect(create(all, asDirect(all.chat))).rejects.toThrow("tidak wajar");
+    expect((await all.me.store.getConversation(all.chat.id))?.type).toBe("group");
+  });
+
+  test.each(["conversation:updated", "sinkron"])(
+    "jenisnya diganti lewat %s: tetap grup dan orang asingnya ketahuan",
+    async (way) => {
+      const all = await prepared();
+      await all.me.connect();
+      await create(all, all.chat);
+      let client = all.me.client;
+      if (way === "sinkron") {
+        all.server.api.listConversations = async () => [asDirect(all.chat)];
+        const reloaded = setup(all.server, () => true, all.me.store);
+        await reloaded.connect();
+        client = reloaded.client;
+      } else {
+        all.server.update(asDirect(all.chat), []);
+      }
+      await until(async () => expect(await all.unannounced()).toEqual([EVE]));
+      await expectHeld(all, client);
+    },
+  );
+
+  test("yang hilang dari daftar tanpa catatan tidak diberi kunci", async () => {
+    const { chat, me, sealedFor } = await prepared();
+    await me.store.saveConversations([{ ...chat, members: withEve }]);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await me.client.send(chat.id, "halo");
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    expect(sealedFor).toEqual([[ME, OTHER].toSorted()]);
+  });
+
+  test("orang asing yang sudah pergi tidak menahan pesan", async () => {
+    const { chat, me, sealedFor, unannounced } = await prepared();
+    await me.store.saveConversations([chat]);
+    await me.store.saveConversations([{ ...chat, members: withEve }]);
+    await me.store.saveConversations([chat]);
+    await me.connect();
+    await me.client.send(chat.id, "halo");
+    await until(() => expect(me.statuses(chat.id)).toEqual(["sent"]));
+    expect(await unannounced()).toEqual([EVE]);
+    expect(sealedFor).toEqual([[ME, OTHER].toSorted()]);
+  });
+
+  test("pengguna sudah keluar: antrean grup gagal, chat lain jalan", async () => {
+    const { server, chat, me } = await prepared();
+    const free = server.open();
+    const left = [{ ...memberOf(ME), role: "left" as const }, memberOf(OTHER)];
+    await me.store.saveConversations([{ ...chat, members: left }, free]);
+    await me.client.send(chat.id, "telat");
+    await me.client.send(free.id, "lain");
+    await me.connect();
+    await until(() => expect(me.statuses(free.id)).toEqual(["sent"]));
+    expect(me.statuses(chat.id)).toEqual(["failed"]);
+    expect(server.state.received.map((each) => each.conversationId)).toEqual([free.id]);
+  });
+
+  test("daftar basi saat sinkron membuat sinkron diulang", async () => {
+    const { server, chat, me } = await prepared();
+    server.add(chat.id);
+    server.add(chat.id);
+    await me.store.saveConversations([chat]);
+    await me.store.saveNewer(chat.id, await server.api.listMessages(chat.id, {}));
+    let lists = 0;
+    server.api.listConversations = async () => [{ ...chat, lastSeq: ++lists === 1 ? 1 : 2 }];
+    await setup(server, () => true, me.store).connect();
+    await vi.waitFor(() => expect(lists).toBe(2), { timeout: 8000 });
+  }, 10_000);
 });
