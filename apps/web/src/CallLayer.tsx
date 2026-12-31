@@ -151,8 +151,9 @@ function CallScreen({ call, calls, partner, status, onMinimize }: CallScreenProp
   useEffect(() => dialog.current?.showModal(), []);
   const canSwitch = useOtherCamera(call.camera);
 
-  const { phase, kind, camera, picture, isMuted, error } = call;
+  const { phase, kind, camera, picture, isReady, isMuted, error } = call;
   const isEnded = phase === "ended";
+  const canControl = isReady && !isEnded;
   const isWaiting = phase === "ringing" || phase === "connecting";
   const who = (
     <div className="who">
@@ -203,7 +204,7 @@ function CallScreen({ call, calls, partner, status, onMinimize }: CallScreenProp
           title={isMuted ? "Nyalakan mikrofon" : "Matikan mikrofon"}
           aria-label="Matikan mikrofon"
           onClick={calls.toggleMute}
-          disabled={isEnded}
+          disabled={!canControl}
         >
           <Icon name={isMuted ? "microphoneOff" : "microphone"} />
         </button>
@@ -214,7 +215,7 @@ function CallScreen({ call, calls, partner, status, onMinimize }: CallScreenProp
           title={camera ? "Matikan kamera" : "Nyalakan kamera"}
           aria-label="Nyalakan kamera"
           onClick={calls.toggleCamera}
-          disabled={isEnded}
+          disabled={!canControl}
         >
           <Icon name={camera ? "video" : "videoOff"} />
         </button>

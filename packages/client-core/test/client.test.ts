@@ -1397,6 +1397,40 @@ describe("aktivitas", () => {
     await until(() => expect(server.state.active).toEqual([false, true]));
   });
 
+  test("handleVisibility: menyambung lagi seketika hanya kalau terlihat dan terputus", async () => {
+    const server = await fakeServer();
+    let visible = true;
+    const me = setup(server, () => visible);
+    await me.connect();
+    // Jeda singkat, masih jauh di bawah giliran percobaan berikutnya (1 detik).
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 200));
+    const kick = async () => {
+      server.kick();
+      await until(() => expect(me.online.at(-1)).toBe(false));
+    };
+
+    me.client.handleVisibility();
+    await pause();
+    expect(server.state.connections).toBe(1);
+    expect(me.online).toEqual([true]);
+
+    await kick();
+    visible = false;
+    me.client.handleVisibility();
+    await pause();
+    expect(server.state.connections).toBe(1);
+
+    visible = true;
+    me.client.handleVisibility();
+    await vi.waitFor(() => expect(server.state.connections).toBe(2), { timeout: 500 });
+    await until(() => expect(me.online.at(-1)).toBe(true));
+
+    me.client.stop();
+    me.client.handleVisibility();
+    await pause();
+    expect(server.state.connections).toBe(2);
+  });
+
   test("pesan datang menghapus yang mengetik; terputus dan stop mengosongkan", async () => {
     const server = await fakeServer();
     const chat = server.open();

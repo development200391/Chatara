@@ -363,10 +363,117 @@ describe("ditelepon", () => {
     expect(calls.current()).toBeUndefined();
   });
 
-  test("soket terputus: yang masih berdering hilang", async () => {
-    await ring();
+  const drop = () => {
+    socket.connected = false;
     socket.receive("disconnect");
+  };
+  const restore = () => {
+    socket.connected = true;
+    socket.receive("connect");
+  };
+  /** Jawaban server ditahan sampai dipanggil. */
+  const holdReply = () => {
+    const held = { answer: (_: CallReply) => {} };
+    socket.reply = () => new Promise((resolve) => (held.answer = resolve));
+    return held;
+  };
+
+  test("soket terputus: tetap berdering; tersambung lagi tanpa kabar ulang, hilang 5 detik", async () => {
+    await ring();
+    drop();
+    await wait(20);
+    expect(phase()).toBe("incoming");
+    restore();
+    await wait(4.9);
+    expect(phase()).toBe("incoming");
+    await wait(0.1);
     expect(calls.current()).toBeUndefined();
+    expect(socket.sent).toEqual([]);
+    expect(socket.asked).toEqual([]);
+  });
+
+  test("dikabarkan lagi setelah tersambung: batas deringnya mulai lagi", async () => {
+    await ring();
+    drop();
+    restore();
+    await wait(3);
+    await ring();
+    await wait(RING_SECONDS + 4);
+    expect(phase()).toBe("incoming");
+    await wait(1);
+    expect(calls.current()).toBeUndefined();
+  });
+
+  test("dikabarkan lagi selama izin ditanyakan: tidak ikut hilang", async () => {
+    const permission = holdPermission();
+    await ring();
+    drop();
+    restore();
+    const answered = calls.answer();
+    await ring();
+    await wait(6);
+    expect(phase()).toBe("connecting");
+    await permission.grant();
+    await answered;
+    expect(socket.asked).toEqual([["call:answer", "masuk-1"]]);
+    expect(phase()).toBe("connecting");
+  });
+
+  test("tidak dikabarkan lagi selama izin ditanyakan: hilang, mikrofon dimatikan", async () => {
+    const permission = holdPermission();
+    await ring();
+    drop();
+    restore();
+    const answered = calls.answer();
+    await wait(5);
+    expect(calls.current()).toBeUndefined();
+    await permission.grant();
+    await answered;
+    expect(allStopped()).toBe(true);
+    expect(socket.asked).toEqual([]);
+  });
+
+  test("diangkat saat terputus: call:answer tetap dikirim, jalan setelah dijawab", async () => {
+    await ring();
+    drop();
+    const server = holdReply();
+    const answered = calls.answer();
+    await settle();
+    expect(socket.asked).toEqual([["call:answer", "masuk-1"]]);
+    expect(phase()).toBe("connecting");
+    restore();
+    server.answer(accepted);
+    await answered;
+    expect(peers).toHaveLength(1);
+    expect(phase()).toBe("connecting");
+    expect(now().ending).toBeUndefined();
+  });
+
+  test("diangkat saat terputus tanpa jawaban 10 detik: keterangan umum, diakhiri", async () => {
+    await ring();
+    drop();
+    const timeout = vi.spyOn(socket, "timeout");
+    socket.reply = () =>
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error("timeout")), 10_000));
+    const answered = calls.answer();
+    await wait(10);
+    await answered;
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(now().ending).toBe("Panggilannya gagal. Cek internet kamu.");
+    expect(emitted("call:end")).toHaveLength(1);
+    expect(allStopped()).toBe(true);
+  });
+
+  test("batas dering tidak mengakhiri selama call:answer menunggu jawaban", async () => {
+    await ring();
+    await wait(RING_SECONDS);
+    const server = holdReply();
+    const answered = calls.answer();
+    await wait(9);
+    expect(phase()).toBe("connecting");
+    server.answer(accepted);
+    await answered;
+    expect(peers).toHaveLength(1);
   });
 
   test("ditolak: mengirim call:end, tanpa membuka mikrofon", async () => {
@@ -528,6 +635,37 @@ describe("mikrofon dan kamera dihentikan di setiap jalan keluar", () => {
     await toggled;
     expect(tracks).toHaveLength(2);
     expect(allStopped()).toBe(true);
+  });
+});
+
+describe("isReady", () => {
+  test("menelepon: false sampai mikrofon menyala", async () => {
+    const permission = holdPermission();
+    const started = calls.start("c1", "voice");
+    expect(now().isReady).toBe(false);
+    await permission.grant();
+    await started;
+    expect(now().isReady).toBe(true);
+  });
+
+  test("ditelepon: false selama berdering dan selama izin ditanyakan", async () => {
+    const permission = holdPermission();
+    await ring();
+    expect(now().isReady).toBe(false);
+    const answered = calls.answer();
+    expect(now().isReady).toBe(false);
+    await permission.grant();
+    await answered;
+    expect(now().isReady).toBe(true);
+  });
+
+  test("tetap false kalau izinnya ditolak", async () => {
+    media.open = () => Promise.reject(new ShownError("Izin mikrofon ditolak."));
+    await calls.start("c1", "voice");
+    expect(now().isReady).toBe(false);
+    await wait(3);
+    await pickUp();
+    expect(now()).toMatchObject({ phase: "incoming", isReady: false });
   });
 });
 
@@ -852,5 +990,5 @@ test.each([
   ["reconnecting", "voice", "Menyambungkan lagi"],
   ["ongoing", "voice", undefined],
 ] as const)("describeCall %s %s → %s", (phase, kind, text) => {
-  expect(describeCall({ id: "1", conversationId: "c1", kind, phase, isMuted: false })).toBe(text);
+  expect(describeCall({ kind, phase })).toBe(text);
 });

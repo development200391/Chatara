@@ -18,6 +18,8 @@ const REPLY_TIMEOUT_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 30_000;
 /** Jaringan yang goyang sering pulih sendiri dalam waktu ini. */
 const RECOVER_AFTER_MS = 3000;
+/** Setelah tersambung lagi, server segera mengabarkan panggilan yang masih berdering. */
+const CONFIRM_MS = 5000;
 /** Mencari jalur lewat server TURN bisa makan beberapa detik, jadi jangan buru-buru diulang. */
 const RECOVER_EVERY_MS = 10_000;
 /** Cukup untuk membaca keterangannya, juga yang panjang seperti izin mikrofon ditolak. */
@@ -47,6 +49,8 @@ export interface Call {
   phase: CallPhase;
   /** Saat pertama tersambung, dalam milidetik. */
   connectedAt?: number;
+  /** Mikrofonnya sudah menyala, jadi tombol mikrofon dan kamera bisa dipakai. */
+  isReady: boolean;
   isMuted: boolean;
   /** Kamera sendiri. Kosong selama mati. */
   camera?: MediaStreamTrack | undefined;
@@ -154,7 +158,7 @@ export function createCalls(
       isPictureOn: false,
       work: Promise.resolve(),
     };
-    show({ ...next, isMuted: false });
+    show({ ...next, isReady: false, isMuted: false });
     return session;
   }
 
@@ -202,7 +206,6 @@ export function createCalls(
     current: Session,
     ask: (server: ReturnType<typeof socket.timeout>) => Promise<CallReply>,
   ) {
-    if (!socket.connected) throw new ShownError("Tidak ada jaringan. Coba lagi sebentar.");
     const reply = await ask(socket.timeout(REPLY_TIMEOUT_MS));
     if (!reply.ok) throw new ShownError(reply.message);
     current.iceServers = reply.iceServers;
@@ -225,8 +228,14 @@ export function createCalls(
       return false;
     }
     current.microphone = tracks.find((track) => track.kind === "audio");
-    update({ camera: tracks.find((track) => track.kind === "video") });
+    update({ isReady: true, camera: tracks.find((track) => track.kind === "video") });
     return true;
+  }
+
+  /** Kabar berakhirnya bisa hilang di jalan. */
+  function limitRinging(current: Session, ms = (RING_SECONDS + 5) * 1000) {
+    clearTimeout(current.limit);
+    current.limit = setTimeout(dismiss, ms);
   }
 
   function limitConnecting(current: Session) {
@@ -359,15 +368,17 @@ export function createCalls(
 
   function receive(incoming: IncomingCall) {
     waiting = undefined;
-    if (!media || call?.id === incoming.id) return;
+    if (!media) return;
+    if (call?.id === incoming.id) {
+      if (session && !session.isKnown) limitRinging(session);
+      return;
+    }
     if (call && call.phase !== "ended") {
       waiting = incoming;
       return;
     }
     const { id, conversationId, kind } = incoming;
-    const current = begin({ id, conversationId, kind, phase: "incoming" });
-    // Kabar berakhirnya bisa hilang di jalan.
-    current.limit = setTimeout(dismiss, (RING_SECONDS + 5) * 1000);
+    limitRinging(begin({ id, conversationId, kind, phase: "incoming" }));
   }
 
   socket.on("call:incoming", (incoming, reply) => {
@@ -398,15 +409,18 @@ export function createCalls(
   });
 
   socket.on("disconnect", () => {
-    waiting = undefined;
     // Kalau masih berdering, server mengabarkannya lagi setelah tersambung.
-    if (call?.phase === "incoming") dismiss();
+    waiting = undefined;
   });
 
   // Suaranya langsung antarperangkat, jadi tetap jalan walau sambungan ke server sempat putus.
   socket.on("connect", () => {
     const current = session;
-    if (!call || !current?.isKnown) return;
+    if (!call || !current) return;
+    // Bisa sudah berakhir selama terputus. HP yang baru dibangunkan selalu terputus dulu, jadi
+    // deringnya tidak boleh langsung dihentikan.
+    if (call.phase === "incoming") limitRinging(current, CONFIRM_MS);
+    if (!current.isKnown) return;
     const { id } = call;
     request(current, (server) => server.emitWithAck("call:resume", id)).then(
       () => {
@@ -464,6 +478,7 @@ export function createCalls(
       const current = begin({ id, conversationId, kind, phase: "ringing" });
       try {
         if (!(await openMedia(current, kind))) return;
+        if (!socket.connected) throw new ShownError("Tidak ada jaringan. Coba lagi sebentar.");
         await request(current, (server) =>
           server.emitWithAck("call:start", { id, conversationId, kind }),
         );
@@ -487,7 +502,9 @@ export function createCalls(
         if (current === session) update({ phase: "incoming", error: messageOf(error) });
         return;
       }
+      clearTimeout(current.limit);
       try {
+        // Kalau sedang terputus, dikirim begitu tersambung.
         await request(current, (server) => server.emitWithAck("call:answer", id));
         if (current !== session) return;
         clearTimeout(current.limit);
@@ -529,7 +546,11 @@ export function createCalls(
 export type Calls = ReturnType<typeof createCalls>;
 
 /** Keterangan di bawah nama lawan bicara. Selama berbicara, isinya lama panggilan. */
-export function describeCall({ phase, kind, ending }: Call): string | undefined {
+export function describeCall({
+  phase,
+  kind,
+  ending,
+}: Pick<Call, "phase" | "kind" | "ending">): string | undefined {
   switch (phase) {
     case "incoming":
       return kind === "video" ? "Panggilan video masuk" : "Panggilan suara masuk";

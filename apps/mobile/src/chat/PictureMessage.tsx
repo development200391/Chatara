@@ -10,6 +10,7 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import { type ReactNode, useState } from "react";
 import { Image, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useCallLayout } from "../calls/CallLayer.tsx";
 import { malam, useTheme } from "../theme.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Text } from "../ui/Text.tsx";
@@ -32,6 +33,7 @@ export function PictureMessage({ picture, own, onLongPress }: PictureMessageProp
   const file = useFile(picture, { isAutomatic: isPhoto });
   const { local, isLoading, progress, failed, download, cancel } = file;
   const [isOpen, setIsOpen] = useState(false);
+  const { isCovering } = useCallLayout();
 
   function handlePress() {
     if (local) {
@@ -79,7 +81,11 @@ export function PictureMessage({ picture, own, onLongPress }: PictureMessageProp
         )}
       </Pressable>
       {local && (
-        <Modal visible={isOpen} onRequestClose={() => setIsOpen(false)} animationType="fade">
+        <Modal
+          visible={isOpen && !isCovering}
+          onRequestClose={() => setIsOpen(false)}
+          animationType="fade"
+        >
           <Viewer
             onClose={() => setIsOpen(false)}
             // Aplikasi galeri di HP bisa memperbesar, menyimpan, dan membagikannya.

@@ -2,7 +2,7 @@
   "name": "@chatara/mobile",
   "version": "0.0.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -38,7 +38,8 @@
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-safe-area-context": "~5.11.1",
-    "react-native-screens": "~4.31.0"
+    "react-native-screens": "~4.31.0",
+    "react-native-webrtc": "~155.0.2"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
@@ -47,6 +48,9 @@
   },
   "expo": {
     "autolinking": {
+      "buildFromSource": [
+        "expo-notifications"
+      ],
       "exclude": [
         "react-native-gesture-handler",
         "react-native-reanimated",

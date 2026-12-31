@@ -7,7 +7,7 @@
 
 <p align="center">Aplikasi chat untuk Android, web, dan desktop. Di iPhone dipakai lewat web. Satu akun, semua perangkat sinkron.</p>
 
-> **Status: Tahap 4 selesai.** Login, chat 1-on-1, grup, foto profil, serta kirim foto, video, file, dan pesan suara sudah jalan di web, Android, dan desktop, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Berikutnya telepon dan video call, lihat [Tahap 5](#tahap-5-telepon-dan-video-call). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone. Desktop dicoba lengkap di Windows, sedangkan di macOS dan Linux baru sampai terpasang dan terbuka.
+> **Status: Tahap 5 selesai.** Login, chat 1-on-1, grup, foto profil, telepon dan video call, serta kirim foto, video, file, dan pesan suara sudah jalan di web, Android, dan desktop, termasuk saat offline, dengan notifikasi, centang dibaca, status online, balas, edit, dan hapus pesan, serta blokir dan laporkan pengguna. Berikutnya enkripsi end-to-end, lihat [Tahap 6](#tahap-6-enkripsi-end-to-end). Android baru dicoba di emulator, dan versi web belum dicoba di iPhone. Desktop dicoba lengkap di Windows, sedangkan di macOS dan Linux baru sampai terpasang dan terbuka.
 
 ## Daftar isi
 
@@ -326,6 +326,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **Hapus pesan:** isi, semua versi editnya, dan filenya hilang dari server saat itu juga, dan dari perangkat lain begitu tersambung. Yang bisa mengedit dan menghapus hanya pengirimnya.
 - **Blokir:** server menolak semua pesan di chat 1-on-1 itu dari kedua sisi, termasuk edit dan hapus. Keduanya juga tidak bisa saling melihat status online atau memasukkan ke grup.
 - **Telepon:** suara dan gambar dienkripsi langsung antara dua perangkat oleh WebRTC, juga saat lewat server TURN. Selama berbicara, keduanya bisa mengetahui alamat IP satu sama lain. Sebelum diangkat, tidak ada alamat yang dikirim.
+- **HP terkunci:** panggilan masuk bisa diangkat tanpa membuka kunci, tetapi yang terlihat hanya layar panggilannya. Chat di baliknya baru bisa dibuka setelah kuncinya dibuka.
 - **Status online:** hanya terlihat oleh orang yang pernah dibalas di chat 1-on-1, dan bisa disembunyikan. Yang menyembunyikannya juga tidak melihat status orang lain.
 - **Foto dan video:** lokasi dan data kamera di dalamnya dibuang di perangkat pengirim, sebelum diunggah. Yang dikirim lewat pilihan **File** dikirim apa adanya.
 - **Grup:** anggota baru hanya melihat pesan sejak ia bergabung, dan yang sudah keluar tidak menerima apa pun lagi. Mengubah judul dan anggota hanya bisa oleh admin.
@@ -431,10 +432,10 @@ Nyalakan emulator dari Android Studio, biarkan `pnpm dev` tetap berjalan, lalu d
 pnpm --filter @chatara/mobile android
 ```
 
-Perintah ini membuat aplikasinya, memasangnya di emulator, lalu menjalankannya. Yang pertama bisa makan waktu belasan menit karena mengunduh banyak pustaka. Setelah itu, perubahan kode langsung tampil tanpa build ulang. Build ulang hanya perlu kalau `app.json`, `google-services.json`, atau paket yang dipasang berubah.
+Perintah ini membuat aplikasinya, memasangnya di emulator, lalu menjalankannya. Yang pertama bisa makan waktu belasan menit karena mengunduh banyak pustaka. Setelah itu, perubahan kode langsung tampil tanpa build ulang. Build ulang hanya perlu kalau `app.json`, `google-services.json`, isi `apps/mobile/modules`, atau paket yang dipasang berubah.
 
 - Variabel `ANDROID_HOME` harus menunjuk ke folder Android SDK, dan `JAVA_HOME` ke JDK 17 atau 21.
-- Folder `apps/mobile/android` dibuat otomatis dari `app.json`, jadi jangan diubah manual.
+- Folder `apps/mobile/android` dibuat otomatis dari `app.json`, jadi jangan diubah manual. Kode Android yang ditulis sendiri ada di `apps/mobile/modules/calls`: dering, layar panggilan di atas layar kunci, dan menjaga panggilan tetap jalan di latar belakang.
 - Kalau build berhenti dengan pesan `insufficient memory`, tutup aplikasi lain, termasuk emulatornya, lalu ulangi. Yang sudah selesai tidak diulang.
 - Kalau di Windows muncul `Unable to resolve "@chatara/shared"`, buka foldernya dengan huruf drive besar, misalnya `cd D:\Projek\Chatara`, bukan `d:\`.
 
@@ -449,7 +450,7 @@ pnpm --filter @chatara/mobile android
 
 ### Notifikasi di Android
 
-Tanpa langkah ini aplikasinya tetap jalan, hanya tidak menerima notifikasi. Yang dibutuhkan satu projek [Firebase](https://console.firebase.google.com) (gratis) dan dua berkas dari sana:
+Tanpa langkah ini aplikasinya tetap jalan, hanya tidak menerima notifikasi, dan telepon tidak berdering selama aplikasinya ditutup. Yang dibutuhkan satu projek [Firebase](https://console.firebase.google.com) (gratis) dan dua berkas dari sana:
 
 1. Tambahkan aplikasi Android dengan nama paket `id.chatara.app`, lalu simpan `google-services.json` di `apps/mobile/`.
 2. Di **Setelan projek > Akun layanan**, tekan **Buat kunci pribadi baru**. Simpan berkasnya di folder utama, lalu tulis namanya di `FCM_CREDENTIALS` dalam `.env`.
@@ -513,7 +514,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | 2 | Aplikasi Android dan notifikasi | Selesai di emulator, belum dicoba di HP dan iPhone sungguhan |
 | 3 | Grup, media, dan status pesan | Selesai |
 | 4 | Aplikasi desktop | Selesai di Windows. Di macOS dan Linux baru dicoba dipasang dan dibuka |
-| 5 | Telepon dan video call | Belum |
+| 5 | Telepon dan video call | Selesai di web, desktop, dan emulator. Belum dicoba antara WiFi dan data seluler |
 | 6 | Enkripsi end-to-end | Belum |
 | 7 | Rilis tanpa toko aplikasi | Belum |
 
@@ -608,9 +609,9 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 
 - [x] Sinyal panggilan lewat Socket.IO
 - [x] Server TURN (coturn), supaya panggilan tetap tersambung di jaringan kantor dan seluler
-- [ ] Telepon suara 1-on-1
-- [ ] Video call 1-on-1, ganti kamera, matikan mikrofon
-- [ ] Layar panggilan masuk seperti telepon biasa di Android. Di iPhone hanya berupa notifikasi, karena lewat web
+- [x] Telepon suara 1-on-1
+- [x] Video call 1-on-1, ganti kamera, matikan mikrofon
+- [x] Layar panggilan masuk seperti telepon biasa di Android. Di iPhone hanya berupa notifikasi, karena lewat web
 - [x] Riwayat panggilan
 
 **Selesai kalau:** panggilan tersambung antara WiFi dan data seluler, dan HP Android berdering walau aplikasinya ditutup.

@@ -6,6 +6,7 @@ export * from "./client.ts";
 export * from "./contacts.ts";
 export * from "./dates.ts";
 export * from "./direct.ts";
+export * from "./endCall.ts";
 export * from "./file.ts";
 export * from "./group.ts";
 export * from "./id.ts";

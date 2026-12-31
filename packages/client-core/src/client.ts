@@ -453,6 +453,17 @@ export function createChatClient({
       socket.connect();
     },
 
+    /** Dipanggil setiap aplikasinya mulai atau berhenti terlihat. */
+    handleVisibility() {
+      activity.reportVisibility();
+      if (stopped || socket.connected || !isVisible()) return;
+      // Sambungan aplikasi yang tersembunyi sering diputus sistemnya. Begitu dibuka lagi, tidak
+      // perlu menunggu giliran percobaan berikutnya.
+      clearTimeout(retryTimer);
+      retryDelay = FIRST_RETRY_MS;
+      socket.disconnect().connect();
+    },
+
     stop() {
       stopped = true;
       calls.leave();

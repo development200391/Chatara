@@ -15,7 +15,13 @@ Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan ken
 - **Panggilan berakhir kalau salah satu perangkat hilang dari server selama 30 detik.** Suaranya sendiri tidak lewat server, jadi putus sebentar tidak terasa.
 - **Server TURN memakai coturn**, dengan izin sementara yang dibuat server dan berlaku 12 jam. Kata sandi tetap akan bocor lewat aplikasinya. Server STUN milik Google tidak dipakai, karena coturn sudah melakukan hal yang sama tanpa membagikan alamat pengguna ke pihak lain.
 - **Panggilan masuk di web dan desktop berupa kartu kecil**, bukan layar penuh, dan tidak merebut fokus. Yang sedang mengetik jadi tidak mengangkatnya tanpa sengaja.
-- **Nada dering dibuat dari kode**, jadi tidak ada file suara yang perlu dicek lisensinya.
+- **Nada dering di web dan desktop dibuat dari kode**, jadi tidak ada file suara yang perlu dicek lisensinya. Di Android dipakai nada dering pilihan pemiliknya.
+- **Di Android dipakai `react-native-webrtc`**, dengan bentuk yang sama seperti WebRTC di browser. Logika panggilannya jadi cukup satu, di `client-core`.
+- **Dering dan layar kunci ditulis sendiri dalam Kotlin**, di `apps/mobile/modules/calls`. `expo-notifications` tidak bisa menampilkan notifikasi telepon milik Android, layar penuh, atau bunyi yang berulang. Pustaka yang bisa kebanyakan mendaftarkan diri sebagai aplikasi telepon, sehingga butuh izin tambahan dan aturan yang jauh lebih banyak.
+- **Menolak dari notifikasi tidak membuka aplikasinya.** Kabarnya dikirim sebentar di latar belakang, juga saat aplikasinya sudah ditutup.
+- **Di HP yang terkunci hanya layar panggilannya yang terlihat.** Mengangkat tidak perlu membuka kunci, tetapi chat di baliknya tidak pernah tampil, dan setelah selesai HP-nya kembali terkunci.
+- **Panggilan tetap berdering walau sambungan ke server putus sebentar.** HP yang baru dibangunkan selalu terputus dulu. Deringnya baru hilang kalau setelah tersambung lagi server tidak mengabarkannya.
+- **Kamera mati selama aplikasinya tidak terlihat**, karena Android memang menghentikannya. Suaranya tetap jalan.
 
 ## 30 Desember 2026: Aplikasi desktop
 

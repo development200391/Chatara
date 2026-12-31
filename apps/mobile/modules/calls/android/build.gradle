@@ -1,0 +1,19 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'id.chatara'
+version = '1.0.0'
+
+android {
+  namespace "id.chatara.calls"
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation project(':expo-notifications')
+  implementation 'androidx.core:core-ktx:1.17.0'
+  // Versinya mengikuti expo-notifications.
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+}

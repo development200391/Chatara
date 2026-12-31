@@ -3,7 +3,6 @@ import {
   actionLabels,
   actionsFor,
   type ChatClient,
-  callRecordOf,
   currentMembers,
   describeEvent,
   formatDay,
@@ -31,11 +30,12 @@ import { formatPhone, type User } from "@chatara/shared";
 import { setStringAsync } from "expo-clipboard";
 import { dismissNotificationAsync } from "expo-notifications";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../../api.ts";
+import { CallButtons } from "../../calls/CallButtons.tsx";
+import { CallMessage } from "../../calls/CallMessage.tsx";
 import { useChat } from "../../chat/ChatProvider.tsx";
 import { Composer } from "../../chat/Composer.tsx";
 import { DocumentMessage } from "../../chat/DocumentMessage.tsx";
@@ -54,6 +54,7 @@ import { Avatar } from "../../ui/Avatar.tsx";
 import { bubble } from "../../ui/Bubble.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { Hint, Text } from "../../ui/Text.tsx";
+import { useContentTop } from "../../ui/useContentTop.ts";
 import { useActive } from "../../useActive.ts";
 
 const PAGE_SIZE = 50;
@@ -67,7 +68,7 @@ export default function ChatScreen() {
 function ChatRoom({ id, user }: { id: string; user: User }) {
   const chat = useChat();
   const router = useRouter();
-  const headerHeight = useHeaderHeight();
+  const contentTop = useContentTop();
   const insets = useSafeAreaInsets();
   const list = useRef<FlatList<LocalMessage>>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -105,6 +106,13 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
     list.current?.scrollToIndex({ index, viewPosition: 0.5 });
     setJumpId(undefined);
   }, [messages, jumpId]);
+
+  const newest = messages?.[0];
+  const sentId = newest?.senderId === user.id && newest.kind !== "call" ? newest.id : undefined;
+  useEffect(() => {
+    // Yang baru dikirim langsung terlihat, walau daftarnya sedang digulir ke atas.
+    if (sentId) list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [sentId]);
 
   const activity = useActivity({
     activity: client?.activity,
@@ -162,7 +170,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
     <KeyboardAvoidingView
       behavior="padding"
       // Jarak untuk bilah navigasi HP sudah termasuk di tinggi keyboard.
-      keyboardVerticalOffset={headerHeight - insets.bottom}
+      keyboardVerticalOffset={contentTop - insets.bottom}
       style={styles.fill}
     >
       <Stack.Screen
@@ -177,6 +185,9 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
               onPress={() => router.push(isGroup ? `/group/${id}` : `/contact/${id}`)}
             />
           ),
+          headerRight: () =>
+            partner &&
+            !conversation.isBlocked && <CallButtons calls={client.calls} conversationId={id} />,
         }}
       />
       <FlatList
@@ -189,35 +200,56 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
           list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
           setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5 }), 100);
         }}
-        renderItem={({ item, index }) => (
-          <MessageItem
-            message={item}
-            client={client}
-            previous={messages[index + 1]}
-            quote={
-              item.targetId ? quoteOf(targets.get(item.targetId), conversation, user.id) : undefined
-            }
-            onQuotePress={() => {
-              const quoted = targets.get(item.targetId ?? "");
-              if (quoted) showTarget(quoted);
-            }}
-            actions={isClosed ? [] : actionsFor(item, user.id)}
-            isOpen={item.id === openId}
-            onToggle={() => setOpenId(item.id === openId ? undefined : item.id)}
-            onAction={(action) => act(action, item)}
-            progress={
-              item.senderId === user.id ? progressOf(item, conversation, user.id) : undefined
-            }
-            sender={isGroup ? senderNameOf(conversation, item.senderId) : undefined}
-            event={
-              item.kind === "system"
-                ? describeEvent(item, conversation, user.id)
-                : item.kind === "call"
-                  ? callRecordOf(item, user.id)?.text
-                  : undefined
-            }
-          />
-        )}
+        renderItem={({ item, index }) => {
+          const previous = messages[index + 1];
+          const day = formatDay(item.createdAt);
+          const isNewDay = !previous || formatDay(previous.createdAt) !== day;
+          const own = item.senderId === user.id;
+          // Pesan beruntun dari orang yang sama cukup diberi nama sekali.
+          const isNewSender =
+            isNewDay || previous.senderId !== item.senderId || previous.kind === "system";
+          return (
+            <View>
+              {isNewDay && <Hint style={styles.day}>{day}</Hint>}
+              {item.kind === "system" ? (
+                <Hint style={styles.event}>{describeEvent(item, conversation, user.id)}</Hint>
+              ) : item.kind === "call" ? (
+                <CallMessage
+                  message={item}
+                  calls={client.calls}
+                  ownId={user.id}
+                  canCall={!isClosed}
+                />
+              ) : (
+                <MessageItem
+                  message={item}
+                  client={client}
+                  quote={
+                    item.targetId
+                      ? quoteOf(targets.get(item.targetId), conversation, user.id)
+                      : undefined
+                  }
+                  onQuotePress={() => {
+                    const quoted = targets.get(item.targetId ?? "");
+                    if (quoted) showTarget(quoted);
+                  }}
+                  actions={isClosed ? [] : actionsFor(item, user.id)}
+                  isOpen={item.id === openId}
+                  onToggle={() => setOpenId(item.id === openId ? undefined : item.id)}
+                  onAction={(action) => act(action, item)}
+                  progress={own ? progressOf(item, conversation, user.id) : undefined}
+                  sender={
+                    isGroup && !own && isNewSender
+                      ? senderNameOf(conversation, item.senderId)
+                      : undefined
+                  }
+                />
+              )}
+            </View>
+          );
+        }}
+        // Pesan baru tidak menggeser yang sedang dibaca, kecuali daftarnya memang di paling bawah.
+        maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 100 }}
         contentContainerStyle={styles.messages}
         keyboardShouldPersistTaps="handled"
         onEndReached={hasOlder ? loadOlder : undefined}
@@ -256,7 +288,6 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
                   targetId = undefined;
                 }
                 if (text) await client.send(id, text, targetId);
-                list.current?.scrollToOffset({ offset: 0 });
               }}
             />
             {isEditing && (
@@ -321,14 +352,10 @@ function ChatTitle({ title, photo, detail, hint, onPress }: ChatTitleProps) {
 interface MessageItemProps {
   message: LocalMessage;
   client: ChatClient;
-  /** Pesan tepat sebelumnya, untuk tahu kapan harinya berganti. */
-  previous: LocalMessage | undefined;
   /** Hanya untuk pesan sendiri. */
   progress: Progress | undefined;
   /** Nama pengirim, hanya di grup. */
   sender: string | undefined;
-  /** Kalimat untuk perubahan grup dan panggilan, sebagai ganti isi pesan. */
-  event: string | undefined;
   /** Pesan yang dibalas. */
   quote: Quote | undefined;
   onQuotePress: () => void;
@@ -341,10 +368,8 @@ interface MessageItemProps {
 function MessageItem({
   message,
   client,
-  previous,
   progress,
   sender,
-  event,
   quote,
   onQuotePress,
   actions,
@@ -366,106 +391,89 @@ function MessageItem({
   ]
     .filter(Boolean)
     .join(", ");
-  const day = formatDay(message.createdAt);
-  const isNewDay = !previous || formatDay(previous.createdAt) !== day;
-  // Pesan beruntun dari orang yang sama cukup diberi nama sekali.
-  const isNewSender =
-    isNewDay || previous.senderId !== message.senderId || previous.kind === "system";
-
-  if (event) {
-    return (
-      <View>
-        {isNewDay && <Hint style={styles.day}>{day}</Hint>}
-        <Hint style={styles.event}>{event}</Hint>
-      </View>
-    );
-  }
 
   return (
-    <View>
-      {isNewDay && <Hint style={styles.day}>{day}</Hint>}
-      <View style={[styles.message, own ? styles.own : styles.other]}>
-        {sender && !own && isNewSender && (
-          <Hint style={styles.sender} numberOfLines={1}>
-            {sender}
-          </Hint>
-        )}
-        {quote && !deleted && (
-          <Pressable
-            onPress={onQuotePress}
-            disabled={!quote.sender}
-            accessibilityRole="button"
-            accessibilityHint="Menampilkan pesan yang dibalas"
-            style={styles.quote}
-          >
-            <QuoteText {...quote} />
-          </Pressable>
-        )}
-        {file ? (
-          <FileContent file={file} own={own} onLongPress={onToggle} />
-        ) : deleted ? (
-          <View style={[styles.bubble, styles.deleted, { borderColor: theme.line }]}>
-            <Hint style={styles.deletedText}>Pesan ini dihapus</Hint>
-          </View>
-        ) : (
-          <Pressable
-            onLongPress={onToggle}
-            accessibilityHint={actions.length > 0 ? "Tekan lama untuk pilihan" : undefined}
-            style={[
-              styles.bubble,
-              own ? bubble.answer : bubble.ask,
-              { backgroundColor: own ? theme.ask : theme.pending },
-            ]}
-          >
-            <Text style={own && styles.ownText}>
-              {text ?? "Pesan ini belum didukung. Perbarui aplikasinya."}
-            </Text>
-          </Pressable>
-        )}
-        <View style={styles.info} accessible accessibilityLabel={infoLabel}>
-          <Hint style={styles.time}>
-            {time}
-            {message.isEdited && " · Diedit"}
-            {message.status === "uploading" && file ? (
-              <UploadProgress transfers={client.transfers} fileId={file.id} />
-            ) : (
-              isWaiting && ` · ${progressLabels[progress]}`
-            )}
-          </Hint>
-          {progress && !deleted && <Ticks progress={progress} />}
+    <View style={[styles.message, own ? styles.own : styles.other]}>
+      {sender && (
+        <Hint style={styles.sender} numberOfLines={1}>
+          {sender}
+        </Hint>
+      )}
+      {quote && !deleted && (
+        <Pressable
+          onPress={onQuotePress}
+          disabled={!quote.sender}
+          accessibilityRole="button"
+          accessibilityHint="Menampilkan pesan yang dibalas"
+          style={styles.quote}
+        >
+          <QuoteText {...quote} />
+        </Pressable>
+      )}
+      {file ? (
+        <FileContent file={file} own={own} onLongPress={onToggle} />
+      ) : deleted ? (
+        <View style={[styles.bubble, styles.deleted, { borderColor: theme.line }]}>
+          <Hint style={styles.deletedText}>Pesan ini dihapus</Hint>
         </View>
-        {isOpen && (
-          <View style={styles.actions}>
-            {text !== undefined && (
-              <Button
-                kind="link"
-                title="Salin"
-                onPress={() => {
-                  onToggle();
-                  setStringAsync(text);
-                }}
-              />
-            )}
-            {actions.map((action) => (
-              <Button
-                key={action}
-                kind="link"
-                title={actionLabels[action]}
-                onPress={() => onAction(action)}
-              />
-            ))}
-          </View>
-        )}
-        {message.status === "uploading" && (
-          <Button kind="link" title="Batal" onPress={() => client.discard(message)} />
-        )}
-        {message.status === "failed" && (
-          <View style={styles.actions}>
-            <Button kind="link" title="Hapus" onPress={() => client.discard(message)} />
-            <Button kind="link" title="Kirim ulang" onPress={() => client.resend(message)} />
-          </View>
-        )}
+      ) : (
+        <Pressable
+          onLongPress={onToggle}
+          accessibilityHint={actions.length > 0 ? "Tekan lama untuk pilihan" : undefined}
+          style={[
+            styles.bubble,
+            own ? bubble.answer : bubble.ask,
+            { backgroundColor: own ? theme.ask : theme.pending },
+          ]}
+        >
+          <Text style={own && styles.ownText}>
+            {text ?? "Pesan ini belum didukung. Perbarui aplikasinya."}
+          </Text>
+        </Pressable>
+      )}
+      <View style={styles.info} accessible accessibilityLabel={infoLabel}>
+        <Hint style={styles.time}>
+          {time}
+          {message.isEdited && " · Diedit"}
+          {message.status === "uploading" && file ? (
+            <UploadProgress transfers={client.transfers} fileId={file.id} />
+          ) : (
+            isWaiting && ` · ${progressLabels[progress]}`
+          )}
+        </Hint>
+        {progress && !deleted && <Ticks progress={progress} />}
       </View>
+      {isOpen && (
+        <View style={styles.actions}>
+          {text !== undefined && (
+            <Button
+              kind="link"
+              title="Salin"
+              onPress={() => {
+                onToggle();
+                setStringAsync(text);
+              }}
+            />
+          )}
+          {actions.map((action) => (
+            <Button
+              key={action}
+              kind="link"
+              title={actionLabels[action]}
+              onPress={() => onAction(action)}
+            />
+          ))}
+        </View>
+      )}
+      {message.status === "uploading" && (
+        <Button kind="link" title="Batal" onPress={() => client.discard(message)} />
+      )}
+      {message.status === "failed" && (
+        <View style={styles.actions}>
+          <Button kind="link" title="Hapus" onPress={() => client.discard(message)} />
+          <Button kind="link" title="Kirim ulang" onPress={() => client.resend(message)} />
+        </View>
+      )}
     </View>
   );
 }

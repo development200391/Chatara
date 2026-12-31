@@ -192,8 +192,14 @@ export function useReport(api: Pick<Api, "report">, userId: string) {
   };
 }
 
+const noCalls: Pick<Calls, "subscribe" | "current"> = {
+  subscribe: () => () => {},
+  current: () => undefined,
+};
+
 /** Panggilan di perangkat ini, atau `undefined` kalau tidak ada. */
-export const useCall = ({ subscribe, current }: Calls) => useSyncExternalStore(subscribe, current);
+export const useCall = ({ subscribe, current }: typeof noCalls = noCalls) =>
+  useSyncExternalStore(subscribe, current);
 
 /** Keterangan di bawah nama lawan bicara. Selama berbicara, isinya lama panggilan. */
 export function useCallStatus(call: Call): string {

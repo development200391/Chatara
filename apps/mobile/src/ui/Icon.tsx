@@ -1,12 +1,30 @@
-import { StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
+
+/** Gambarnya di `modules/calls`, karena notifikasi panggilan juga memakainya. */
+const drawables = {
+  phone: "call_phone",
+  hangUp: "call_hang_up",
+  video: "call_video",
+  videoOff: "call_video_off",
+  microphoneOff: "call_microphone_off",
+  switch: "call_switch",
+  speaker: "call_speaker",
+};
+
+export type IconName =
+  keyof typeof drawables | "add" | "microphone" | "play" | "pause" | "download" | "file";
 
 interface IconProps {
-  name: "add" | "microphone" | "play" | "pause" | "download" | "file";
+  name: IconName;
   color: string;
 }
 
-/** Digambar dengan View biasa, jadi tidak perlu modul untuk SVG. */
+/** Yang sederhana digambar dengan View biasa, jadi tidak perlu modul untuk SVG. */
 export function Icon({ name, color }: IconProps) {
+  if (name in drawables) {
+    const uri = drawables[name as keyof typeof drawables];
+    return <Image source={{ uri }} tintColor={color} style={styles.icon} alt="" />;
+  }
   const fill = { backgroundColor: color };
   const line = { borderColor: color };
   return (

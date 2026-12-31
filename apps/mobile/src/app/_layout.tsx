@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { CallLayer } from "../calls/CallLayer.tsx";
 import { ChatProvider } from "../chat/ChatProvider.tsx";
 import { PushProvider } from "../push/PushProvider.tsx";
 import { useOpenFromNotification } from "../push/useOpenFromNotification.ts";
@@ -13,12 +14,15 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   return (
     <SessionProvider>
+      {/* Paling awal, karena yang dipasang terakhir yang berlaku: layar panggilan memakai warna lain. */}
+      <StatusBar style="auto" />
       <ChatProvider>
         <PushProvider>
-          <Screens />
+          <CallLayer>
+            <Screens />
+          </CallLayer>
         </PushProvider>
       </ChatProvider>
-      <StatusBar style="auto" />
     </SessionProvider>
   );
 }

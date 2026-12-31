@@ -1,7 +1,6 @@
 import { peopleFrom } from "@chatara/client-core";
 import { usePeople } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import type { ReactNode } from "react";
 import { FlatList, KeyboardAvoidingView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,6 +13,7 @@ import { Button } from "../ui/Button.tsx";
 import { Field } from "../ui/Field.tsx";
 import { Row } from "../ui/Row.tsx";
 import { Hint } from "../ui/Text.tsx";
+import { useContentTop } from "../ui/useContentTop.ts";
 
 interface PeoplePickerProps {
   user: User;
@@ -38,7 +38,7 @@ export function PeoplePicker({
   onSubmit,
 }: PeoplePickerProps) {
   const insets = useSafeAreaInsets();
-  const headerHeight = useHeaderHeight();
+  const contentTop = useContentTop();
   const contacts = useFriends(user);
   const chats = useStored(useChat()?.store, listChats);
   const { people, selected, toggle, ...search } = usePeople(
@@ -49,7 +49,7 @@ export function PeoplePicker({
   return (
     <KeyboardAvoidingView
       behavior="padding"
-      keyboardVerticalOffset={headerHeight - insets.bottom}
+      keyboardVerticalOffset={contentTop - insets.bottom}
       style={styles.fill}
     >
       <FlatList

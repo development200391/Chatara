@@ -81,7 +81,6 @@ export function createActivity(
   });
 
   return {
-    /** Dipanggil setiap aplikasinya mulai atau berhenti terlihat. */
     reportVisibility,
 
     /** Melihat status satu orang. Hasilnya fungsi untuk berhenti. */
