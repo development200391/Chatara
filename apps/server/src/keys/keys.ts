@@ -28,6 +28,7 @@ import {
   users,
 } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
+import { isAccount } from "../users.ts";
 
 const identityColumns = {
   deviceId: deviceKeys.deviceId,
@@ -72,9 +73,10 @@ export function registerKeys(
     const [user] = await tx
       .select({ accountKey: users.accountKey })
       .from(users)
-      .where(eq(users.id, userId))
+      .where(isAccount(userId))
       .for("update");
-    const isReplacing = user?.accountKey && user.accountKey !== accountKey;
+    if (!user) throw unauthorized();
+    const isReplacing = user.accountKey && user.accountKey !== accountKey;
     if (isReplacing && !isReset) {
       throw new ApiError(409, "conflict", "Akun ini sudah punya kunci di perangkat lain.");
     }

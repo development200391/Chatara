@@ -1,5 +1,4 @@
-import { currentMembers, nameOf, openDirect, roleOf, titleOf } from "@chatara/client-core";
-import { formatPhone } from "@chatara/shared";
+import { currentMembers, nameOf, openDirect, phoneOf, roleOf, titleOf } from "@chatara/client-core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -43,10 +42,9 @@ export default function GroupScreen() {
   function openMember(userId: string) {
     const member = members.find((member) => member.id === userId);
     if (!user || !chat || !member || userId === user.id) return;
-    const { phone } = member;
     const openChat = () =>
       submit(async () =>
-        showChat(router, await openDirect({ ...chat, api, ownId: user.id, phone, userId })),
+        showChat(router, await openDirect({ ...chat, api, ownId: user.id, to: member })),
       );
     if (!isAdmin) return openChat();
 
@@ -88,7 +86,7 @@ export default function GroupScreen() {
           id={item.id}
           title={item.id === user.id ? "Kamu" : nameOf(item)}
           photo={item.avatarKey}
-          detail={formatPhone(item.phone)}
+          detail={phoneOf(item) ?? ""}
           note={item.role === "admin" ? "Admin" : undefined}
           disabled={busy || item.id === user.id}
           onPress={openMember}

@@ -65,6 +65,12 @@ export default function AccountScreen() {
       <PushSetting />
       <ActivitySetting />
       <Button kind="quiet" title="Keluar" onPress={handleLogout} disabled={busy} />
+      <Button
+        kind="quiet"
+        title="Hapus akun"
+        onPress={() => router.push("/delete-account")}
+        disabled={busy}
+      />
     </Screen>
   );
 }

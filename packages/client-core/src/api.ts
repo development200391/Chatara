@@ -311,6 +311,12 @@ export function createApi({ url = "", device, refreshTokens }: ApiOptions) {
       await forgetTokens();
     },
 
+    /** Menghapus akun ini di server. Semua perangkatnya ikut keluar. */
+    async deleteAccount() {
+      await sendAsUser("DELETE", "/me");
+      await forgetTokens();
+    },
+
     async updateProfile(profile: UpdateProfile): Promise<User> {
       return userSchema.parse(await sendAsUser("PATCH", "/me", profile));
     },

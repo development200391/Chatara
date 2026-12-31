@@ -21,8 +21,10 @@ import { type CallMedia, createCalls } from "./calls.ts";
 import type { Cipher } from "./cipher.ts";
 import { listen } from "./events.ts";
 import { createFileSecret, keepsOrder, type NewAttachment, packFile, unpackFile } from "./file.ts";
+import { hasAccount } from "./group.ts";
 import { createId, createIdAfter } from "./id.ts";
 import type { Keyring } from "./keyring.ts";
+import { closedNoteOf } from "./labels.ts";
 import { memberOf, withReceipt } from "./receipts.ts";
 import {
   countsAsUnread,
@@ -471,7 +473,7 @@ export function createChatClient({
       // Foto yang dipilih bersama tetap berurutan. Teks tidak perlu menunggu foto.
       if (file && uploading.has(conversationId)) continue;
       const conversation = await store.getConversation(conversationId);
-      if (conversation && memberOf(conversation, userId)?.role === "left") {
+      if (conversation && closedNoteOf(conversation, userId)) {
         await reject(message);
         continue;
       }
@@ -566,7 +568,7 @@ export function createChatClient({
   });
 
   listen(socket, "user:updated", (user) => {
-    if (user.id === userId) onProfileChange?.(user);
+    if (user.id === userId && hasAccount(user)) onProfileChange?.(user);
     isListOutdated = true;
     store
       .saveUser(user)

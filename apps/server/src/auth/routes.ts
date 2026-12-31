@@ -97,6 +97,7 @@ export async function authRoutes(
       userId: user.id,
       refreshTokenHash: hashToken(refreshToken),
     });
+    if (!deviceId) throw unauthorized();
     const accessToken = await signAccessToken(jwtSecret, { userId: user.id, deviceId });
     if (device.platform !== "web") return { user, deviceId, accessToken, refreshToken };
 

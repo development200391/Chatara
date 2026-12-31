@@ -2,6 +2,17 @@
 
 Yang terbaru di atas. Setiap catatan menjawab dua hal: apa yang dipilih, dan kenapa.
 
+## 31 Desember 2026: Hapus akun
+
+- **Data dirinya dihapus, barisnya tetap ada tanpa isi.** Nomor, nama, info, foto, kunci akun, cadangan kunci, dan daftar blokirnya hilang dari server. Kalau barisnya ikut dihapus, pesan yang sudah diterima temannya kehilangan pengirim, padahal pesan itu juga milik temannya.
+- **Langsung dihapus, tanpa masa tunggu.** Masa tunggu berarti datanya masih disimpan setelah diminta hilang. Gantinya, pengguna harus menulis nomornya sendiri sebelum tombolnya bekerja.
+- **Nomornya langsung bisa mendaftar lagi, sebagai orang baru.** Nomor HP bisa berpindah pemilik, jadi pemilik berikutnya tidak boleh menerima chat atau grup lama.
+- **Keluar dari grup dengan catatan biasa.** Anggota lain melihatnya, kunci grup diganti, dan admin baru dipilih, semua lewat cara yang sudah ada.
+- **Chat berdua tetap terbaca oleh lawan bicaranya, dengan nama "Akun dihapus".** Pesan dan telepon baru ditolak. Chatnya hilang dari server setelah semua anggotanya menghapus akun.
+- **Akunnya dikunci sebelum percakapannya.** Tanpa urutan itu, orang yang dimasukkan ke grup tepat saat menghapus akun tertinggal di sana sebagai anggota. Dua orang yang menghapus akun bersamaan juga meninggalkan chat yang tidak bisa dibuka siapa pun.
+- **Kunci publik perangkatnya tetap disimpan.** Tanpa itu, teman yang sedang offline tidak bisa membuka pesan terakhirnya. Kunci publik tidak bisa dipakai membaca apa pun.
+- **Laporan tentangnya tetap ada, dan ia tetap bisa dilaporkan.** Kalau tidak, menghapus akun menjadi cara menghindari laporan.
+
 ## 31 Desember 2026: Perbaikan dari tinjauan keamanan
 
 Kodenya ditinjau dengan menganggap server sepenuhnya jahat. Kriptografinya tidak bermasalah. Celahnya ada di sekitarnya: aplikasi masih terlalu percaya pada daftar anggota, urutan, dan ID dari server.

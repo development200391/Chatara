@@ -22,7 +22,7 @@ import { requirePhoto } from "../files/files.ts";
 import type { FileStorage } from "../files/storage.ts";
 import { enforceLimits } from "../rateLimit.ts";
 import type { Realtime } from "../realtime.ts";
-import { findUserById, userColumns } from "../users.ts";
+import { userColumns } from "../users.ts";
 import { setBlocked } from "./blocks.ts";
 import { conversationNotFound, findConversations, openDirect } from "./conversations.ts";
 import {
@@ -154,7 +154,8 @@ export async function chatRoutes(
     await enforceLimits(redis, "melapor", [
       { key: `reports:${reporterId}`, max: 20, windowSeconds: DAY },
     ]);
-    if (userId === reporterId || !(await findUserById(db, userId))) {
+    // Yang sudah menghapus akunnya tetap bisa dilaporkan.
+    if (userId === reporterId || (await db.$count(users, eq(users.id, userId))) === 0) {
       throw new ApiError(404, "not_found", "Pengguna tidak ditemukan.");
     }
     await db.insert(reports).values({ reporterId, reportedId: userId, reason });

@@ -13,7 +13,7 @@ import { conversationMembers, conversations, messages } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
 import { attachFile, detachFile } from "../files/files.ts";
 import { findRoster } from "../keys/keys.ts";
-import { hasBlock } from "./blocks.ts";
+import { isReachable } from "./blocks.ts";
 import { conversationNotFound } from "./conversations.ts";
 
 const PAGE_SIZE = 50;
@@ -130,7 +130,8 @@ export function saveMessage(
 
     // Juga untuk edit dan hapus, supaya pesan yang dilaporkan tidak bisa diubah pengirimnya.
     const partnerId = memberIds.find((id) => id !== userId);
-    if (conversation.type === "direct" && partnerId && (await hasBlock(tx, userId, partnerId))) {
+    const isDirect = conversation.type === "direct";
+    if (isDirect && partnerId && !(await isReachable(tx, userId, partnerId))) {
       throw new ApiError(403, "forbidden", "Pesan tidak bisa dikirim ke orang ini.");
     }
 

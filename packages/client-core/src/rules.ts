@@ -5,7 +5,7 @@ import {
   type MemberReceipt,
   type Message,
   type MessagePage,
-  type User,
+  type Person,
 } from "@chatara/shared";
 import { isMissedCall } from "./callRecord.ts";
 import { groupEventOf } from "./group.ts";
@@ -264,7 +264,10 @@ export function isFromMember(
 }
 
 /** `undefined` kalau orangnya tidak ada di percakapan ini. */
-export function updateMember(known: LocalConversation, user: User): LocalConversation | undefined {
+export function updateMember(
+  known: LocalConversation,
+  user: Person,
+): LocalConversation | undefined {
   if (!known.members.some(({ id }) => id === user.id)) return undefined;
   const members = known.members.map((member) =>
     member.id === user.id ? { ...member, ...user } : member,

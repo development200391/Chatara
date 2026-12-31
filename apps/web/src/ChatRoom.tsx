@@ -6,6 +6,7 @@ import {
   type ChatClient,
   callNames,
   callRecordOf,
+  closedNoteOf,
   currentMembers,
   describeChangedKeys,
   describeDetails,
@@ -19,6 +20,7 @@ import {
   type MessageAction,
   type Progress,
   partnerOf,
+  phoneOf,
   photoOf,
   progressOf,
   type Quote,
@@ -32,7 +34,7 @@ import {
   unpackText,
 } from "@chatara/client-core";
 import { useActivity, useBlock, useProgress } from "@chatara/client-core/react";
-import { formatPhone, type User } from "@chatara/shared";
+import type { User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
@@ -113,13 +115,14 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
 
   const isGroup = conversation.type === "group";
   const hasLeft = roleOf(conversation, user.id) === "left";
-  const isClosed = hasLeft || conversation.isBlocked;
+  const closedNote = closedNoteOf(conversation, user.id);
+  const isClosed = closedNote !== undefined || conversation.isBlocked;
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
   const memberCount = hasLeft
     ? "Bukan anggota lagi"
     : `${currentMembers(conversation).length} anggota`;
-  const phone = partner?.name && formatPhone(partner.phone);
+  const phone = partner?.name && phoneOf(partner);
   const detail = activity ?? (isGroup ? memberCount : phone);
   const sentCount = messages.filter((message) => message.status === "sent").length;
   // Bisa saja dihapus selama ditulis.
@@ -151,9 +154,7 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
           <strong>{title}</strong>
           {detail && <small>{detail}</small>}
         </a>
-        {partner && !conversation.isBlocked && (
-          <CallButtons calls={client.calls} conversationId={id} />
-        )}
+        {partner && !isClosed && <CallButtons calls={client.calls} conversationId={id} />}
       </header>
 
       <div className="scroller" ref={scroller}>
@@ -244,8 +245,8 @@ export function ChatRoom({ id, client, store, user }: ChatRoomProps) {
           </button>
         </section>
       )}
-      {hasLeft ? (
-        <p className="composer is-closed">Kamu sudah bukan anggota grup ini.</p>
+      {closedNote ? (
+        <p className="composer is-closed">{closedNote}</p>
       ) : partner && conversation.isBlocked ? (
         <BlockedBar name={title} userId={partner.id} client={client} />
       ) : (

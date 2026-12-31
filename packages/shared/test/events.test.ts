@@ -4,9 +4,12 @@ import {
   conversationUpdateSchema,
   incomingCallSchema,
   memberReceiptSchema,
+  memberSchema,
+  personSchema,
   rosterSchema,
   serverEventSchemas,
   typingSchema,
+  userSchema,
 } from "../src/index.ts";
 
 const id = "01890a5d-ac96-774b-bcce-b302099a8057";
@@ -140,6 +143,14 @@ describe("serverEventSchemas", () => {
     expect(incomingCallSchema.parse({ ...call, callerId: upper }).callerId).toBe(id);
     expect(callEndSchema.parse({ ...end, callId: upper }).callId).toBe(id);
   });
+});
+
+test("akun yang dihapus: phone null diterima untuk orang lain, bukan untuk diri sendiri", () => {
+  const gone = { ...user, phone: null };
+  expect(userSchema.safeParse(gone).success).toBe(false);
+  expect(personSchema.safeParse(gone).success).toBe(true);
+  expect(memberSchema.safeParse({ ...member, phone: null }).success).toBe(true);
+  expect(serverEventSchemas["user:updated"].safeParse(gone).success).toBe(true);
 });
 
 describe("rosterSchema", () => {

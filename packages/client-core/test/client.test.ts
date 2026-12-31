@@ -9,6 +9,7 @@ import type {
   Message,
   MessagesQuery,
   NewMessage,
+  Person,
   Receipt,
   SendReply,
   ServerEvents,
@@ -228,7 +229,7 @@ async function fakeServer(pageSize = 50) {
     typing: (conversationId: string, userId: string) => {
       for (const socket of state.sockets) socket.emit("typing", { conversationId, userId });
     },
-    updateUser: (user: User) => {
+    updateUser: (user: Person) => {
       for (const socket of state.sockets) socket.emit("user:updated", user);
     },
     /** Jaringan putus: Socket.IO di klien menyambung lagi sendiri. */
@@ -2604,4 +2605,40 @@ describe("grup: siapa yang diakui", () => {
     await setup(server, () => true, me.store).connect();
     await vi.waitFor(() => expect(lists).toBe(2), { timeout: 8000 });
   }, 10_000);
+});
+
+describe("akun yang dihapus", () => {
+  test("antrean ke chatnya gagal tanpa dikirim, chat lain jalan", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    const free = server.open();
+    server.api.listConversations = async () => [];
+    const me = setup(server);
+    const gone = { ...memberOf(OTHER), phone: null };
+    await me.store.saveConversations([{ ...chat, members: [memberOf(ME), gone] }, free]);
+    await me.client.send(chat.id, "telat");
+    await me.client.send(free.id, "lain");
+    await me.connect();
+    await until(() => expect(me.statuses(free.id)).toEqual(["sent"]));
+    expect(me.statuses(chat.id)).toEqual(["failed"]);
+    expect(server.state.received.map((each) => each.conversationId)).toEqual([free.id]);
+  });
+
+  test("user:updated tanpa nomor: tersimpan, profil sendiri tidak dikabarkan", async () => {
+    const server = await fakeServer();
+    const chat = server.open();
+    server.api.listConversations = async () => [];
+    const me = setup(server);
+    await me.store.saveConversations([{ ...chat, members: [memberOf(ME), memberOf(OTHER)] }]);
+    await me.connect();
+    const phones = async () =>
+      (await me.store.getConversation(chat.id))?.members.map((each) => each.phone);
+    const { role: _, deliveredSeq: __, readSeq: ___, ...other } = memberOf(OTHER);
+
+    server.updateUser({ ...other, phone: null });
+    await until(async () => expect((await phones())?.[1]).toBeNull());
+    server.updateUser({ ...other, id: ME, phone: null });
+    await until(async () => expect(await phones()).toEqual([null, null]));
+    expect(me.profiles).toEqual([]);
+  });
 });

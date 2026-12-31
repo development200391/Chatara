@@ -14,7 +14,7 @@ import { errorSchema } from "./error.ts";
 import { clientIdSchema, idSchema } from "./id.ts";
 import { phoneSchema } from "./phone.ts";
 import { withoutNull } from "./text.ts";
-import { type User, userSchema } from "./user.ts";
+import { type Person, personSchema } from "./user.ts";
 
 /** Batas isi pesan setelah dikemas, dalam karakter. */
 export const PAYLOAD_MAX = 32_768;
@@ -55,7 +55,7 @@ export const addMembersSchema = z.object({ userIds: userIdsSchema });
 const roleSchema = z.enum(["member", "admin"]);
 export const updateMemberSchema = z.object({ role: roleSchema });
 
-export const memberSchema = userSchema.extend({
+export const memberSchema = personSchema.extend({
   /** Yang sudah keluar tetap ikut, supaya nama di pesan lamanya bisa ditampilkan. */
   role: z.enum([...roleSchema.options, "left"]),
   /** Semua pesan sampai nomor ini sudah ada di perangkatnya. */
@@ -224,7 +224,7 @@ export interface ServerEvents {
   presence: (presence: Presence) => void;
   typing: (typing: Typing) => void;
   /** Profil sendiri atau orang yang pernah chat denganmu berubah. */
-  "user:updated": (user: User) => void;
+  "user:updated": (user: Person) => void;
   /** Dibalas seperti `message:new`. */
   "call:incoming": (call: IncomingCall, reply: (status: { visible: boolean }) => void) => void;
   /** Ke penelepon, begitu diangkat. */
@@ -241,7 +241,7 @@ export const serverEventSchemas = {
   "receipt:new": memberReceiptSchema,
   presence: presenceSchema,
   typing: typingSchema,
-  "user:updated": userSchema,
+  "user:updated": personSchema,
   "call:incoming": incomingCallSchema,
   "call:answered": idSchema,
   "call:signal": callSignalSchema,

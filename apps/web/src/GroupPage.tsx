@@ -5,11 +5,12 @@ import {
   type LocalStore,
   nameOf,
   openDirect,
+  phoneOf,
   roleOf,
   titleOf,
 } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
-import { type Conversation, formatPhone, type Member, TITLE_MAX, type User } from "@chatara/shared";
+import { type Conversation, type Member, TITLE_MAX, type User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { type SubmitEvent, useState } from "react";
 import { Avatar } from "./Avatar.tsx";
@@ -66,11 +67,9 @@ function Info({ id, client, store, user, group, onEditTitle, onAddPeople }: Info
   const change = (request: () => Promise<Conversation>) =>
     submit(async () => client.addConversation(await request()));
 
-  const openChat = ({ id: userId, phone }: Member) =>
+  const openChat = (member: Member) =>
     submit(async () => {
-      replaceWith(
-        paths.chat(await openDirect({ api, client, store, ownId: user.id, phone, userId })),
-      );
+      replaceWith(paths.chat(await openDirect({ api, client, store, ownId: user.id, to: member })));
     });
 
   function remove(member: Member) {
@@ -194,7 +193,7 @@ function MemberName({ member, name }: { member: Member; name: string }) {
       <Avatar name={name} photo={member.avatarKey} />
       <span className="summary">
         <strong>{name}</strong>
-        <small>{formatPhone(member.phone)}</small>
+        <small>{phoneOf(member)}</small>
       </span>
       {member.role === "admin" && <small>Admin</small>}
     </span>

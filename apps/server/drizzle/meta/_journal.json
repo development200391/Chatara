@@ -99,6 +99,13 @@
       "when": 1798723328323,
       "tag": "0013_kunci_unik",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798727585652,
+      "tag": "0014_akun_dihapus",
+      "breakpoints": true
     }
   ]
 }

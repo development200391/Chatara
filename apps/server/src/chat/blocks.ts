@@ -1,7 +1,7 @@
 import type { Conversation } from "@chatara/shared";
-import { and, eq, notExists, or, type SQLWrapper } from "drizzle-orm";
+import { and, eq, isNull, notExists, or, type SQLWrapper } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
-import { blocks } from "../db/schema.ts";
+import { blocks, users } from "../db/schema.ts";
 import { openDirect } from "./conversations.ts";
 
 /** Berlaku dua arah: tidak peduli siapa yang memblokir. */
@@ -18,8 +18,12 @@ export const notBlocked = (
   otherId: string | SQLWrapper,
 ) => notExists(db.select({ id: blocks.blockerId }).from(blocks).where(between(userId, otherId)));
 
-export const hasBlock = async (db: Database | Transaction, userId: string, otherId: string) =>
-  (await db.$count(blocks, between(userId, otherId))) > 0;
+/** Tidak ada blokir di antara keduanya, dan akun `otherId` belum dihapus. */
+export const isReachable = async (db: Database | Transaction, userId: string, otherId: string) =>
+  (await db.$count(
+    users,
+    and(eq(users.id, otherId), isNull(users.deletedAt), notBlocked(db, userId, otherId)),
+  )) > 0;
 
 /** Memblokir seseorang atau membukanya lagi. Hasilnya chat 1-on-1 dengan orang itu. */
 export async function setBlocked(

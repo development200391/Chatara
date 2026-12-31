@@ -67,6 +67,7 @@ function Screens() {
         <Stack.Screen name="devices" options={{ title: "Perangkat yang masuk" }} />
         <Stack.Screen name="link" options={{ title: "Hubungkan perangkat" }} />
         <Stack.Screen name="recovery" options={{ title: "Kode pemulihan" }} />
+        <Stack.Screen name="delete-account" options={{ title: "Hapus akun" }} />
       </Stack.Protected>
       <Stack.Protected guard={hasProfile && !isOpen}>
         <Stack.Screen name="unlock" options={{ headerShown: false }} />

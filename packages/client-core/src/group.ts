@@ -3,6 +3,7 @@ import {
   type GroupEvent,
   groupEventSchema,
   type Member,
+  type Person,
   type User,
 } from "@chatara/shared";
 import type { LocalConversation, LocalMessage } from "./store.ts";
@@ -10,7 +11,14 @@ import type { LocalConversation, LocalMessage } from "./store.ts";
 // Dibuat sekali. `localeCompare` membuatnya lagi di setiap perbandingan, dan di HP itu lambat.
 export const { compare: compareNames } = new Intl.Collator("id");
 
-export const nameOf = (user: User) => user.name ?? formatPhone(user.phone);
+/** Akunnya belum dihapus. */
+export const hasAccount = <Someone extends Person>(person: Someone): person is Someone & User =>
+  person.phone !== null;
+
+/** Nomornya untuk ditampilkan. Kosong kalau akunnya sudah dihapus. */
+export const phoneOf = ({ phone }: Person) => (phone === null ? undefined : formatPhone(phone));
+
+export const nameOf = (person: Person) => person.name ?? phoneOf(person) ?? "Akun dihapus";
 
 /** Peran diri sendiri. `left` berarti sudah tidak bisa mengirim pesan di sana. */
 export const roleOf = ({ members }: LocalConversation, ownId: string) =>

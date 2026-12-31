@@ -1,6 +1,6 @@
 import type { Member, User } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
-import { parseOtherPhone, peopleFrom } from "../src/people.ts";
+import { isOwnPhone, parseOtherPhone, peopleFrom } from "../src/people.ts";
 import type { Chat } from "../src/store.ts";
 import { conversation, USER } from "./storeContract.ts";
 
@@ -82,4 +82,40 @@ test("peopleFrom: yang diblokir tidak ikut, juga kalau ada di kontak", () => {
   const friends = ["budi", "sari"].map((id) => ({ user: user(id) as User, contactName: id }));
   const chats = [chat("budi", true), chat("dodi", true), chat("eka", false)];
   expect(peopleFrom(chats, friends, USER).map((each) => each.user.id)).toEqual(["eka", "sari"]);
+});
+
+test.each([
+  ["081100000000", true],
+  [OWN, true],
+  ["0811 0000 0000", true],
+  ["+62 811-0000-0000", true],
+  ["081200000000", false],
+  ["", false],
+  ["bukan nomor", false],
+  ["+", false],
+])("isOwnPhone %j: %s", (value, expected) => {
+  expect(isOwnPhone(value, OWN)).toBe(expected);
+});
+
+test("peopleFrom: akun yang dihapus tidak ikut", () => {
+  const member = (id: string, phone: string | null): Member => ({
+    id,
+    phone,
+    name: id,
+    about: null,
+    avatarKey: null,
+    role: "member",
+    deliveredSeq: 0,
+    readSeq: 0,
+  });
+  const chat: Chat = {
+    conversation: {
+      ...conversation("budi"),
+      hasOlder: false,
+      members: [member(USER, OWN), member("budi", null)],
+    },
+    last: undefined,
+    unread: 0,
+  };
+  expect(peopleFrom([chat], [], USER)).toEqual([]);
 });

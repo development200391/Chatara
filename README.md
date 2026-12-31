@@ -59,6 +59,7 @@ Tujuan projek ini adalah aplikasi chat yang:
 | Telepon dan video call 1-on-1 | 5 |
 | Enkripsi end-to-end | 6 |
 | Hapus akun dari dalam aplikasi | 7 |
+| Hapus akun dari dalam aplikasi | 7 |
 
 **Belum direncanakan:** aplikasi iOS native, publikasi di Google Play dan App Store, status/story, stiker, pembayaran, bot, channel, dan panggilan grup. Semua ini baru dibahas setelah rilis pertama stabil.
 
@@ -202,12 +203,12 @@ Chatara/
 | Kolom | Keterangan |
 |---|---|
 | `id` | UUIDv7 |
-| `phone` | Nomor HP format internasional, contoh `+62812...`, unik |
+| `phone` | Nomor HP format internasional, contoh `+62812...`, unik. Kosong kalau akunnya sudah dihapus |
 | `name`, `about` | Profil |
 | `avatar_key` | ID foto profil di tabel `files` |
 | `account_key` | Bagian publik dari kunci akun, untuk mengenali perangkat yang memang miliknya |
 | `shows_activity` | Status online, terakhir dilihat, dan sedang mengetik boleh dilihat orang lain |
-| `created_at`, `deleted_at` | Waktu dibuat dan dihapus |
+| `created_at`, `deleted_at` | Waktu dibuat dan dihapus. Baris akun yang dihapus tetap ada tanpa data diri, karena pesannya masih milik penerimanya |
 
 **devices**: satu baris untuk setiap perangkat yang login
 
@@ -290,7 +291,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | POST | `/v1/keys/backups`, `/v1/keys/backups/find` | Titip kunci percakapan yang sudah terkunci, dan ambil yang dibutuhkan |
 | GET, PATCH | `/v1/me` | Lihat dan ubah profil |
 | GET, PATCH | `/v1/me/privacy` | Lihat dan ubah siapa yang boleh melihat status online |
-| DELETE | `/v1/me` | Hapus akun |
+| DELETE | `/v1/me` | Hapus akun, keluar dari semua grup, dan keluarkan semua perangkatnya |
 | GET | `/v1/devices` | Daftar perangkat yang login |
 | DELETE | `/v1/devices/:id` | Keluarkan perangkat lain |
 | GET | `/v1/push` | Notifikasi yang tersedia di server: kunci publik Web Push (atau `null`), dan apakah Android didukung |
@@ -324,7 +325,7 @@ Kode OTP dan status online tidak masuk PostgreSQL. Keduanya disimpan di Redis da
 | `presence` | Server ke aplikasi | Online atau terakhir dilihat, untuk orang yang sedang dilihat |
 | `envelopes:new` | Server ke aplikasi | Ada kiriman kunci untuk perangkat ini, yang bisa diambil lewat `/v1/keys/inbox` |
 | `conversation:updated` | Server ke aplikasi | Grup baru, atau judul, foto, dan anggotanya berubah. Berisi data grup terbaru dan catatan perubahannya sebagai pesan `system`. Juga dikirim ke perangkat sendiri setelah memblokir seseorang atau membukanya lagi |
-| `user:updated` | Server ke aplikasi | Profil sendiri atau teman chat berubah. Berisi profil terbarunya |
+| `user:updated` | Server ke aplikasi | Profil sendiri atau teman chat berubah. Berisi profil terbarunya, tanpa nomor kalau akunnya dihapus |
 | `call:start` | Aplikasi ke server | Mulai menelepon. Dibalas dengan izin memakai server TURN, atau alasan penolakannya |
 | `call:incoming` | Server ke aplikasi | Berdering, ke semua perangkat yang ditelepon. Dibalas seperti `message:new` |
 | `call:answer` | Aplikasi ke server | Mengangkat. Hanya perangkat pertama yang berhasil |
@@ -348,6 +349,7 @@ Semua bentuk data didefinisikan di `packages/shared` dengan Zod. Server menolak 
 - **File:** dikunci di perangkat pengirim, masing-masing dengan kuncinya sendiri. Diunggah dan diunduh lewat alamat sementara, dan hanya oleh anggota yang bisa melihat pesannya. Maksimal 100 MB per file, dan 2 GB per akun sehari.
 - **Foto profil:** tidak dikunci. Bisa dilihat semua yang sudah login dan tahu nomornya, sama seperti nama. Foto grup hanya untuk anggotanya. Setelah diganti atau dihapus, yang lama tidak bisa dibuka lagi.
 - **Hapus pesan:** isi, semua versi editnya, dan filenya hilang dari server saat itu juga, dan dari perangkat lain begitu tersambung. Yang bisa mengedit dan menghapus hanya pengirimnya.
+- **Hapus akun:** nomor, nama, foto, kunci akun, cadangan kunci, dan daftar blokirnya hilang dari server saat itu juga, dan semua perangkatnya keluar. Yang tersisa hanya pesan terkunci milik penerimanya, catatan grup, kunci publik perangkatnya, dan laporan tentangnya, tanpa nama dan nomor. Nomornya bisa mendaftar lagi sebagai akun baru.
 - **Blokir:** server menolak semua pesan di chat 1-on-1 itu dari kedua sisi, termasuk edit dan hapus. Keduanya juga tidak bisa saling melihat status online atau memasukkan ke grup.
 - **Telepon:** suara dan gambar dienkripsi langsung antara dua perangkat oleh WebRTC, juga saat lewat server TURN. Data untuk menyambungkannya dikunci seperti pesan, jadi server tidak bisa menyelipkan diri di tengah. Selama berbicara, keduanya bisa mengetahui alamat IP satu sama lain. Sebelum diangkat, tidak ada alamat yang dikirim.
 - **HP terkunci:** panggilan masuk bisa diangkat tanpa membuka kunci, tetapi yang terlihat hanya layar panggilannya. Chat di baliknya baru bisa dibuka setelah kuncinya dibuka.
@@ -543,7 +545,7 @@ Dikerjakan berurutan. Satu tahap dianggap selesai kalau syarat **Selesai kalau**
 | 4 | Aplikasi desktop | Selesai di Windows. Di macOS dan Linux baru dicoba dipasang dan dibuka |
 | 5 | Telepon dan video call | Selesai di web, desktop, dan emulator. Belum dicoba antara WiFi dan data seluler |
 | 6 | Enkripsi end-to-end | Selesai, tetapi belum ditinjau orang yang paham kriptografi |
-| 7 | Rilis tanpa toko aplikasi | Belum |
+| 7 | Rilis tanpa toko aplikasi | Sedang dikerjakan |
 
 ### Tahap 0: Persiapan
 
@@ -675,7 +677,7 @@ Chatara tidak dipublikasikan di Google Play dan App Store. Cara memasangnya:
 - [ ] Uji beban
 
 **Aplikasi**
-- [ ] Hapus akun dari dalam aplikasi
+- [x] Hapus akun dari dalam aplikasi
 - [ ] Kebijakan privasi dan syarat layanan, disesuaikan dengan UU Pelindungan Data Pribadi
 - [ ] Pemberitahuan versi baru di Android, karena tidak ada update otomatis dari toko
 

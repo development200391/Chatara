@@ -2,7 +2,7 @@ import type { User } from "@chatara/shared";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
 import { devices, users } from "../db/schema.ts";
-import { userColumns } from "../users.ts";
+import { holdAccounts, userColumns } from "../users.ts";
 import { hashToken, nextRefreshToken, type Session } from "./tokens.ts";
 
 /** Perangkat yang tidak dipakai selama ini harus login ulang. */
@@ -20,12 +20,19 @@ export async function findOrCreateUser(db: Database, phone: string): Promise<Use
   return user;
 }
 
-/** Mencatat perangkat yang baru masuk, lalu mengembalikan ID-nya. */
-export async function addDevice(db: Database, device: typeof devices.$inferInsert) {
-  const [saved] = await db.insert(devices).values(device).returning({ id: devices.id });
-  if (!saved) throw new Error("Perangkat gagal disimpan");
-  return saved.id;
-}
+/**
+ * Mencatat perangkat yang baru masuk, lalu mengembalikan ID-nya. `undefined` kalau akunnya baru saja
+ * dihapus.
+ */
+export const addDevice = (
+  db: Database,
+  device: typeof devices.$inferInsert,
+): Promise<string | undefined> =>
+  db.transaction(async (tx) => {
+    if ((await holdAccounts(tx, [device.userId])).length === 0) return undefined;
+    const [saved] = await tx.insert(devices).values(device).returning({ id: devices.id });
+    return saved?.id;
+  });
 
 /** Belum dikeluarkan, dan belum terlalu lama tidak dipakai. */
 export const isUsable = () =>

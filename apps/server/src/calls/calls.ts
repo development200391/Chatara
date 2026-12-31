@@ -1,7 +1,7 @@
 import type { CallOutcome, CallRecord, StartCall } from "@chatara/shared";
 import { and, eq, getTableColumns, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { Session } from "../auth/tokens.ts";
-import { hasBlock } from "../chat/blocks.ts";
+import { isReachable } from "../chat/blocks.ts";
 import { conversationNotFound } from "../chat/conversations.ts";
 import { messageColumns, type SavedMessage, toMessage } from "../chat/messages.ts";
 import type { Database, Transaction } from "../db/client.ts";
@@ -81,7 +81,7 @@ export function startCall(
       .where(inArray(users.id, pair))
       .orderBy(users.id)
       .for("no key update");
-    if (await hasBlock(tx, userId, callee.userId)) {
+    if (!(await isReachable(tx, userId, callee.userId))) {
       throw new ApiError(403, "forbidden", "Orang ini tidak bisa ditelepon.");
     }
 
@@ -188,6 +188,10 @@ export const expireCall = (db: Database, id: string) =>
 
 /** Diakhiri server karena salah satunya menghilang. */
 export const dropCall = (db: Database, id: string) => finish(db, eq(calls.id, id), () => "missed");
+
+/** Diakhiri server karena akunnya dihapus. */
+export const dropCallOf = (db: Database, userId: string) =>
+  finish(db, or(eq(calls.callerId, userId), eq(calls.calleeId, userId)), () => "missed");
 
 /** Diakhiri server karena salah satunya memblokir yang lain. */
 export const dropCallBetween = (db: Database, userId: string, otherId: string) =>

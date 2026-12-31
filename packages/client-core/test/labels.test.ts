@@ -4,6 +4,7 @@ import { type Attachment, packFile } from "../src/file.ts";
 import { createId } from "../src/id.ts";
 import {
   actionsFor,
+  closedNoteOf,
   describeChangedKeys,
   describeDetails,
   describeUnannounced,
@@ -47,6 +48,11 @@ describe("titleOf", () => {
   test("tanpa nama memakai nomor", () => {
     const chat = withMembers(user(USER, "Ani"), user("budi", null));
     expect(titleOf(chat, USER)).toBe(formatPhone("+6281234567890"));
+  });
+
+  test("lawan bicara yang akunnya dihapus", () => {
+    const chat = withMembers(user(USER, "Ani"), { ...user("budi", null), phone: null });
+    expect(titleOf(chat, USER)).toBe("Akun dihapus");
   });
 
   test("tanpa lawan bicara", () => {
@@ -303,5 +309,30 @@ describe("describeUnannounced", () => {
   ])("%s: tidak menyebut mengirim", (_name, known) => {
     expect(text(known)).toContain("Tekan Mengerti untuk membuka pesannya.");
     expect(text(known)).not.toContain("mengirim pesanmu");
+  });
+});
+
+describe("closedNoteOf", () => {
+  const chat = (type: "direct" | "group", ...members: Member[]) => ({
+    ...conversation(),
+    type,
+    members,
+    hasOlder: false,
+  });
+  const me = user(USER, "Ani");
+  const budi = user("budi", "Budi");
+  const gone = { ...budi, phone: null };
+
+  test.each<[string, ReturnType<typeof chat>, string | undefined]>([
+    [
+      "grup yang ditinggalkan",
+      chat("group", { ...me, role: "left" }, budi),
+      "Kamu sudah bukan anggota grup ini.",
+    ],
+    ["chat dengan akun dihapus", chat("direct", me, gone), "Akun ini sudah dihapus."],
+    ["chat biasa", chat("direct", me, budi), undefined],
+    ["grup dengan anggota dihapus", chat("group", me, gone), undefined],
+  ])("%s", (_name, conversation, note) => {
+    expect(closedNoteOf(conversation, USER)).toBe(note);
   });
 });

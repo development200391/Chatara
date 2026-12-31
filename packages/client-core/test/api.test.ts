@@ -218,6 +218,35 @@ describe("keluar", () => {
   });
 });
 
+describe("hapus akun", () => {
+  test("DELETE /me dengan token, lalu tokennya dilupakan", async () => {
+    const tokens = memoryTokens();
+    const { api, server } = setup(tokens);
+    await login(api);
+    await api.deleteAccount();
+    expect(server.last("/me")).toMatchObject({ method: "DELETE", token: server.state.token });
+    expect(tokens.saved.token).toBeNull();
+  });
+
+  test.each<[string, (server: ReturnType<typeof fakeServer>) => void]>([
+    ["offline", (server) => (server.state.offline = true)],
+    [
+      "server gagal",
+      (server) => {
+        server.state.override = ({ path }) =>
+          path === "/me" ? json({ error: "internal", message: "Gagal" }, 500) : undefined;
+      },
+    ],
+  ])("%s: galatnya diteruskan, token tetap ada", async (_name, breakIt) => {
+    const tokens = memoryTokens();
+    const { api, server } = setup(tokens);
+    await login(api);
+    breakIt(server as never);
+    await expect(api.deleteAccount()).rejects.toThrow();
+    expect(tokens.saved.token).toBe("refresh-1");
+  });
+});
+
 describe("kegagalan", () => {
   test("server yang tidak menjawab dianggap offline setelah 15 detik", async () => {
     vi.useFakeTimers();

@@ -4,6 +4,7 @@ import {
   actionLabels,
   actionsFor,
   type ChatClient,
+  closedNoteOf,
   currentMembers,
   describeChangedKeys,
   describeDetails,
@@ -17,6 +18,7 @@ import {
   type MessageAction,
   type Progress,
   partnerOf,
+  phoneOf,
   photoOf,
   progressLabels,
   progressOf,
@@ -31,7 +33,7 @@ import {
   unpackText,
 } from "@chatara/client-core";
 import { useActivity, useBlock, useProgress, useSubmit } from "@chatara/client-core/react";
-import { formatPhone, type User } from "@chatara/shared";
+import type { User } from "@chatara/shared";
 import { setStringAsync } from "expo-clipboard";
 import { dismissNotificationAsync } from "expo-notifications";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -134,14 +136,15 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
   const { files, store } = chat;
   const isGroup = conversation.type === "group";
   const hasLeft = roleOf(conversation, user.id) === "left";
-  const isClosed = hasLeft || conversation.isBlocked;
+  const closedNote = closedNoteOf(conversation, user.id);
+  const isClosed = closedNote !== undefined || conversation.isBlocked;
   const title = titleOf(conversation, user.id);
   const partner = partnerOf(conversation, user.id);
   const memberCount = hasLeft
     ? "Bukan anggota lagi"
     : `${currentMembers(conversation).length} anggota`;
 
-  const phone = partner?.name && formatPhone(partner.phone);
+  const phone = partner?.name && phoneOf(partner);
 
   // Bisa saja dihapus selama ditulis.
   const target = draft && messages.find((one) => one.id === draft.id && !isDeleted(one));
@@ -192,8 +195,7 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
             />
           ),
           headerRight: () =>
-            partner &&
-            !conversation.isBlocked && <CallButtons calls={client.calls} conversationId={id} />,
+            partner && !isClosed && <CallButtons calls={client.calls} conversationId={id} />,
         }}
       />
       <FlatList
@@ -308,8 +310,8 @@ function ChatRoom({ id, user }: { id: string; user: User }) {
         </View>
       )}
       <View style={{ paddingBottom: insets.bottom }}>
-        {hasLeft ? (
-          <Hint style={styles.closed}>Kamu sudah bukan anggota grup ini.</Hint>
+        {closedNote ? (
+          <Hint style={styles.closed}>{closedNote}</Hint>
         ) : partner && conversation.isBlocked ? (
           <BlockedBar name={title} userId={partner.id} client={client} />
         ) : (

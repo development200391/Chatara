@@ -2,14 +2,16 @@ import {
   blockWarning,
   type ChatClient,
   formatSecurityCode,
+  hasAccount,
   type LocalStore,
   nameOf,
   partnerOf,
+  phoneOf,
   reportLabels,
   securityCodeHint,
 } from "@chatara/client-core";
 import { useBlock, useReport, useSecurityCode } from "@chatara/client-core/react";
-import { formatPhone, reportReasonSchema, type User } from "@chatara/shared";
+import { reportReasonSchema, type User } from "@chatara/shared";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Avatar } from "./Avatar.tsx";
 import { api } from "./api.ts";
@@ -29,7 +31,8 @@ export function ContactPage({ id, client, store, user }: ContactPageProps) {
   const conversation = useLiveQuery(() => store.getConversation(id), [store, id]);
   const { busy, error, setBlocked } = useBlock(api, client);
   const partner = conversation && partnerOf(conversation, user.id);
-  const code = useSecurityCode(client, id, partner?.id);
+  const isDeleted = partner !== undefined && !hasAccount(partner);
+  const code = useSecurityCode(client, id, isDeleted ? undefined : partner?.id);
   if (!partner) return <MissingChat />;
 
   const { isBlocked } = conversation;
@@ -49,7 +52,7 @@ export function ContactPage({ id, client, store, user }: ContactPageProps) {
       <h1>{name}</h1>
       <div className="row">
         <p className="bubble bubble-ask">
-          {formatPhone(partner.phone)}
+          {phoneOf(partner) ?? "Akun ini sudah dihapus."}
           {partner.about && <span className="help">{partner.about}</span>}
         </p>
       </div>
@@ -60,14 +63,16 @@ export function ContactPage({ id, client, store, user }: ContactPageProps) {
           <p className="hint">{securityCodeHint(name)}</p>
         </>
       )}
-      <button
-        type="button"
-        className="button button-quiet"
-        onClick={() => toggle(partner.id)}
-        disabled={busy}
-      >
-        {isBlocked ? "Buka blokir" : "Blokir"}
-      </button>
+      {!isDeleted && (
+        <button
+          type="button"
+          className="button button-quiet"
+          onClick={() => toggle(partner.id)}
+          disabled={busy}
+        >
+          {isBlocked ? "Buka blokir" : "Blokir"}
+        </button>
+      )}
       {error && (
         <p className="hint is-error" role="alert">
           {error}

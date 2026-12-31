@@ -1,6 +1,6 @@
 import type { Conversation, User } from "@chatara/shared";
 import { describe, expect, test, vi } from "vitest";
-import { openDirect } from "../src/direct.ts";
+import { type DirectTarget, openDirect } from "../src/direct.ts";
 import { memoryStore } from "./memoryStore.ts";
 import { conversation, USER } from "./storeContract.ts";
 
@@ -30,26 +30,34 @@ async function setup(...saved: Conversation[]) {
     openChat: vi.fn(async (_userId: string) => opened),
   };
   const addConversation = vi.fn(async (_conversation: Conversation) => {});
-  const open = (userId?: string) =>
-    openDirect({
-      api,
-      client: { addConversation },
-      store,
-      ownId: USER,
-      phone: PHONE,
-      ...(userId !== undefined && { userId }),
-    });
-  return { api, addConversation, open };
+  const open = (to: DirectTarget = { phone: PHONE }) =>
+    openDirect({ api, client: { addConversation }, store, ownId: USER, to });
+  return { api, addConversation, open, store };
 }
 
 describe("openDirect", () => {
   test("chat yang sudah ada dibuka tanpa memanggil api", async () => {
     const me = await setup({ ...conversation("lama"), members });
     await expect(me.open()).resolves.toBe("lama");
-    await expect(me.open("budi")).resolves.toBe("lama");
+    await expect(me.open({ id: "budi" })).resolves.toBe("lama");
     expect(me.api.findUser).not.toHaveBeenCalled();
     expect(me.api.openChat).not.toHaveBeenCalled();
     expect(me.addConversation).not.toHaveBeenCalled();
+  });
+
+  const deleted = [member(USER, "+6281100000000"), { ...member("budi", PHONE), phone: null }];
+
+  test("akunnya dihapus: chatnya tetap ditemukan lewat ID", async () => {
+    const me = await setup({ ...conversation("lama"), members: deleted });
+    await expect(me.open({ id: "budi" })).resolves.toBe("lama");
+    expect(me.api.openChat).not.toHaveBeenCalled();
+  });
+
+  test("akunnya dihapus: lewat nomor lamanya, server ditanya lagi", async () => {
+    const me = await setup({ ...conversation("lama"), members });
+    await me.store.saveUser({ ...user("budi", PHONE), phone: null });
+    await expect(me.open()).resolves.toBe("baru");
+    expect(me.api.findUser.mock.calls).toEqual([[PHONE]]);
   });
 
   test("grup berisi orang itu dan chat dengan orang lain tidak dipakai", async () => {
@@ -69,9 +77,9 @@ describe("openDirect", () => {
     expect(me.addConversation.mock.calls).toEqual([[opened]]);
   });
 
-  test("userId diketahui: tanpa findUser", async () => {
+  test("orangnya diketahui: tanpa findUser", async () => {
     const me = await setup();
-    await expect(me.open("budi")).resolves.toBe("baru");
+    await expect(me.open({ id: "budi" })).resolves.toBe("baru");
     expect(me.api.findUser).not.toHaveBeenCalled();
     expect(me.api.openChat.mock.calls).toEqual([["budi"]]);
     expect(me.addConversation.mock.calls).toEqual([[opened]]);

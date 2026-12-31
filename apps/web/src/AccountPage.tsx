@@ -3,6 +3,7 @@ import { useActivitySetting, useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useState } from "react";
 import { api } from "./api.ts";
+import { DeleteAccountPage } from "./DeleteAccountPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { PhotoSetting } from "./PhotoSetting.tsx";
 import { ProfilePage } from "./ProfilePage.tsx";
@@ -20,12 +21,23 @@ interface AccountPageProps {
 }
 
 export function AccountPage({ user, client, push, onChange, onLogout }: AccountPageProps) {
-  const [page, setPage] = useState<"account" | "profile" | "devices" | "recovery">("account");
+  const [page, setPage] = useState<"account" | "profile" | "devices" | "recovery" | "delete">(
+    "account",
+  );
   const { busy, error, submit } = useSubmit();
 
   if (page === "devices") return <DevicesPage onBack={() => setPage("account")} />;
   if (page === "recovery") {
     return <RecoveryPage keyring={client.keyring} onBack={() => setPage("account")} />;
+  }
+  if (page === "delete") {
+    return (
+      <DeleteAccountPage
+        phone={user.phone}
+        onDeleted={onLogout}
+        onBack={() => setPage("account")}
+      />
+    );
   }
   if (page === "profile") {
     return (
@@ -99,6 +111,14 @@ export function AccountPage({ user, client, push, onChange, onLogout }: AccountP
         disabled={busy}
       >
         Keluar
+      </button>
+      <button
+        type="button"
+        className="button button-quiet"
+        onClick={() => setPage("delete")}
+        disabled={busy}
+      >
+        Hapus akun
       </button>
     </>
   );

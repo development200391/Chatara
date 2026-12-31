@@ -467,6 +467,20 @@ export function testStore(open: () => LocalStore | Promise<LocalStore>) {
       expect(await store.saveUser(budi)).toEqual([]);
     });
 
+    test("saveUser: akun yang dihapus tersimpan tanpa nomor, fotonya diganti", async () => {
+      await store.saveConversations([withPhotos(A, null, person("budi", "budi-1"))]);
+      const { role: _, ...budi } = { ...person("budi", null), phone: null, name: null };
+      expect(await store.saveUser(budi)).toEqual(["budi-1"]);
+      expect(await membersOf(A)).toEqual([{ ...budi, role: "member" }]);
+      expect((await store.listChats())[0]?.conversation.members[0]?.phone).toBeNull();
+    });
+
+    test("saveConversations: anggota tanpa nomor tersimpan", async () => {
+      const gone = { ...person("budi", null), phone: null };
+      await store.saveConversations([withPhotos(A, null, gone)]);
+      expect(await membersOf(A)).toEqual([gone]);
+    });
+
     test("saveUser: orang yang tidak dikenal tidak menambah apa pun", async () => {
       await store.saveConversations([withPhotos(A, null, person("budi", null))]);
       const { role: _, ...other } = person("dodi", "dodi-1");

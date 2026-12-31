@@ -21,7 +21,8 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").primaryKey().default(sql`uuidv7()`),
-    phone: text("phone").notNull().unique(),
+    /** Kosong setelah akunnya dihapus, supaya nomornya bisa mendaftar lagi. */
+    phone: text("phone").unique(),
     name: text("name"),
     about: text("about"),
     avatarKey: uuid("avatar_key").references((): AnyPgColumn => files.id),

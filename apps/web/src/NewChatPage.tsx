@@ -25,7 +25,7 @@ export function NewChatPage({ client, store, user }: NewChatPageProps) {
     event.preventDefault();
     submit(async () => {
       const phone = parseOtherPhone(value, user.phone);
-      const id = await openDirect({ api, client, store, ownId: user.id, phone });
+      const id = await openDirect({ api, client, store, ownId: user.id, to: { phone } });
       replaceWith(paths.chat(id));
     });
   }

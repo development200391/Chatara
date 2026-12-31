@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Database, Transaction } from "../db/client.ts";
 import { blocks, conversationMembers, conversations, users } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
-import { userColumns } from "../users.ts";
+import { personColumns } from "../users.ts";
 
 /** Dijawab sama, baik percakapannya tidak ada maupun pengirimnya bukan anggota. */
 export const conversationNotFound = () =>
@@ -27,7 +27,7 @@ const memberColumns = {
   leftTitle: conversationMembers.leftTitle,
   deliveredSeq: conversationMembers.lastDeliveredSeq,
   readSeq: conversationMembers.lastReadSeq,
-  user: userColumns,
+  user: personColumns,
 };
 
 /** Semua yang pernah menjadi anggota, termasuk yang sudah keluar. */

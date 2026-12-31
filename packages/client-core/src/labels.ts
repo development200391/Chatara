@@ -2,7 +2,7 @@ import type { ReportReason } from "@chatara/shared";
 import { callRecordOf } from "./callRecord.ts";
 import { formatDay, formatTime } from "./dates.ts";
 import { type Attachment, unpackFile } from "./file.ts";
-import { describeEvent, nameOf, roleOf, senderNameOf } from "./group.ts";
+import { describeEvent, hasAccount, nameOf, roleOf, senderNameOf } from "./group.ts";
 import { timeOfId } from "./id.ts";
 import { isDeleted, isHeld, isLocked } from "./rules.ts";
 import type { Chat, LocalConversation, LocalMessage } from "./store.ts";
@@ -17,6 +17,13 @@ export const titleOf = (conversation: LocalConversation, ownId: string) => {
   const partner = partnerOf(conversation, ownId);
   return conversation.title ?? (partner ? nameOf(partner) : "Chat");
 };
+
+/** Kenapa tidak ada lagi yang bisa ditulis di sini. `undefined` kalau masih bisa. */
+export function closedNoteOf(conversation: LocalConversation, ownId: string): string | undefined {
+  if (roleOf(conversation, ownId) === "left") return "Kamu sudah bukan anggota grup ini.";
+  const partner = partnerOf(conversation, ownId);
+  return partner && !hasAccount(partner) ? "Akun ini sudah dihapus." : undefined;
+}
 
 /** Foto profil lawan bicara, atau foto grup. */
 export const photoOf = (conversation: LocalConversation, ownId: string) =>
@@ -127,6 +134,13 @@ export const actionLabels: Record<MessageAction, string> = {
   edit: "Edit",
   delete: "Hapus",
 };
+
+/** Akibat menghapus akun, ditampilkan sebelum pengguna memutuskan. */
+export const deletionNotes = [
+  "Nomor, nama, foto, dan cadangan kuncimu dihapus dari server.",
+  "Kamu keluar dari semua grup, dan semua chat di perangkatmu terhapus.",
+  "Pesan yang sudah terkirim tetap ada di perangkat penerimanya.",
+];
 
 /** Penjelasan sebelum memblokir lawan bicara. */
 export const blockWarning =

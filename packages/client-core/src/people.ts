@@ -1,9 +1,12 @@
 import { normalizePhone } from "@chatara/shared";
 import { ApiFailure } from "./api.ts";
 import type { Friend } from "./contacts.ts";
-import { compareNames, nameOf } from "./group.ts";
+import { compareNames, hasAccount, nameOf } from "./group.ts";
 import { partnerOf } from "./labels.ts";
 import type { Chat } from "./store.ts";
+
+/** Untuk memastikan pengguna memang bermaksud mengubah akunnya sendiri. */
+export const isOwnPhone = (value: string, ownPhone: string) => normalizePhone(value) === ownPhone;
 
 /** Nomor orang lain dari isian pengguna. Gagal dengan pesan yang bisa langsung ditampilkan. */
 export function parseOtherPhone(value: string, ownPhone: string): string {
@@ -23,7 +26,7 @@ export function peopleFrom(chats: Chat[], friends: Friend[], ownId: string): Fri
   const people = new Map(friends.map((friend) => [friend.user.id, friend]));
   for (const { conversation } of chats) {
     const user = partnerOf(conversation, ownId);
-    if (!user) continue;
+    if (!user || !hasAccount(user)) continue;
     if (conversation.isBlocked) people.delete(user.id);
     // Nama di buku kontak didahulukan.
     else if (!people.has(user.id)) people.set(user.id, { user, contactName: nameOf(user) });

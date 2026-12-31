@@ -7,10 +7,12 @@ import {
   type UpdateGroup,
 } from "@chatara/shared";
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { unauthorized } from "../auth/guard.ts";
 import type { Session } from "../auth/tokens.ts";
 import type { Database, Transaction } from "../db/client.ts";
 import { conversationMembers, conversations, messages, users } from "../db/schema.ts";
 import { ApiError } from "../errors.ts";
+import { holdAccounts } from "../users.ts";
 import { notBlocked } from "./blocks.ts";
 import {
   conversationColumns,
@@ -120,7 +122,7 @@ async function record(
  * lain menunggu giliran.
  */
 function changeGroup(
-  db: Database,
+  db: Database | Transaction,
   session: Session,
   id: string,
   change: (group: Group) => Promise<GroupEvent[]>,
@@ -153,7 +155,10 @@ export async function createGroup(
   session: Session,
   { id, title, memberIds }: NewGroup,
 ): Promise<GroupUpdate> {
+  const { userId } = session;
   const created = await db.transaction(async (tx) => {
+    const held = await holdAccounts(tx, [userId, ...memberIds]);
+    if (!held.includes(userId)) throw unauthorized();
     const others = await findAddable(tx, session, memberIds);
     if (others.length === 0) throw cannotAdd();
 
@@ -167,7 +172,7 @@ export async function createGroup(
     await tx
       .insert(conversationMembers)
       .values([
-        { conversationId: id, userId: session.userId, role: "admin" },
+        { conversationId: id, userId, role: "admin" },
         ...others.map((user) => ({ conversationId: id, userId: user.id })),
       ]);
     return record(tx, session, { id, lastSeq: 0 }, [{ type: "created", title }]);
@@ -198,8 +203,8 @@ export const updateGroup = (
   });
 
 /** Yang sudah menjadi anggota dilewati. Anggota baru tidak bisa melihat pesan sebelumnya. */
-export const addMembers = (db: Database, session: Session, id: string, userIds: string[]) =>
-  changeGroup(db, session, id, async (group) => {
+const joinGroup = (tx: Transaction, session: Session, id: string, userIds: string[]) =>
+  changeGroup(tx, session, id, async (group) => {
     requireAdmin(group);
     const { tx, members, lastSeq } = group;
     const current = new Set(members.map((member) => member.user.id));
@@ -243,6 +248,12 @@ export const addMembers = (db: Database, session: Session, id: string, userIds: 
     return [{ type: "added", userIds: found.map((user) => user.id) }];
   });
 
+export const addMembers = (db: Database, session: Session, id: string, userIds: string[]) =>
+  db.transaction(async (tx) => {
+    await holdAccounts(tx, userIds);
+    return joinGroup(tx, session, id, userIds);
+  });
+
 export const setRole = (db: Database, session: Session, id: string, userId: string, role: Role) =>
   changeGroup(db, session, id, async (group) => {
     requireAdmin(group);
@@ -259,7 +270,12 @@ export const setRole = (db: Database, session: Session, id: string, userId: stri
   });
 
 /** Admin mengeluarkan anggota, atau siapa pun mengeluarkan dirinya sendiri. */
-export const removeMember = (db: Database, session: Session, id: string, userId: string) =>
+export const removeMember = (
+  db: Database | Transaction,
+  session: Session,
+  id: string,
+  userId: string,
+) =>
   changeGroup(db, session, id, async (group) => {
     const isLeaving = userId === session.userId;
     if (!isLeaving) requireAdmin(group);

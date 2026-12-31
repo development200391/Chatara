@@ -16,6 +16,12 @@ export const userSchema = z.object({
   avatarKey: idSchema.nullable(),
 });
 
+/** Orang lain di dalam percakapan, juga yang akunnya sudah dihapus. */
+export const personSchema = userSchema.extend({
+  /** `null` berarti akunnya sudah dihapus. */
+  phone: phoneSchema.nullable(),
+});
+
 /** Hanya kolom yang dikirim yang diubah. */
 export const updateProfileSchema = z
   .object({
@@ -28,4 +34,5 @@ export const updateProfileSchema = z
   .refine((profile) => Object.keys(profile).length > 0);
 
 export type User = z.infer<typeof userSchema>;
+export type Person = z.infer<typeof personSchema>;
 export type UpdateProfile = z.infer<typeof updateProfileSchema>;

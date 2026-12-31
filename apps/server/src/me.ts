@@ -1,15 +1,15 @@
 import { type Privacy, privacySchema, type User, updateProfileSchema } from "@chatara/shared";
-import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
+import { deleteAccount } from "./account.ts";
 import { type PrivateOptions, requireLogin, unauthorized } from "./auth/guard.ts";
 import { users } from "./db/schema.ts";
 import { parseInput } from "./errors.ts";
-import { requirePhoto } from "./files/files.ts";
+import { removeIfUnused, requirePhoto } from "./files/files.ts";
 import type { FileStorage } from "./files/storage.ts";
 import { enforceLimits } from "./rateLimit.ts";
 import type { Realtime } from "./realtime.ts";
-import { findUserById, userColumns } from "./users.ts";
+import { findUserById, isAccount, userColumns } from "./users.ts";
 
 interface MeOptions extends PrivateOptions {
   redis: Redis;
@@ -44,7 +44,7 @@ export async function meRoutes(
     const [user] = await db
       .update(users)
       .set(profile)
-      .where(eq(users.id, userId))
+      .where(isAccount(userId))
       .returning(userColumns);
     if (!user) throw unauthorized();
     // Sudah tersimpan. Yang tidak menerima siaran ini tahu saat menyambung lagi.
@@ -52,13 +52,24 @@ export async function meRoutes(
     return user;
   });
 
+  app.delete("/", async ({ session }, reply) => {
+    const { userId } = session;
+    await realtime.endCalls(userId);
+    const { user, updates, deviceIds, avatarKey } = await deleteAccount(db, session);
+
+    // Akunnya sudah terhapus, jadi yang gagal di bawah ini tidak mengubah jawabannya.
+    for (const id of deviceIds) realtime.disconnectDevice(id);
+    for (const update of updates) realtime.announceGroup(update);
+    const rest = [realtime.announceUser(user), realtime.hideActivity(userId)];
+    if (avatarKey) rest.push(removeIfUnused(db, storage, avatarKey));
+    for (const task of rest) task.catch((error) => app.log.error(error));
+    return reply.code(204).send();
+  });
+
   const privacyColumns = { showsActivity: users.showsActivity };
 
   app.get("/privacy", async ({ session }): Promise<Privacy> => {
-    const [privacy] = await db
-      .select(privacyColumns)
-      .from(users)
-      .where(eq(users.id, session.userId));
+    const [privacy] = await db.select(privacyColumns).from(users).where(isAccount(session.userId));
     if (!privacy) throw unauthorized();
     return privacy;
   });
@@ -70,7 +81,7 @@ export async function meRoutes(
     const [privacy] = await db
       .update(users)
       .set(change)
-      .where(eq(users.id, userId))
+      .where(isAccount(userId))
       .returning(privacyColumns);
     if (!privacy) throw unauthorized();
     if (!privacy.showsActivity) await realtime.hideActivity(userId);

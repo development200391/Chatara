@@ -1,6 +1,14 @@
-import type { GroupEvent, Member } from "@chatara/shared";
+import { formatPhone, type GroupEvent, type Member } from "@chatara/shared";
 import { describe, expect, test } from "vitest";
-import { currentMembers, describeEvent, roleOf, senderNameOf } from "../src/group.ts";
+import {
+  currentMembers,
+  describeEvent,
+  hasAccount,
+  nameOf,
+  phoneOf,
+  roleOf,
+  senderNameOf,
+} from "../src/group.ts";
 import type { LocalConversation } from "../src/store.ts";
 import { conversation, pending, USER } from "./storeContract.ts";
 
@@ -91,4 +99,39 @@ test("roleOf dan senderNameOf", () => {
   expect(roleOf(group, USER)).toBeUndefined();
   expect(senderNameOf(group, uuid(4))).toBe("Dodi");
   expect(senderNameOf(group, USER)).toBe("Mantan anggota");
+});
+
+describe("akun yang dihapus", () => {
+  const gone = { ...member(2, "budi"), phone: null, name: null };
+  const without = {
+    ...group,
+    members: group.members.map((each) => (each.id === gone.id ? gone : each)),
+  };
+
+  test("hasAccount dan phoneOf", () => {
+    expect([hasAccount(gone), hasAccount(member(1, "Sari"))]).toEqual([false, true]);
+    expect(phoneOf(gone)).toBeUndefined();
+    expect(phoneOf(member(1, "Sari"))).toBe(formatPhone("+6281234567890"));
+  });
+
+  test("nameOf: nama, lalu nomor, lalu Akun dihapus", () => {
+    const sari = member(1, "Sari");
+    expect(nameOf(sari)).toBe("Sari");
+    expect(nameOf({ ...sari, name: null })).toBe(formatPhone("+6281234567890"));
+    expect(nameOf(gone)).toBe("Akun dihapus");
+  });
+
+  test("catatan grup dan nama pengirimnya tetap terbaca", () => {
+    const note = (senderId: string, event: GroupEvent) =>
+      describeEvent(
+        { ...pending("p1"), kind: "system", senderId, payload: JSON.stringify(event) },
+        without,
+        ME,
+      );
+    expect(senderNameOf(without, gone.id)).toBe("Akun dihapus");
+    expect(note(gone.id, { type: "left" })).toBe("Akun dihapus keluar");
+    expect(note(uuid(1), { type: "removed", userId: gone.id })).toBe(
+      "Sari mengeluarkan Akun dihapus",
+    );
+  });
 });

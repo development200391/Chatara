@@ -1,4 +1,4 @@
-import type { Conversation, MemberReceipt, Message, MessagePage, User } from "@chatara/shared";
+import type { Conversation, MemberReceipt, Message, MessagePage, Person } from "@chatara/shared";
 import type { KeyStore } from "./keyring.ts";
 
 /** Pesan di perangkat ini, termasuk yang belum terkirim. Isinya sudah dibuka kalau `enc` 0. */
@@ -61,7 +61,7 @@ export interface ChatStore {
    */
   startGroup(group: Conversation): Promise<void>;
   /** Memperbarui profil orang ini di semua percakapannya. Hasilnya sama dengan di atas. */
-  saveUser(user: User): Promise<string[]>;
+  saveUser(user: Person): Promise<string[]>;
   /** Mencatat sampai mana para anggota sudah menerima atau membaca. */
   saveReceipts(receipts: MemberReceipt[]): Promise<void>;
   getConversation(id: string): Promise<LocalConversation | undefined>;

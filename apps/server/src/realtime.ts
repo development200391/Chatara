@@ -3,9 +3,9 @@ import {
   idSchema,
   isChangeKind,
   newMessageSchema,
+  type Person,
   type Presence,
   receiptSchema,
-  type User,
 } from "@chatara/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
@@ -52,7 +52,9 @@ export interface Realtime {
   /** Memberi tahu semua perangkat `userId` setelah ia memblokir `otherId` atau membukanya lagi. */
   announceBlock: (userId: string, otherId: string, conversation: Conversation) => Promise<void>;
   /** Memberi tahu perangkat pengguna ini dan teman chatnya bahwa profilnya berubah. */
-  announceUser: (user: User) => Promise<void>;
+  announceUser: (user: Person) => Promise<void>;
+  /** Mengakhiri panggilannya yang sedang berjalan, dari perangkat mana pun. */
+  endCalls: (userId: string) => Promise<void>;
   /** Dipanggil begitu statusnya disembunyikan. */
   hideActivity: (userId: string) => Promise<void>;
 }
@@ -275,6 +277,7 @@ export function createRealtime(
       const ids = [user.id, ...(await findPartnerIds(db, user.id))];
       io.in(ids.map(userRoom)).emit("user:updated", user);
     },
+    endCalls: calls.endOf,
     hideActivity: async (userId) => {
       const watchers = io.in(watcherRoom(userId));
       watchers.emit("presence", unknownPresence(userId));

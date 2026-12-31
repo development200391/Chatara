@@ -1,13 +1,15 @@
 import {
   blockWarning,
   formatSecurityCode,
+  hasAccount,
   nameOf,
   partnerOf,
+  phoneOf,
   reportLabels,
   securityCodeHint,
 } from "@chatara/client-core";
 import { useBlock, useReport, useSecurityCode } from "@chatara/client-core/react";
-import { formatPhone, reportReasonSchema } from "@chatara/shared";
+import { reportReasonSchema } from "@chatara/shared";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
 import { Alert, StyleSheet, View } from "react-native";
@@ -33,7 +35,8 @@ export default function ContactScreen() {
   const conversation = useStored(chat?.store, read);
   const { busy, error, setBlocked } = useBlock(api, chat?.client);
   const partner = user && conversation && partnerOf(conversation, user.id);
-  const code = useSecurityCode(chat?.client, id, partner?.id);
+  const isDeleted = partner ? !hasAccount(partner) : false;
+  const code = useSecurityCode(chat?.client, id, isDeleted ? undefined : partner?.id);
   if (!partner) return <MissingChat />;
 
   const { isBlocked } = conversation;
@@ -49,7 +52,7 @@ export default function ContactScreen() {
       <Avatar name={name} photo={partner.avatarKey} size={96} />
       <Title style={styles.name}>{name}</Title>
       <View style={styles.row}>
-        <Bubble from="ask">{formatPhone(partner.phone)}</Bubble>
+        <Bubble from="ask">{phoneOf(partner) ?? "Akun ini sudah dihapus."}</Bubble>
         {partner.about && <Bubble from="ask">{partner.about}</Bubble>}
       </View>
       {code && (
@@ -61,12 +64,14 @@ export default function ContactScreen() {
           <Hint style={styles.hint}>{securityCodeHint(name)}</Hint>
         </>
       )}
-      <Button
-        kind="quiet"
-        title={isBlocked ? "Buka blokir" : "Blokir"}
-        onPress={isBlocked ? () => setBlocked(partner.id, false) : block}
-        disabled={busy}
-      />
+      {!isDeleted && (
+        <Button
+          kind="quiet"
+          title={isBlocked ? "Buka blokir" : "Blokir"}
+          onPress={isBlocked ? () => setBlocked(partner.id, false) : block}
+          disabled={busy}
+        />
+      )}
       {error && <Hint isError>{error}</Hint>}
       <Report userId={partner.id} name={name} />
     </Screen>

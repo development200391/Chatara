@@ -1,4 +1,4 @@
-import { openDirect, parseOtherPhone } from "@chatara/client-core";
+import { type DirectTarget, openDirect, parseOtherPhone } from "@chatara/client-core";
 import { useSubmit } from "@chatara/client-core/react";
 import { formatPhone, type User } from "@chatara/shared";
 import { useRouter } from "expo-router";
@@ -29,13 +29,14 @@ function NewChat({ user }: { user: User }) {
   const { busy, error, submit } = useSubmit();
   const friend = useSubmit();
 
-  async function openChat(phone: string, userId?: string) {
+  async function openChat(to: DirectTarget) {
     if (!chat) return;
-    const id = await openDirect({ ...chat, api, ownId: user.id, phone, userId });
+    const id = await openDirect({ ...chat, api, ownId: user.id, to });
     router.replace(`/chat/${id}`);
   }
 
-  const handleSubmit = () => submit(async () => openChat(parseOtherPhone(value, user.phone)));
+  const handleSubmit = () =>
+    submit(async () => openChat({ phone: parseOtherPhone(value, user.phone) }));
 
   return (
     <FlatList
@@ -48,7 +49,7 @@ function NewChat({ user }: { user: User }) {
           photo={owner.avatarKey}
           detail={formatPhone(owner.phone)}
           disabled={friend.busy}
-          onPress={() => friend.submit(() => openChat(owner.phone, owner.id))}
+          onPress={() => friend.submit(() => openChat(owner))}
         />
       )}
       ListHeaderComponent={

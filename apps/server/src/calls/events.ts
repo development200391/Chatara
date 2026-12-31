@@ -22,6 +22,7 @@ import {
   type Call,
   dropCall,
   dropCallBetween,
+  dropCallOf,
   type EndedCall,
   endCall,
   expireCall,
@@ -237,6 +238,9 @@ export function createCallEvents(
     listen,
     async endBetween(userId: string, otherId: string) {
       await announceEnd(await dropCallBetween(db, userId, otherId));
+    },
+    async endOf(userId: string) {
+      await announceEnd(await dropCallOf(db, userId));
     },
   };
 }
